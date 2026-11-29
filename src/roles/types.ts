@@ -17,6 +17,8 @@ export interface PlannerInput {
   completed?: readonly string[];
   /** 重规划时的失败上下文。 */
   failure?: { code: string; diff?: string; summary?: string };
+  /** 上一次计划超长时，提示 planner 压缩重排。 */
+  compaction?: boolean;
 }
 
 export interface Planner {

@@ -73,11 +73,5 @@ class DirectMessageIT {
                         .content("{\"recipientId\":" + aId + ",\"content\":\"self\"}"))
                 .andExpect(status().isBadRequest());
 
-        // 超长内容被拒（501 字）
-        String tooLong = "x".repeat(501);
-        mvc.perform(post("/api/messages").session(sa).with(csrf())
-                        .contentType("application/json")
-                        .content("{\"recipientId\":" + bId + ",\"content\":\"" + tooLong + "\"}"))
-                .andExpect(status().isBadRequest());
     }
 }

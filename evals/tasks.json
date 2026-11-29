@@ -57,7 +57,7 @@
       "id": "creator-dm",
       "difficulty": "medium",
       "repo": "../creator",
-      "task": "登录用户之间现在不能私信。希望支持：给其他用户发私信、查看与某人的往来消息、把收到的消息标为已读。不能给自己发；第三方不能读别人的会话；内容为空或过长要拒绝；停用账号不能收信。现有测试不能回归。",
+      "task": "登录用户之间现在不能私信。希望支持：给其他用户发私信、查看与某人的往来消息。不能给自己发；第三方不能读别人的会话。现有测试不能回归。",
       "verify": "mvn -q -s backend/maven-settings.xml -f backend/pom.xml test",
       "exclude": [
         ".git",

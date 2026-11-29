@@ -48,7 +48,8 @@ function createPlanner(model: ModelConfig, apiKey: string | undefined): Planner 
         "重要：feature/verify 阶段测试文件只读，files 里不要放测试文件（test/、*.test.*、__tests__/、spec/）；需要补测试时只能排 bootstrap 步骤。",
         "bootstrap 步骤只能“新建”测试文件（路径必须尚不存在），不能修改已有测试；如果已有测试已经覆盖目标行为，就不要排 bootstrap。",
         "每个步骤必须填 estNewLines（预估新增行数）：≤60 时 files 最多 3 个；>60 时 files 最多 1 个且必须拆步（骨架 → 函数 → 错误处理 → 主流程）。",
-        "新建文件必须拆成：skeleton 步骤（≤30 行：imports + 函数签名 + pass）+ 每个函数/分支一个 append 步骤（≤40 行）。",
+        "计划总步数不能超过 maxSteps（默认 12）；步骤过多时先合并/压缩，再输出。",
+        "新建大文件建议先 skeleton 再 append；小文件允许一步写完。不要为了拆分而把步数堆高。",
         "generate 步骤：command 是 argv 数组（不走 shell），outputs 是允许变化的路径；优先用项目已有命令（Makefile target / package script / scripts/*.py），确实没有才排新脚本。network 默认 false。",
       ].join("\n");
       const user = buildPlannerPrompt(input);
@@ -69,6 +70,7 @@ function createCoder(model: ModelConfig, apiKey: string | undefined): Coder {
         `JSON 结构：{"edits":[{"path":"相对路径","op":"replace|create|delete","oldText":"...","newText":"...","reason":"..."}],"needMoreInfo":"可选"}`,
         "replace 的 oldText 必须与目标文件当前内容逐字符唯一匹配；不要改测试文件；只改授权文件。",
         "bootstrap 步骤只能 create 新测试文件；feature/verify 阶段的测试文件只读，不要尝试 replace 它们。",
+        "bootstrap 测试必须断言当前尚未实现的行为，并且必须在现有代码上失败（红）；只断言现状的测试会被判 INVALID_TEST。",
         "信息不足时输出 needMoreInfo，不要猜。",
       ].join("\n");
       const user = await buildCoderPrompt(input, readPhase);
@@ -237,6 +239,9 @@ function buildPlannerPrompt(input: PlannerInput): string {
     ...(input.failure !== undefined
       ? [`- 上一轮失败：${input.failure.code}${input.failure.summary ? `（${input.failure.summary}）` : ""}`, input.failure.diff ? `- 失败时的 diff：\n${truncate(input.failure.diff, 3000)}` : ""]
       : []),
+    ...(input.compaction === true
+      ? ["- 上一版计划超过步数上限，请合并步骤、压缩到上限内再输出。"]
+      : []),
     ...(input.completed !== undefined && input.completed.length > 0
       ? [`- 已完成步骤（冻结）：\n${input.completed.map((line) => `  - ${line}`).join("\n")}`, "- 重规划只能重排失败步及之后，不得重排已完成步骤或 bootstrap。"]
       : []),
@@ -299,6 +304,9 @@ async function invokeCodeResult(chat: ChatOpenAI, system: string, user: string, 
         edits: blocks.map((block) => ({
           path: block.path,
           op: block.op,
+          ...(block.op === "replace"
+            ? { lineStart: block.lineStart, lineEnd: block.lineEnd }
+            : {}),
           newText: block.content,
           reason: "code block",
         })),

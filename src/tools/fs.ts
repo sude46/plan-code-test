@@ -249,7 +249,10 @@ export async function writeFileTool(input: WriteFileInput): Promise<void> {
 
   if (edit.op === "append") {
     if (tracking === undefined || !tracking.created.has(outcome.relPath)) {
-      throw new ToolError("PATCH_CONFLICT", `append 只允许本次 run 创建的文件：${outcome.relPath}`);
+      throw new ToolError(
+        "PATCH_CONFLICT",
+        `append 只允许本次 run 创建的文件：${outcome.relPath}。改已有文件请改用 replace，并在代码围栏写 lines=起-止。`,
+      );
     }
     const current = await readFile(absPath, "utf8").catch(() => undefined);
     if (current === undefined || sha256(current) !== tracking.hashes.get(outcome.relPath)) {

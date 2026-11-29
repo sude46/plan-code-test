@@ -48,3 +48,19 @@ test("blocks：内容保留换行与缩进（不做任何转义处理）", () =>
   const { blocks } = parseCodeBlocks(text);
   assert.equal(blocks[0]?.content, "const s = `a\\nb`;\n");
 });
+
+test("blocks：op=replace + lines 解析为行范围", () => {
+  const text = ["```python path=scripts/a.py op=replace lines=3-5", "new body", "```"].join("\n");
+  const { blocks, errors } = parseCodeBlocks(text);
+  assert.deepEqual(errors, []);
+  assert.equal(blocks[0]?.op, "replace");
+  assert.equal(blocks[0]?.lineStart, 3);
+  assert.equal(blocks[0]?.lineEnd, 5);
+});
+
+test("blocks：replace 缺 lines 报错", () => {
+  const text = ["```python path=scripts/a.py op=replace", "x", "```"].join("\n");
+  const { blocks, errors } = parseCodeBlocks(text);
+  assert.equal(blocks.length, 0);
+  assert.equal(errors.length, 1);
+});

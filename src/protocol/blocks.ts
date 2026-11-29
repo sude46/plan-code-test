@@ -12,7 +12,9 @@ import { normalizeRelative } from "../tools/guard.ts";
 
 export interface CodeBlock {
   path: string;
-  op: "create" | "append";
+  op: "create" | "append" | "replace";
+  lineStart?: number;
+  lineEnd?: number;
   language?: string;
   content: string;
 }
@@ -54,8 +56,25 @@ export function parseCodeBlocks(text: string): ParsedBlocks {
     }
 
     const op = attrs.get("op") ?? "create";
-    if (op !== "create" && op !== "append") {
-      errors.push(`不支持的 op：${op}（只允许 create / append）`);
+    if (op !== "create" && op !== "append" && op !== "replace") {
+      errors.push(`不支持的 op：${op}（只允许 create / append / replace）`);
+      continue;
+    }
+
+    if (op === "replace") {
+      const range = /^(\d+)-(\d+)$/.exec(attrs.get("lines") ?? "");
+      if (range === null) {
+        errors.push(`replace 必须用 lines=起-止 指定行范围：${normalized}`);
+        continue;
+      }
+      blocks.push({
+        path: normalized,
+        op,
+        lineStart: Number(range[1]),
+        lineEnd: Number(range[2]),
+        language,
+        content,
+      });
       continue;
     }
 
