@@ -51,7 +51,9 @@ function createPlanner(model: ModelConfig, apiKey: string | undefined): Planner 
         "generate 步骤：command 是 argv 数组（不走 shell），outputs 是允许变化的路径；优先用项目已有命令（Makefile target / package script / scripts/*.py），确实没有才排新脚本。network 默认 false。",
       ].join("\n");
       const user = buildPlannerPrompt(input);
-      return invokeStructured(chat, system, user, planSchema);
+      return invokeStructured(chat, system, user, {
+        parse: (value: unknown) => planSchema.parse(sanitizePlan(value)),
+      });
     },
   };
 }
@@ -179,6 +181,20 @@ function buildReadPrompt(input: CoderInput): string {
   ]
     .filter((line) => line !== "")
     .join("\n");
+}
+
+/** 模型常给非 generate 步骤塞空的 command/outputs；清掉再校验。 */
+export function sanitizePlan(value: unknown): unknown {
+  if (value === null || typeof value !== "object") return value;
+  const plan = value as { steps?: unknown };
+  if (!Array.isArray(plan.steps)) return value;
+  for (const step of plan.steps) {
+    if (step === null || typeof step !== "object") continue;
+    const record = step as Record<string, unknown>;
+    if (Array.isArray(record.command) && record.command.length === 0) delete record.command;
+    if (Array.isArray(record.outputs) && record.outputs.length === 0) delete record.outputs;
+  }
+  return value;
 }
 
 function renderFileList(inventory: PlannerInput["inventory"]): string {

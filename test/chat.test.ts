@@ -24,3 +24,11 @@ test("textOf：兼容字符串与内容块数组", () => {
   assert.equal(textOf({ content: [{ text: "a" }, { text: "b" }] }), "ab");
   assert.equal(textOf(undefined), "");
 });
+
+test("sanitizePlan：清掉非 generate 步骤里的空 command/outputs", async () => {
+  const { sanitizePlan } = await import("../src/roles/chat.ts");
+  const raw = { steps: [{ id: "s", kind: "feature", command: [], outputs: [], files: [], title: "t", intent: "i", estNewLines: 1 }] };
+  const clean = sanitizePlan(raw) as { steps: Array<Record<string, unknown>> };
+  assert.equal("command" in clean.steps[0]!, false);
+  assert.equal("outputs" in clean.steps[0]!, false);
+});
