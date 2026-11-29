@@ -79,6 +79,7 @@ function configFor(
       timeoutMs: 60000,
       maxEditCharsPerCall: 8000,
       maxModelCalls: 60,
+      maxCostPerRun: 5,
       ...overrides,
     },
     verify: { command: verifyCommand, timeoutMs: 30000 },

@@ -25,7 +25,7 @@ import type { Coder, Planner, Tester } from "../roles/types.ts";
 import { ToolError, writeFileTool, type CreatedFiles } from "../tools/fs.ts";
 import { runScript } from "../tools/script.ts";
 import { resetUsage, usageSnapshot } from "../roles/usage.ts";
-import { costCNY } from "../roles/pricing.ts";
+import { costCNY, usageCostCNY } from "../roles/pricing.ts";
 import {
   diffSnapshots,
   hashTestFiles,
@@ -176,11 +176,7 @@ export async function runTask(input: RunTaskInput): Promise<RunResult> {
   const verdict = run.status === "done" ? "pass" : "fail";
 
   const usage = usageSnapshot();
-  let cost = 0;
-  for (const [model, item] of Object.entries(usage.byModel)) {
-    const value = costCNY(model, item);
-    if (value !== undefined) cost += value;
-  }
+  const cost = usageCostCNY(usage);
   await emit("run_finished", {
     verdict,
     attempts: run.attempts,
@@ -292,6 +288,9 @@ async function codeNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
 
   if (stepsRun > ctx.input.config.limits.maxSteps) return failed(run, "BUDGET_EXHAUSTED");
   if (usageSnapshot().calls >= ctx.input.config.limits.maxModelCalls) {
+    return failed(run, "BUDGET_EXHAUSTED");
+  }
+  if (usageCostCNY(usageSnapshot()) >= ctx.input.config.limits.maxCostPerRun) {
     return failed(run, "BUDGET_EXHAUSTED");
   }
   if (Date.now() - ctx.startedAt > ctx.input.config.limits.timeoutMs) {

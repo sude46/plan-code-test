@@ -35,6 +35,19 @@ export function isPeak(date: Date): boolean {
   return (hour >= 9 && hour < 12) || (hour >= 14 && hour < 18);
 }
 
+/** 按 byModel 汇总一次 run 的费用；未知模型跳过（不猜）。 */
+export function usageCostCNY(
+  usage: { byModel: Record<string, { inputTokens: number; outputTokens: number }> },
+  date: Date = new Date(),
+): number {
+  let total = 0;
+  for (const [model, item] of Object.entries(usage.byModel)) {
+    const value = costCNY(model, item, date);
+    if (value !== undefined) total += value;
+  }
+  return total;
+}
+
 /** 未登记的模型返回 undefined，不猜价格。 */
 export function costCNY(
   model: string,
