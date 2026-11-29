@@ -1,0 +1,47 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { detectVerifyCommand } from "../src/context/verify.ts";
+
+async function withDir(fn: (dir: string) => Promise<void>): Promise<void> {
+  const dir = await mkdtemp(join(tmpdir(), "pct-verify-"));
+  try {
+    await fn(dir);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+test("detectVerifyCommand：package.json scripts.test", async () => {
+  await withDir(async (dir) => {
+    await writeFile(join(dir, "package.json"), JSON.stringify({ scripts: { test: "node --test" } }));
+    assert.equal(await detectVerifyCommand(dir), "npm test");
+  });
+});
+
+test("detectVerifyCommand：Makefile test 目标", async () => {
+  await withDir(async (dir) => {
+    await writeFile(join(dir, "Makefile"), "test:\n\tpytest -q\n");
+    assert.equal(await detectVerifyCommand(dir), "make test");
+  });
+});
+
+test("detectVerifyCommand：pom.xml 与 pyproject", async () => {
+  await withDir(async (dir) => {
+    await writeFile(join(dir, "pom.xml"), "<project/>");
+    assert.equal(await detectVerifyCommand(dir), "mvn -q test");
+  });
+  await withDir(async (dir) => {
+    await writeFile(join(dir, "pyproject.toml"), "[tool.pytest]");
+    assert.equal(await detectVerifyCommand(dir), "pytest -q");
+  });
+});
+
+test("detectVerifyCommand：都没有时返回 undefined", async () => {
+  await withDir(async (dir) => {
+    assert.equal(await detectVerifyCommand(dir), undefined);
+  });
+});
