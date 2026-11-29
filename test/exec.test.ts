@@ -100,3 +100,11 @@ test("exec：解析 pytest 的 FAILED 行", async () => {
   assert.equal(failures[0]?.test, "tests/test_x.py::test_parse");
   assert.match(failures[0]?.message ?? "", /assert 1 == 2/);
 });
+
+test("exec：解析 Maven 的失败行", async () => {
+  const { parseFailures } = await import("../src/tools/exec.ts");
+  const out = "[ERROR]   FollowTest.followRepeat:108 10 分钟内不应重复 ==> expected: <1> but was: <2>";
+  const failures = parseFailures(out);
+  assert.equal(failures[0]?.test, "FollowTest.followRepeat:108");
+  assert.match(failures[0]?.message ?? "", /expected: <1> but was: <2>/);
+});
