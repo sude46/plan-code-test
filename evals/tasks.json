@@ -6,7 +6,10 @@
       "task": "clamp(10, 0, 10) 现在返回 9，应该返回 10；clamp(11, 0, 10) 也应该返回 10。",
       "verify": "npm test",
       "hidden": [
-        { "from": "evals/off-by-one/clamp.hidden.test.ts", "to": "test/clamp.hidden.test.ts" }
+        {
+          "from": "evals/off-by-one/clamp.hidden.test.ts",
+          "to": "test/clamp.hidden.test.ts"
+        }
       ]
     },
     {
@@ -15,7 +18,36 @@
       "task": "loadConfig 现在是同步函数；读取配置应该改成异步（返回 Promise），调用方用 await。",
       "verify": "npm test",
       "hidden": [
-        { "from": "evals/async-config/config.hidden.test.ts", "to": "test/config.hidden.test.ts" }
+        {
+          "from": "evals/async-config/config.hidden.test.ts",
+          "to": "test/config.hidden.test.ts"
+        }
+      ]
+    },
+    {
+      "id": "wzry-new-heroes",
+      "repo": "/home/ubuntu/wzry-rag",
+      "task": "data/raw/pages/ 下有 16 个英雄详情页（GBK 编码，文件名 <id>_<slug>.html），这些英雄目前只有名字、没有技能知识。新增 ingest/parse_details.py：解析每个页面的技能名与描述，写入 data/processed/docs.jsonl（doc_id 形如 hero_<id>_skill_<n>，subject=英雄名，type=技能），可重复执行且不重复追加；随后运行 ingest/chunkers.py 重建 chunks。",
+      "verify": "/home/ubuntu/wzry-rag/.venv/bin/python -m pytest -q -p no:cacheprovider",
+      "exclude": [
+        ".git",
+        ".venv",
+        "chroma_db",
+        "local-reports",
+        "__pycache__",
+        ".pytest_cache"
+      ],
+      "setup": [
+        {
+          "from": "fixtures/wzry-pages",
+          "to": "data/raw/pages"
+        }
+      ],
+      "hidden": [
+        {
+          "from": "evals/wzry/test_new_heroes.py",
+          "to": "tests/test_new_heroes.py"
+        }
       ]
     }
   ]

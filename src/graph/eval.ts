@@ -9,7 +9,7 @@
  */
 import { execFile } from "node:child_process";
 import { cp, mkdir, readFile } from "node:fs/promises";
-import { dirname, isAbsolute, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { promisify } from "node:util";
 import { z } from "zod";
 
@@ -21,6 +21,7 @@ import type { Coder, Planner, Tester } from "../roles/types.ts";
 const exec = promisify(execFile);
 
 const hiddenFileSchema = z.strictObject({ from: z.string().min(1), to: z.string().min(1) });
+const setupCopySchema = z.strictObject({ from: z.string().min(1), to: z.string().min(1) });
 
 const evalTaskSchema = z.strictObject({
   id: z.string().min(1),
@@ -28,6 +29,10 @@ const evalTaskSchema = z.strictObject({
   task: z.string().min(1),
   verify: z.string().min(1),
   hidden: z.array(hiddenFileSchema).optional(),
+  /** 复制任务仓库时排除的目录（相对仓库根）。 */
+  exclude: z.array(z.string()).optional(),
+  /** 跑之前复制进工作副本的输入（例如网页快照）。 */
+  setup: z.array(setupCopySchema).optional(),
 });
 
 const evalSetSchema = z.strictObject({ tasks: z.array(evalTaskSchema).min(1) });
@@ -69,7 +74,20 @@ export async function runEval(options: RunEvalOptions): Promise<EvalOutcome[]> {
     const base = join(runsDir, `eval-${stamp}-${task.id}`);
     const source = join(base, "source");
     await mkdir(dirname(source), { recursive: true });
-    await cp(resolve(options.cwd, task.repo), source, { recursive: true });
+    const repoRoot = resolve(options.cwd, task.repo);
+    const excluded = task.exclude ?? [];
+    await cp(repoRoot, source, {
+      recursive: true,
+      filter: (src) => {
+        const rel = relative(repoRoot, src);
+        return !excluded.some((entry) => rel === entry || rel.startsWith(`${entry}/`));
+      },
+    });
+    for (const item of task.setup ?? []) {
+      const to = join(source, item.to);
+      await mkdir(dirname(to), { recursive: true });
+      await cp(resolve(options.cwd, item.from), to, { recursive: true });
+    }
     await gitInit(source);
 
     const baseline = await runCommandTool({

@@ -8,7 +8,7 @@
 | :--- | :--- | :--- |
 | T1 | creator：竖屏浏览缺评论入口 | 基线不可自动化（前端无测试，`npm run build` 只证明能编译） |
 | T2 | creator：新增关注用户 | 基线已确认绿（`mvn test`），缺验收断言 |
-| T3 | wzry-rag：新增最新数据 | 基线已确认绿（`pytest -q`，23 项），缺验收断言 |
+| T3 | wzry-rag：16 个未收录新英雄补技能知识 | **已接入**（基线绿、隐藏断言在基线为红），尚未跑完整 agent |
 | T4 | 玩具：off-by-one（clamp 边界） | **已接入并跑通** |
 | T5 | 玩具：同步改异步（loadConfig） | **已接入并跑通** |
 
@@ -76,7 +76,24 @@ PATH="$HOME/.local/node/24/bin:$PATH" node src/cli.ts eval
 | T3 | `cd ~/wzry-rag && .venv/bin/python -m pytest -q -p no:cacheprovider` | 退出码 0，23 项通过，pytest 9.1.1 |
 | T1 | 无测试；前端 `npm run build` 需先 `npm ci`，且构建通过不代表 UI 行为正确 | 不纳入自动评测 |
 
-T2/T3 目前**不能**接入自动评测：仓库现有测试不覆盖“新增关注用户”“新增最新数据”，没有隐藏断言就无法区分“真的做了”和“什么都没做”（01-criteria 的防自证要求）。
+T3 已具备可判定条件（见 3.2）；T2 仍**不能**接入自动评测：仓库现有测试不覆盖“新增关注用户”“新增最新数据”，没有隐藏断言就无法区分“真的做了”和“什么都没做”（01-criteria 的防自证要求）。
+
+### 3.2 T3 的判定方式
+
+- 输入：`fixtures/wzry-pages/` 下 16 个详情页（真实抓取，GBK），评测时复制到工作副本 `data/raw/pages/`。
+- 任务：新增 `ingest/parse_details.py`，解析技能名+描述写入 `data/processed/docs.jsonl`（`doc_id=hero_<id>_skill_<n>`，`type=技能`），可重复执行；再重建 chunks。
+- 隐藏断言：`evals/wzry/test_new_heroes.py`，要求 16 个英雄各有 ≥3 条技能文档、无“暂未收录”占位、doc_id 含英雄 id。
+- 基线验证（2026-11-29，副本 `/tmp/opencode/t3`）：
+
+```bash
+# 基线：23 项通过，退出码 0
+/home/ubuntu/wzry-rag/.venv/bin/python -m pytest -q -p no:cacheprovider
+
+# 隐藏断言在基线上：1 项失败，退出码 1（每个英雄 0 条技能文档）
+python -m pytest -q tests/test_new_heroes.py
+```
+
+这满足「红-绿」前提：基线绿、隐藏断言红。agent 跑通前不写入成功率。
 
 ## 4. 已知局限
 

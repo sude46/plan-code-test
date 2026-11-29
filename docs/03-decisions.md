@@ -149,3 +149,9 @@ bootstrap 之后没有 feature/verify 步骤 → `INVALID_TEST`（测试是红�
 - 基线验收不绿 → 直接判失败，不出结论（01-criteria §5）。
 - agent 用 `isolated` 跑；run 通过后再把 `evals/**` 的隐藏断言复制进工作副本，跑同一验收命令作为最终判定。
 - 隐藏断言只在评测端出现，coder/planner 的 inventory 里看不到。
+
+## D24. 外部仓库任务的输入与排除
+
+评测任务支持 `exclude[]`（复制时排除 `.venv`/`chroma_db` 等）与 `setup[]`（跑前复制输入，如网页快照）。
+Python 任务的验收命令直接用 `~/wzry-rag/.venv/bin/python`，不把 837M 的 venv 复制进工作副本。
+T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测输入，不是隐藏断言。
