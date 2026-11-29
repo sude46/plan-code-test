@@ -61,8 +61,7 @@ function createPlanner(model: ModelConfig, apiKey: string | undefined): Planner 
 }
 
 function createCoder(model: ModelConfig, apiKey: string | undefined): Coder {
-  return {
-    async code(input: CoderInput): Promise<CodeResult> {
+  const run = async (input: CoderInput, observation?: string): Promise<CodeResult> => {
       const readPhase = await runReadPhase(model, apiKey, input);
       const chat = makeChat(model, apiKey, true);
       const system = [
@@ -74,8 +73,23 @@ function createCoder(model: ModelConfig, apiKey: string | undefined): Coder {
         "信息不足时输出 needMoreInfo，不要猜。",
       ].join("\n");
       const user = await buildCoderPrompt(input, readPhase);
-      return invokeCodeResult(chat, system, user, model.model ?? "unknown");
-    },
+      const withObservation = observation === undefined
+        ? user
+        : `${user}\n\n上一轮目标检查失败，输出如下（只修这个问题，不要重写已正确部分）：\n${truncate(observation, 2000)}`;
+      return invokeCodeResult(chat, system, withObservation, model.model ?? "unknown");
+  };
+  return {
+    code: (input) => run(input),
+    session: (input) => ({
+      next: async (_input, observation) => {
+        const result = await run(input, observation);
+        return {
+          edits: result.edits,
+          done: true,
+          ...(result.needMoreInfo === undefined ? {} : { needMoreInfo: result.needMoreInfo }),
+        };
+      },
+    }),
   };
 }
 

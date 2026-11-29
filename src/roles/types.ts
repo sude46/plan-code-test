@@ -46,6 +46,8 @@ export interface CoderInput {
 
 export interface Coder {
   code(input: CoderInput): Promise<CodeResult>;
+  /** 有界自检循环：observation 是上一轮窄检查的输出。 */
+  session?(input: CoderInput): CoderSession;
 }
 
 /** coder 在探索后申请扩大本步写权限（只能从 inventory 里选，≤3）。 */
