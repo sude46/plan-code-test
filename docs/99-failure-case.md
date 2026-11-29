@@ -113,6 +113,19 @@
 
 **含义**：大文件生成需要“更小的首块 + 明确的骨架模板”，仅靠 `append` 不够；这属于下一轮设计，不擅自改。
 
+## 案例 7（对照实验）：换 v4-pro 后变成步数超预算
+
+**Run**：`runs/20261129-140009-254789`（coder=v4-pro，maxReplans=2）
+**终止原因**：`BUDGET_EXHAUSTED`，`attempts=1`、`replans=1`
+
+| seq | 事件 | 关键数据 |
+| --- | --- | --- |
+| 2 | `plan_proposed` | 6 步，step-1 仍是单 feature 写整份解析器 |
+| 5 | `plan_proposed`（重规划） | 9 步，超过 `maxSteps=8` |
+| 6 | `run_finished` | `reason=BUDGET_EXHAUSTED` |
+
+**结论**：模型档位不是瓶颈；skeleton+append 的拆法会让步数超过默认预算。按约定不继续加机制，下一步只做“调大 maxSteps”的实验，仍失败就如实记录边界。
+
 ## 结论
 
 - 三次失败都不是“模型乱来”，而是**授权边界**与**测试只读**碰撞；守卫与错误码分类按设计生效。

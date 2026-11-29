@@ -111,6 +111,22 @@ node src/cli.ts eval --task wzry-new-heroes
 
 **结论**：`generate` 链路已通，append/OUTPUT_TOO_LARGE 已就位；当前瓶颈是 **coder 连首块大文件都产不出来**（不是后续追加）。这属于模型输出能力，不是协议漏洞。当前不写入成功率。
 
+### 3.4 coder 换模型对照（2026-11-29）
+
+同一任务、同一计划规则，把 coder 换成 `deepseek-v4-pro`，并把 `maxReplans` 临时提到 2：
+
+```bash
+PCT_MAX_REPLANS=2 node src/cli.ts eval --task wzry-new-heroes \
+  --allow-unisolated --model coder=deepseek-v4-pro
+```
+
+结果：**fail**，`BUDGET_EXHAUSTED`，run `runs/20261129-140009-254789`。
+
+- 首次计划 6 步（step-1 仍是单个 feature 写整份解析器，未按 skeleton+append 拆）
+- 重规划后 9 步，超过 `maxSteps` 默认 8 → 终止
+
+**结论**：换 pro 没有变好，且失败原因从“输出不出来”变成“拆步后步数超预算”。这说明瓶颈不在模型档位，而在 **`maxSteps=8` 与 skeleton+append 的步数不匹配**。按约定不继续加机制；如需验证 A，下一步只能把 `maxSteps` 临时调大重跑（实验配置），仍失败就按 `99` 记为真实边界。
+
 ## 4. 已知局限
 
 - 只覆盖两个玩具任务，**不能外推到跨模块任务**（01-criteria §5 的分层要求）。
