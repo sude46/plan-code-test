@@ -400,7 +400,13 @@ async function codeNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
       run = { ...run, attempts: Math.max(0, run.attempts - 1), lastFailure: { code: codeFailure } };
       denials += 1;
     } else {
-      run = { ...run, lastFailure: { code: codeFailure } };
+      run = {
+        ...run,
+        lastFailure: {
+          code: codeFailure,
+          message: codeFailure === "INFO_INSUFFICIENT" ? ctx.lastNeedMoreInfo : undefined,
+        },
+      };
     }
     const next = codeFailure === "TOOL_DENIED"
       ? (denials <= 1 ? "code" : "failed")
