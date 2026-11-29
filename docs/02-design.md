@@ -57,8 +57,10 @@
 
 ```ts
 Plan         { steps: PlanStep[], constraints: string[], assumptions: string[] }
-PlanStep     { id: string, kind: 'bootstrap'|'feature'|'verify', title: string,
-               files: string[], intent: string, verify?: string[] }
+PlanStep     { id, kind: 'bootstrap'|'feature'|'verify'|'generate', title,
+               files: string[], intent: string, verify?: string[],
+               // 仅 generate 使用：
+               command?: string[], outputs?: string[], network?: boolean, timeoutMs?: number }
 Edit         { path: string, op: 'replace'|'create'|'delete',
                oldText?: string, newText?: string, reason: string }
 CodeResult   { edits: Edit[], needMoreInfo?: string }
@@ -104,13 +106,18 @@ planner 每次必做缺口分析：有测试吗？能跑吗？目标缺什么前
 ### 3.2 节点与边
 
 ```
-plan → code → test
+plan → code → generate? → test     （仅 generate 步骤经过 generate 节点）
 
 test → code      失败 且 attempts < maxAttemptsPerStep（默认 2）
 test → plan      失败 且 attempts ≥ 上限 且 replans < maxReplans（默认 1）
 test → code      通过 且 还有下一步
 test → done      通过 且 最后一步
 test → failed    超出全局预算（步数 / 总尝试 / 时间）
+
+generate → test        成功
+generate → generate    失败且 generateAttempts < 1
+generate → plan        失败且已重试过
+generate → failed      无 replan 额度
 ```
 
 ### 3.3 终止保证
@@ -141,6 +148,23 @@ test → failed    超出全局预算（步数 / 总尝试 / 时间）
 | coder | `read_file`、`list_files`、`grep`（**只读，没有写工具**） | 写文件、执行命令 |
 | tester | `run_command`（仅配置里的 verify 命令，超时 120s） | 读写文件 |
 
+### 4.0 generate 的执行边界（harness 执行）
+
+`generate` 是“跑已有命令 / 受控脚本产出工件”，既不是写代码，也不是补测试。
+
+**两级的顺序写死：先跑项目已有命令（Makefile target / package script），确实需要时才跑本次 run 新建的脚本。**
+
+- 判定“已有”按**基线时命令是否存在**，不按脚本内容是否被本 run 修改过。
+- 新脚本必须先由 harness 落盘并 commit；`argv` 数组直达，**不走 shell**。
+- 执行前把脚本快照存 `runs/<id>/scripts/`。
+- 执行前后 `git status --porcelain`：变化路径必须 ⊆ `outputs`；碰到测试文件或越界 → `SCRIPT_FAILED`（`output_denied`），回滚。
+- 子进程环境清空 `*_API_KEY` / `*TOKEN*` / `*SECRET*`；超时 120s（可配）。
+- 网络：`network` 默认 `false`，此时必须 `unshare -n`；不可用则 `SCRIPT_FAILED: network_isolation_unavailable`。
+  只有人工 `--allow-unisolated` 可降级，且报告顶部标注“未断网运行”；agent 无权开启。
+- 信任边界：`generate` 只允许在**人声明**的 `trustedRepo` 上执行（配置文件或 CLI）。
+  agent 不得声明或修改；planner 输出里出现 `trustedRepo` → 忽略并记 `TOOL_DENIED`。
+  `isolated` 允许 generate（一次性副本，更安全）；未声明 trusted 的仓库一律拒绝。
+
 ### 4.1 落盘校验（harness 执行）
 
 - **`bootstrap` 阶段**：允许**新建**测试文件，禁止修改已有测试
@@ -164,7 +188,7 @@ test → failed    超出全局预算（步数 / 总尝试 / 时间）
 ```
 run_started  plan_proposed  step_started  context_trimmed
 edit_applied test_run       verdict       retry
-replan       schema_violation  warning   run_finished
+replan       schema_violation  warning   script_run  run_finished
 ```
 
 `replay` 只读 jsonl 渲染，**不重跑模型**。
@@ -181,9 +205,11 @@ type FailureCode =   // 决定状态机走哪条边
   | 'INFO_INSUFFICIENT' | 'PATCH_CONFLICT' | 'TOOL_DENIED'
   | 'CONTEXT_OVERFLOW' | 'NO_PROGRESS' | 'FLAKY_TEST'
   | 'INVALID_TEST' | 'TEST_TAMPERED'
-  | 'STRUCTURED_OUTPUT_UNSUPPORTED' | 'BUDGET_EXHAUSTED';
+  | 'STRUCTURED_OUTPUT_UNSUPPORTED' | 'SCRIPT_FAILED'
+  | 'BUDGET_EXHAUSTED';
 
-type WarningCode = 'MODEL_DOWNGRADED' | 'SELFCHECK_UNSUPPORTED';  // 只记录，不改变控制流
+type WarningCode = 'MODEL_DOWNGRADED' | 'SELFCHECK_UNSUPPORTED'
+                 | 'NETWORK_ISOLATION_UNAVAILABLE';  // 只记录，不改变控制流
 ```
 
 启动期错误（配置不合法、`KEY_PERMISSION_TOO_OPEN`）**直接退出，不是枚举**。
@@ -202,6 +228,7 @@ type WarningCode = 'MODEL_DOWNGRADED' | 'SELFCHECK_UNSUPPORTED';  // 只记录�
 | `INVALID_TEST` | 自造测试未过红-绿 | 拒绝该测试，判该 step 失败 | ≤2 |
 | `TEST_TAMPERED` | H1 冻结后测试被改 | 回滚并判失败 | — |
 | `STRUCTURED_OUTPUT_UNSUPPORTED` | 端点不支持该方式 | 切 jsonMode，切不了终止 | ≤1 |
+| `SCRIPT_FAILED` | 非 0 / 超时 / 越界输出 / 脚本缺失 / 断网失败 | 重跑 ≤1，再回 planner | ≤1 |
 | `BUDGET_EXHAUSTED` | 步数 / 尝试 / 时间超限 | 终止，记 `terminated_reason` | — |
 
 ## 8. 为什么 TypeScript + LangGraph
@@ -258,7 +285,8 @@ type WarningCode = 'MODEL_DOWNGRADED' | 'SELFCHECK_UNSUPPORTED';  // 只记录�
 
 三条官方约束驱动这个分配：thinking 不支持强制 `tool_choice`；thinking 下 `temperature` 无效；thinking + `tools` 必须逐轮回传 `reasoning_content`，否则 400。
 
-**planner 的输入是 harness 预组装的 inventory**：全量文件清单（排除 `node_modules`/`target`/`.git`）、行数与顶层符号索引、构建配置关键段、测试目录清单、可用 verify 命令候选。具体取舍由实现者决定并记入 `03-decisions.md`。
+**planner 的输入是 harness 预组装的 inventory**：全量文件清单（排除 `node_modules`/`target`/`.git`）、行数与顶层符号索引、构建配置关键段、测试目录清单、可用 verify 命令候选，以及**可执行命令清单**（Makefile targets、package scripts、`scripts/*.py`）。
+planner 排 `generate` 时必须优先选已有命令；`trustedRepo` 不在 PlanStep 里，出现即 `TOOL_DENIED`。
 
 默认 `deepseek-v4-pro` 在 thinking 下才有推理能力；`deepseek-flash` 便宜快，用于 coder。
 

@@ -155,3 +155,12 @@ bootstrap 之后没有 feature/verify 步骤 → `INVALID_TEST`（测试是红�
 评测任务支持 `exclude[]`（复制时排除 `.venv`/`chroma_db` 等）与 `setup[]`（跑前复制输入，如网页快照）。
 Python 任务的验收命令直接用 `~/wzry-rag/.venv/bin/python`，不把 837M 的 venv 复制进工作副本。
 T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测输入，不是隐藏断言。
+
+## D25. generate 步骤（契约变更，2026-11-29 人工确认）
+
+- `kind: generate`，字段 `command`（argv）、`outputs`、`network?`、`timeoutMs?`。
+- 两级：**先跑基线已有命令**（Makefile / package script / `scripts/*.py`），需要时才跑本 run 新建并已 commit 的脚本；判定按“基线是否存在”，不按内容是否被改。
+- 安全线：argv 不走 shell；脚本快照 `runs/<id>/scripts/`；diff ⊆ `outputs`；碰测试/越界 → `SCRIPT_FAILED(output_denied)`；清空 `*_API_KEY/*TOKEN*/*SECRET*`；120s。
+- 网络：`network` 默认 false，必须 `unshare -n`；不可用 → `SCRIPT_FAILED(network_isolation_unavailable)`；只有人工 `--allow-unisolated` 可降级并在报告顶部标注；agent 无权开启。
+- 信任：`trustedRepo` 只由人声明（配置/CLI）；isolated 允许 generate；未 trusted 一律拒绝；planner 输出出现 `trustedRepo` → `TOOL_DENIED`（在 strict 解析前拦截）。
+- 事件 `script_run`；错误码 `SCRIPT_FAILED`；警告 `NETWORK_ISOLATION_UNAVAILABLE`；图边 `code → generate → test`，失败 ≤1 次后回 planner。
