@@ -41,10 +41,11 @@ function createPlanner(model: ModelConfig, apiKey: string | undefined): Planner 
       const chat = makeChat(model, apiKey, true);
       const system = [
         "你是规划器。只输出一个 JSON 对象，不要解释，不要 Markdown。",
-        `JSON 结构：{"steps":[{"id":"step-1","kind":"bootstrap|feature|verify","title":"...","files":["相对路径"],"intent":"...","verify":["命令"]}],"constraints":["..."],"assumptions":["..."]}`,
+        `JSON 结构：{"steps":[{"id":"step-1","kind":"bootstrap|feature|verify|generate","title":"...","files":["相对路径"],"intent":"...","verify":["命令"],"command":["python","scripts/x.py"],"outputs":["data/x.jsonl"],"network":false}],"constraints":["..."],"assumptions":["..."]}`,
         "规则：单步最多 3 个文件；文件必须来自 inventory 的文件清单；没有测试时先排 bootstrap 步骤补测试；最后一步用 verify 跑验收命令。",
         "重要：feature/verify 阶段测试文件只读，files 里不要放测试文件（test/、*.test.*、__tests__/、spec/）；需要补测试时只能排 bootstrap 步骤。",
         "bootstrap 步骤只能“新建”测试文件（路径必须尚不存在），不能修改已有测试；如果已有测试已经覆盖目标行为，就不要排 bootstrap。",
+        "generate 步骤：command 是 argv 数组（不走 shell），outputs 是允许变化的路径；优先用项目已有命令（Makefile target / package script / scripts/*.py），确实没有才排新脚本。network 默认 false。",
       ].join("\n");
       const user = buildPlannerPrompt(input);
       return invokeStructured(chat, system, user, planSchema);

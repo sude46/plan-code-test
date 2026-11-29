@@ -23,6 +23,7 @@ import {
 } from "../state/state.ts";
 import type { Coder, Planner, Tester } from "../roles/types.ts";
 import { ToolError, writeFileTool } from "../tools/fs.ts";
+import { runScript } from "../tools/script.ts";
 import {
   diffSnapshots,
   hashTestFiles,
@@ -54,6 +55,8 @@ export interface RunTaskInput {
   now?: () => Date;
   onEvent?: (event: import("../log/events.ts").Event) => void;
   warnings?: readonly WarningCode[];
+  /** 人工授权：unshare 不可用时仍执行 generate（报告标注未断网）。 */
+  allowUnisolated?: boolean;
 }
 
 export interface RunResult {
@@ -67,7 +70,7 @@ export interface RunResult {
   mode: WorkspaceMode;
 }
 
-type NextAction = "plan" | "code" | "test" | "done" | "failed";
+type NextAction = "plan" | "code" | "generate" | "test" | "done" | "failed";
 
 const RunAnnotation = Annotation.Root({
   run: Annotation<RunState>(),
@@ -180,6 +183,7 @@ function buildGraph(ctx: Context) {
   return new StateGraph(RunAnnotation)
     .addNode("plan", (state) => planNode(ctx, state))
     .addNode("code", (state) => codeNode(ctx, state))
+    .addNode("generate", (state) => generateNode(ctx, state))
     .addNode("test", (state) => testNode(ctx, state))
     .addNode("done", () => ({}))
     .addNode("failed", () => ({}))
@@ -190,7 +194,14 @@ function buildGraph(ctx: Context) {
     })
     .addConditionalEdges("code", (state) => state.next, {
       test: "test",
+      generate: "generate",
       code: "code",
+      plan: "plan",
+      failed: "failed",
+    })
+    .addConditionalEdges("generate", (state) => state.next, {
+      test: "test",
+      generate: "generate",
       plan: "plan",
       failed: "failed",
     })
@@ -267,6 +278,10 @@ async function codeNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
   if (step.kind === "verify") {
     return { run, next: "test", attemptBase, codeFailure: null, stepsRun };
   }
+  if (step.kind === "generate") {
+    // generate 自己 bump attempts 并提交基线
+    return { run: { ...run, attempts: Math.max(0, run.attempts - 1) }, next: "generate", attemptBase, codeFailure: null, stepsRun };
+  }
 
   let codeFailure: FailureCode | null = null;
   try {
@@ -342,6 +357,62 @@ async function codeNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
   }
 
   return { run, next: "test", attemptBase, codeFailure: null, stepsRun };
+}
+
+async function generateNode(ctx: Context, state: GraphState): Promise<Partial<GraphState>> {
+  let run = bumpAttempt(startStep(state.run, state.run.cursor));
+  const step = run.plan[run.cursor];
+  if (step === undefined || step.kind !== "generate" || step.command === undefined) {
+    return failed(run, "SCRIPT_FAILED");
+  }
+
+  const attemptBase = await commitAll(ctx.workspace.workPath, `baseline: ${step.id}`);
+  const result = await runScript({
+    repoRoot: ctx.workspace.workPath,
+    runDir: ctx.runDir,
+    command: step.command,
+    outputs: step.outputs ?? [],
+    network: step.network ?? false,
+    timeoutMs: step.timeoutMs ?? 120_000,
+    allowUnisolated: ctx.input.allowUnisolated,
+  });
+
+  await ctx.emit("script_run", {
+    stepId: step.id,
+    command: step.command,
+    cwd: ctx.workspace.workPath,
+    exitCode: result.ok ? result.exitCode : -1,
+    durationMs: result.ok ? result.durationMs : 0,
+    stdoutSummary: result.ok ? result.stdoutSummary : result.detail,
+    changedPaths: result.ok ? result.changedPaths : (result.changedPaths ?? []),
+    network: result.network,
+    unisolated: result.ok ? result.unisolated : false,
+    reason: result.ok ? null : result.reason,
+  });
+
+  if (result.ok) return { run, next: "test", attemptBase };
+
+  await resetHard(ctx.workspace.workPath, attemptBase);
+  run = { ...run, lastFailure: { code: "SCRIPT_FAILED" } };
+  if (step.network !== true && result.ok === false && result.reason === "network_isolation_unavailable") {
+    return failed(run, "SCRIPT_FAILED");
+  }
+  if (result.ok === false && result.kind === "infra") {
+    return failed(run, "SCRIPT_FAILED");
+  }
+  if (run.attempts < 2) {
+    await ctx.emit("retry", {
+      stepId: step.id,
+      code: "SCRIPT_FAILED",
+      attempt: run.attempts,
+      max: 2,
+    });
+    return { run, next: "generate", attemptBase };
+  }
+  if (run.replans < ctx.limits.maxReplans) {
+    return { run, next: "plan" };
+  }
+  return failed(run, "SCRIPT_FAILED");
 }
 
 async function testNode(ctx: Context, state: GraphState): Promise<Partial<GraphState>> {

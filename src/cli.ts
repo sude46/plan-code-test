@@ -139,6 +139,7 @@ async function commandRun(flags: Flags): Promise<number> {
     coder: roles.coder,
     tester: createCommandTester(),
     warnings,
+    allowUnisolated: flags.switches.has("allow-unisolated"),
     onEvent: quiet ? undefined : printEvent,
   });
 

@@ -28,6 +28,8 @@ export interface RunScriptInput {
   network: boolean;
   timeoutMs: number;
   env?: NodeJS.ProcessEnv;
+  /** 人工 CLI 显式降级：断网不可用时仍执行（报告必须标注）。 */
+  allowUnisolated?: boolean;
   /** 测试注入：判断 unshare -n 是否可用。 */
   canIsolateNetwork?: () => Promise<boolean>;
 }
@@ -40,6 +42,7 @@ export type ScriptResult =
       changedPaths: string[];
       stdoutSummary: string;
       network: boolean;
+      unisolated: boolean;
     }
   | {
       ok: false;
@@ -62,16 +65,20 @@ export async function runScript(input: RunScriptInput): Promise<ScriptResult> {
     return { ok: false, kind: "logic", reason: "invalid_command", detail: invalid, network: input.network };
   }
 
+  let unisolated = false;
   if (!input.network) {
     const canIsolate = input.canIsolateNetwork ?? detectUnshare;
     if (!(await canIsolate())) {
-      return {
-        ok: false,
-        kind: "infra",
-        reason: "network_isolation_unavailable",
-        detail: "network:false 要求 unshare -n，但本机不可用；人工可用 --allow-unisolated 降级",
-        network: input.network,
-      };
+      if (input.allowUnisolated !== true) {
+        return {
+          ok: false,
+          kind: "infra",
+          reason: "network_isolation_unavailable",
+          detail: "network:false 要求 unshare -n，但本机不可用；人工可用 --allow-unisolated 降级",
+          network: input.network,
+        };
+      }
+      unisolated = true;
     }
   }
 
@@ -93,7 +100,7 @@ export async function runScript(input: RunScriptInput): Promise<ScriptResult> {
   await mkdir(join(sandbox, "home"), { recursive: true });
   await mkdir(join(sandbox, "tmp"), { recursive: true });
 
-  const argv = input.network ? [...input.command] : ["unshare", "-n", "--", ...input.command];
+  const argv = input.network || unisolated ? [...input.command] : ["unshare", "-n", "--", ...input.command];
   const started = Date.now();
   const spawned = await spawnCollect(argv, input.repoRoot, input.timeoutMs, {
     ...cleanEnv(input.env),
@@ -144,6 +151,7 @@ export async function runScript(input: RunScriptInput): Promise<ScriptResult> {
     changedPaths,
     stdoutSummary: tail(spawned.stdout),
     network: input.network,
+    unisolated,
   };
 }
 

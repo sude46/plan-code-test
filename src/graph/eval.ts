@@ -55,6 +55,7 @@ export interface RunEvalOptions {
   coder: Coder;
   tester: Tester;
   runsDir?: string;
+  allowUnisolated?: boolean;
   /** 只跑指定任务（id）。 */
   only?: string;
   onProgress?: (line: string) => void;
@@ -125,6 +126,7 @@ export async function runEval(options: RunEvalOptions): Promise<EvalOutcome[]> {
       planner: options.planner,
       coder: options.coder,
       tester: options.tester,
+      allowUnisolated: options.allowUnisolated,
     });
 
     if (result.verdict !== "pass") {
