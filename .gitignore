@@ -1,0 +1,27 @@
+# 依赖
+node_modules/
+
+# 运行产物：runs/<runId>/ 下的 work 副本、run.jsonl、report.md
+runs/
+
+# 构建与缓存（本项目零构建，留着防止误产物入库）
+dist/
+coverage/
+*.tsbuildinfo
+.cache/
+
+# 日志与临时文件
+*.log
+npm-debug.log*
+.dsh-ops-update-*.lock
+
+# 环境变量与密钥（示例文件除外）
+.env
+.env.*
+!.env.example
+
+# 编辑器 / 系统
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
