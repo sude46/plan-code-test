@@ -204,6 +204,15 @@ export function sanitizePlan(value: unknown): unknown {
   return value;
 }
 
+export function formatFailures(
+  failures: ReadonlyArray<{ test: string; message: string }>,
+): string {
+  if (failures.length === 0) return "（未解析出用例）";
+  return failures
+    .map((failure) => `- ${failure.test}${failure.message ? `：${failure.message}` : ""}`)
+    .join("\n");
+}
+
 function renderFileList(inventory: PlannerInput["inventory"]): string {
   const lines = inventory.files.slice(0, 200).map((file) => {
     const symbols = file.symbols.slice(0, 8).join(", ");
@@ -247,9 +256,7 @@ async function buildCoderPrompt(input: CoderInput, readPhase: ReadPhaseResult): 
       parts.push(`上一次 diff：\n${input.previousFailure.diff.slice(0, 4000)}`);
     }
     if (input.previousFailure.detail) {
-      parts.push(
-        `失败用例：${input.previousFailure.detail.failures.map((f) => f.test).join(", ") || "（未解析出用例）"}`,
-      );
+      parts.push(`失败用例（含断言消息）：\n${formatFailures(input.previousFailure.detail.failures)}`);
     }
   }
 

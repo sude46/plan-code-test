@@ -35,3 +35,13 @@ test("sanitizePlan：清掉非 generate 步骤里的空 command/outputs", async 
   const cleaned = sanitizePlan(withCommand) as { steps: Array<Record<string, unknown>> };
   assert.equal("command" in cleaned.steps[0]!, false);
 });
+
+test("formatFailures：把断言消息一起回传", async () => {
+  const { formatFailures } = await import("../src/roles/chat.ts");
+  const text = formatFailures([
+    { test: "tests/t.py::test_a", message: "assert 1 == 2" },
+    { test: "tests/t.py::test_b", message: "" },
+  ]);
+  assert.match(text, /test_a：assert 1 == 2/);
+  assert.match(text, /test_b/);
+});
