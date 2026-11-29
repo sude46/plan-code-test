@@ -121,6 +121,7 @@ function killTree(child: ReturnType<typeof spawn>): void {
 /** 只解析明确的失败行；解析不出来时 failures 为空，由 classifyVerifyFailure 归为 COMPILE_ERROR。 */export function parseFailures(output: string): VerifyFailure[] {
   const failures: VerifyFailure[] = [];
   const seen = new Set<string>();
+  let lastPytest: VerifyFailure | undefined;
 
   for (const rawLine of output.split("\n")) {
     const line = rawLine.trimEnd();
@@ -133,8 +134,13 @@ function killTree(child: ReturnType<typeof spawn>): void {
       const test = pytest[1];
       if (!seen.has(test)) {
         seen.add(test);
-        failures.push({ test, message: pytestError?.[1]?.slice(0, 200) ?? "" });
+        lastPytest = { test, message: "" };
+        failures.push(lastPytest);
       }
+      continue;
+    }
+    if (pytestError?.[1] !== undefined && lastPytest !== undefined && lastPytest.message === "") {
+      lastPytest.message = pytestError[1].slice(0, 200);
       continue;
     }
     if (name === undefined || seen.has(name)) continue;
