@@ -1,0 +1,91 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { runCommandTool, ToolError } from "../src/tools/exec.ts";
+
+async function withTmp(fn: (dir: string) => Promise<void>): Promise<void> {
+  const dir = await mkdtemp(join(tmpdir(), "pct-exec-"));
+  try {
+    await fn(dir);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+test("exec：只允许白名单里的验收命令（完全匹配）", async () => {
+  await withTmp(async (dir) => {
+    await assert.rejects(
+      () =>
+        runCommandTool({
+          cwd: dir,
+          command: "rm -rf /",
+          allowedCommands: ["npm test"],
+          timeoutMs: 1000,
+        }),
+      (error: unknown) => error instanceof ToolError && error.code === "TOOL_DENIED",
+    );
+  });
+});
+
+test("exec：通过的命令返回 VerifyResult，passed 与 exitCode 一致", async () => {
+  await withTmp(async (dir) => {
+    const result = await runCommandTool({
+      cwd: dir,
+      command: "node -e \"console.log('ok')\"",
+      allowedCommands: ["node -e \"console.log('ok')\""],
+      timeoutMs: 5000,
+    });
+    assert.equal(result.passed, true);
+    assert.equal(result.exitCode, 0);
+    assert.equal(result.command, "node -e \"console.log('ok')\"");
+    assert.ok(result.durationMs >= 0);
+    assert.deepEqual(result.failures, []);
+  });
+});
+
+test("exec：失败命令保留退出码", async () => {
+  await withTmp(async (dir) => {
+    const result = await runCommandTool({
+      cwd: dir,
+      command: "node -e \"process.exit(3)\"",
+      allowedCommands: ["node -e \"process.exit(3)\""],
+      timeoutMs: 5000,
+    });
+    assert.equal(result.passed, false);
+    assert.equal(result.exitCode, 3);
+  });
+});
+
+test("exec：超时被终止，不会挂住", async () => {
+  await withTmp(async (dir) => {
+    const started = Date.now();
+    const result = await runCommandTool({
+      cwd: dir,
+      command: "node -e \"setTimeout(() => {}, 10000)\"",
+      allowedCommands: ["node -e \"setTimeout(() => {}, 10000)\""],
+      timeoutMs: 300,
+    });
+    const elapsed = Date.now() - started;
+    assert.equal(result.passed, false);
+    assert.notEqual(result.exitCode, 0);
+    assert.ok(elapsed < 5000, `应在超时附近返回，实际 ${elapsed}ms`);
+  });
+});
+
+test("exec：解析 node:test 的失败用例名", async () => {
+  await withTmp(async (dir) => {
+    const script =
+      "node -e \"console.log('✖ add handles overflow (1ms)'); process.exit(1)\"";
+    const result = await runCommandTool({
+      cwd: dir,
+      command: script,
+      allowedCommands: [script],
+      timeoutMs: 5000,
+    });
+    assert.deepEqual(result.failures.map((f) => f.test), ["add handles overflow"]);
+    assert.equal(result.passed, false);
+  });
+});

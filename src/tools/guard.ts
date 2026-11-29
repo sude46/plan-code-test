@@ -114,7 +114,7 @@ function checkStagePolicy(
   return undefined;
 }
 
-function normalizeRelative(path: string): string | undefined {
+export function normalizeRelative(path: string): string | undefined {
   if (path === "" || isAbsolute(path) || path.includes("\\")) return undefined;
   const segments = path.split("/");
   if (segments.some((segment) => segment === "" || segment === "." || segment === "..")) {
@@ -127,7 +127,7 @@ function toSegments(relPath: string): string[] {
   return relPath.split("/").filter((segment) => segment !== "");
 }
 
-async function isInsideRepo(repoRoot: string, relPath: string): Promise<boolean> {
+export async function isInsideRepo(repoRoot: string, relPath: string): Promise<boolean> {
   const root = await realpath(repoRoot);
   const target = resolve(root, relPath);
   if (!isInside(root, target)) return false;
