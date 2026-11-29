@@ -195,3 +195,26 @@
 **两个自身缺陷**：
 1. Maven 失败行没解析 → 归成 `COMPILE_ERROR`、`failures=[]`（已修，`9e92f63`）；
 2. 自检只跑 `compile`，语义失败要等 90 秒全量测试才发现，3 次 attempts 不够迭代。
+
+## 案例 11（T2 终局）：bootstrap 写坏了测试，feature 又不能改
+
+**Run**：`runs/20261129-202639-bc298d`
+**结果**：`COMPILE_ERROR`，`attempts=3`，全部卡在同一处
+
+```
+FollowNotificationThrottleTest.java:[57,45] cannot find symbol
+  symbol: class Command
+  location: class RegisterUser
+```
+
+**根因链**：
+1. bootstrap 新建的测试引用了不存在的 `RegisterUser.Command`，测试本身编译不过；
+2. 红-绿校验把“编译失败”当成“测试是红的”，于是 bootstrap 被判通过；
+3. 进入 feature 后测试文件只读，**无法修这个测试**；
+4. 每次全量 `mvn test` 都在测试编译阶段失败，3 次 attempts 全是同一个错；
+5. 自检用的是 `mvn compile`，不编译测试，所以自检一直绿的，掩盖了问题。
+
+**结论**：这不是模型能力问题，是协议漏洞——bootstrap 允许“写坏测试并通过”，随后又不给修。修复方向：
+- bootstrap 的 verify 若出现编译错误（`COMPILATION ERROR` / `cannot find symbol`），判 `INVALID_TEST`，不能算红；
+- bootstrap 允许修改**本次 run 新建**的测试（tracking.created）；
+- 自检用 `test-compile`，覆盖测试代码。
