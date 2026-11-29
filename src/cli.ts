@@ -186,6 +186,7 @@ async function commandEval(flags: Flags): Promise<number> {
     planner: roles.planner,
     coder: roles.coder,
     tester: createCommandTester(),
+    allowUnisolated: flags.switches.has("allow-unisolated"),
     only: flags.values.get("task"),
     onProgress: (line) => console.error(line),
   });
