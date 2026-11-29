@@ -23,6 +23,7 @@ export const EVENT_TYPES = [
   "warning",
   "script_run",
   "self_check",
+  "authorize",
   "run_finished",
 ] as const;
 

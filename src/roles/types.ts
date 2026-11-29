@@ -48,11 +48,19 @@ export interface Coder {
   code(input: CoderInput): Promise<CodeResult>;
 }
 
+/** coder 在探索后申请扩大本步写权限（只能从 inventory 里选，≤3）。 */
+export interface AuthorizeRequest {
+  paths: string[];
+  reason: string;
+}
+
 /** 自检循环的单轮结果（G1）：写一批 edits，然后由 harness 跑窄检查。 */
 export interface CoderTurn {
   edits: CodeResult["edits"];
   done: boolean;
   needMoreInfo?: string;
+  /** 发现 planner 的文件猜错了：申请加入本步授权。 */
+  authorize?: AuthorizeRequest;
 }
 
 export interface CoderSession {
