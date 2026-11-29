@@ -199,6 +199,7 @@ test("配置：缺省值来自文档 §9（只覆盖 verify 时应得到默认�
       maxSteps: 8,
       timeoutMs: 600000,
       maxEditCharsPerCall: 8000,
+      maxModelCalls: 60,
     });
     assert.equal(config.verify.timeoutMs, 120000);
     assert.equal(config.runsDir, "runs");

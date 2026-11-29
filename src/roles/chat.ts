@@ -14,6 +14,7 @@ import { resolveApiKey, type Config, type ModelConfig } from "../config.ts";
 import type { CodeResult, Plan, PlanStep } from "../protocol/schema.ts";
 import { codeResultSchema, planSchema } from "../protocol/schema.ts";
 import { parseCodeBlocks } from "../protocol/blocks.ts";
+import { recordUsage } from "./usage.ts";
 import { listFilesTool, readFileTool, grepTool } from "../tools/fs.ts";
 import type { Coder, CoderInput, Planner, PlannerInput } from "./types.ts";
 
@@ -280,6 +281,7 @@ async function invokeCodeResult(chat: ChatOpenAI, system: string, user: string):
   for (let attempt = 0; attempt <= MAX_STRUCTURED_RETRIES; attempt += 1) {
     const prompt = attempt === 0 ? user : `${user}\n\n上一次输出有问题：${lastError}\n请重新输出代码围栏。`;
     const response = await chat.invoke([new SystemMessage(system), new HumanMessage(prompt)]);
+    recordUsage(response);
     const text = textOf(response);
     try {
       const { blocks, errors } = parseCodeBlocks(text);
@@ -316,6 +318,7 @@ async function invokeStructured<T>(
         ? user
         : `${user}\n\n上一次输出不合 schema：${lastError}\n请重新输出完整 JSON。`;
     const response = await chat.invoke([new SystemMessage(system), new HumanMessage(prompt)]);
+    recordUsage(response);
     lastText = textOf(response);
     try {
       return schema.parse(parseJson(lastText));

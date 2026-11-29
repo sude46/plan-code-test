@@ -178,3 +178,10 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - `maxEditCharsPerCall` 默认 8000：单次 CodeResult 的 newText 总字符超限 → `OUTPUT_TOO_LARGE`（归 planner、不计 attempts、消耗 replan、预算 1）。
 - `PlanStep.estNewLines` 必填：≤60 → files ≤3；>60 → files ≤1 且必须拆步。**计划期判据，不是运行时保证**，运行时仍由 `maxEditCharsPerCall` 兜底。
 - `--allow-unisolated` 报告顶部标注「未断网运行」。
+
+## D28. 成本与收敛优化（人工确认后实施）
+
+- **增量修复**：`TEST_FAILED` / `COMPILE_ERROR` 重试不再 `reset --hard` 回基线，保留已写文件，下一轮只改失败处；其他失败码仍回滚。
+- **不盲目重规划**：`TEST_FAILED` / `COMPILE_ERROR` 用尽 attempts 后直接 failed，只有 `INFO_INSUFFICIENT` / `NO_PROGRESS` / `CONTEXT_OVERFLOW` 回 planner。
+- **token 记账**：`src/roles/usage.ts` 累计 calls / input / output / total，写入 `run_finished.data.usage`。
+- **硬预算**：`limits.maxModelCalls`（默认 60，env `PCT_MAX_MODEL_CALLS`）；超限直接 `BUDGET_EXHAUSTED`。

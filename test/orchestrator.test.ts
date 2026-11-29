@@ -78,6 +78,7 @@ function configFor(
       maxSteps: 8,
       timeoutMs: 60000,
       maxEditCharsPerCall: 8000,
+      maxModelCalls: 60,
       ...overrides,
     },
     verify: { command: verifyCommand, timeoutMs: 30000 },
@@ -115,9 +116,9 @@ test("orchestrator：第一次改错 → 测试失败 → 回滚重试 → 第�
             {
               path: "src/math.ts",
               op: "replace",
-              oldText: "a - b",
+              oldText: "a * b",
               newText: "a + b",
-              reason: "第二次改对",
+              reason: "第二次在保留的改动上修",
             },
           ],
         },
@@ -173,7 +174,8 @@ test("orchestrator：两次都失败且 replans=0 → 判 TEST_FAILED，工作�
 
     assert.equal(result.verdict, "fail");
     assert.equal(result.terminatedReason, "TEST_FAILED");
-    assert.equal(await readFile(join(result.workPath, "src", "math.ts"), "utf8"), BUGGY_MATH);
+    // 增量修复：失败后保留最后一次改动，不再 reset 回基线
+    assert.equal(await readFile(join(result.workPath, "src", "math.ts"), "utf8"), "export const add = (a: number, b: number): number => a * b;\n");
   });
 });
 

@@ -24,6 +24,7 @@ import {
 import type { Coder, Planner, Tester } from "../roles/types.ts";
 import { ToolError, writeFileTool, type CreatedFiles } from "../tools/fs.ts";
 import { runScript } from "../tools/script.ts";
+import { resetUsage, usageSnapshot } from "../roles/usage.ts";
 import {
   diffSnapshots,
   hashTestFiles,
@@ -99,6 +100,7 @@ interface Context {
 }
 
 export async function runTask(input: RunTaskInput): Promise<RunResult> {
+  resetUsage();
   const runsDir = input.runsDir ?? input.config.runsDir;
   const log = await openRunLog({ runsDir, now: input.now });
   const workspace = await prepareWorkspace({
@@ -163,12 +165,14 @@ export async function runTask(input: RunTaskInput): Promise<RunResult> {
   const run = final.run;
   const verdict = run.status === "done" ? "pass" : "fail";
 
+  const usage = usageSnapshot();
   await emit("run_finished", {
     verdict,
     attempts: run.attempts,
     replans: run.replans,
     reason: run.terminatedReason ?? null,
     warnings,
+    usage,
   });
 
   return {
@@ -273,6 +277,9 @@ async function codeNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
   const stepsRun = state.stepsRun + 1;
 
   if (stepsRun > ctx.input.config.limits.maxSteps) return failed(run, "BUDGET_EXHAUSTED");
+  if (usageSnapshot().calls >= ctx.input.config.limits.maxModelCalls) {
+    return failed(run, "BUDGET_EXHAUSTED");
+  }
   if (Date.now() - ctx.startedAt > ctx.input.config.limits.timeoutMs) {
     return failed(run, "BUDGET_EXHAUSTED");
   }
@@ -508,8 +515,13 @@ async function testNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
   }
 
   if (failure !== undefined) {
-    await resetHard(ctx.workspace.workPath, state.attemptBase);
-    const next = routeFailure(run, failure.code, ctx.limits);
+    // 增量修复：TEST_FAILED/COMPILE_ERROR 保留已写文件，不 reset 回基线
+    if (failure.code !== "TEST_FAILED" && failure.code !== "COMPILE_ERROR") {
+      await resetHard(ctx.workspace.workPath, state.attemptBase);
+    }
+    const next = failure.code === "TEST_FAILED" || failure.code === "COMPILE_ERROR"
+      ? (run.attempts < ctx.limits.maxAttemptsPerStep ? "code" : "failed")
+      : routeFailure(run, failure.code, ctx.limits);
     await ctx.emit("retry", {
       stepId: step.id,
       code: failure.code,
