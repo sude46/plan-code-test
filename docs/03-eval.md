@@ -20,7 +20,7 @@ T1–T3 的仓库在 `/home/ubuntu/creator`、`/home/ubuntu/wzry-rag`，但验�
 PATH="$HOME/.local/node/24/bin:$PATH" npm test
 ```
 
-预期：`tests 119`、`pass 119`、`fail 0`。
+预期：`tests 117`、`pass 117`、`fail 0`。
 
 ```bash
 PATH="$HOME/.local/node/24/bin:$PATH" npx tsc --noEmit
