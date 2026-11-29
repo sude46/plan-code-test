@@ -12,7 +12,7 @@ import {
   diffSince,
   prepareWorkspace,
   resetHard,
-} from "../src/workspace/workspace.ts";
+} from "../src/graph/workspace.ts";
 
 const exec = promisify(execFile);
 
