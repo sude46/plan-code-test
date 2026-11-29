@@ -60,6 +60,10 @@ const SKIP_DIRS = new Set([
 
 const BUILD_FILES = ["package.json", "pom.xml", "pyproject.toml", "Makefile", "makefile", "go.mod"];
 
+const SCAN_SOURCE =
+  /\.(?:ts|tsx|js|jsx|mjs|cjs|mts|cts|java|kt|kts|py|go|rs|cs|rb|php|c|h|cc|cpp|hpp|swift|scala)$/i;
+const SCAN_CONFIG = /\.(?:json|ya?ml|toml|xml|gradle)$/i;
+
 const SYMBOL_PATTERNS: ReadonlyArray<{ test: RegExp; pattern: RegExp }> = [
   {
     test: /\.(ts|tsx|js|jsx|mjs|cjs|mts|cts)$/,
@@ -89,9 +93,16 @@ export async function buildInventory(
   const truncated = paths.length > maxFiles;
   const listed = paths.slice(0, maxFiles);
 
+  // 扫描预算优先给源码/测试；否则 .local、README 等字母序靠前的文件会把
+  // 真正的测试挤出 maxScannedFiles，导致相关性排序拿不到测试内容。
+  const scanOrder = [...listed].sort(
+    (left, right) => scanPriority(right) - scanPriority(left) || left.localeCompare(right),
+  );
+  const scannedPaths = new Set(scanOrder.slice(0, maxScannedFiles));
+
   const files: InventoryFile[] = [];
-  for (const [index, path] of listed.entries()) {
-    if (index >= maxScannedFiles) {
+  for (const path of listed) {
+    if (!scannedPaths.has(path)) {
       files.push({ path, lines: 0, symbols: [], references: [] });
       continue;
     }
@@ -99,7 +110,7 @@ export async function buildInventory(
     files.push({ path, lines: scanned.lines, symbols: scanned.symbols, references: [] });
   }
 
-  await attachReferences(repoPath, files, maxScannedFiles);
+  await attachReferences(repoPath, files);
   const testFiles = listed.filter((path) => isTestFile(path));
   const buildConfigs = await readBuildConfigs(repoPath, maxExcerptLines);
 
@@ -135,12 +146,8 @@ async function walk(root: string, relDir: string, out: string[], maxFiles: numbe
 }
 
 /** 反查引用：按“文件名去扩展名”在已扫描文件内容里找，最多 5 个。 */
-async function attachReferences(
-  repoPath: string,
-  files: InventoryFile[],
-  maxScannedFiles: number,
-): Promise<void> {
-  const scanned = files.slice(0, maxScannedFiles);
+async function attachReferences(repoPath: string, files: InventoryFile[]): Promise<void> {
+  const scanned = files.filter((file) => file.lines > 0);
   const texts = new Map<string, string>();
   for (const file of scanned) {
     try {
@@ -240,6 +247,15 @@ function parsePackageScripts(excerpt: string): { test?: string; build?: string }
     const build = /"build"\s*:\s*"([^"]+)"/.exec(excerpt)?.[1];
     return { test, build };
   }
+}
+
+/** 扫描优先级：测试/源码 > 配置文件 > 普通文件 > 点目录。 */
+function scanPriority(path: string): number {
+  const segments = path.split("/");
+  if (segments.some((segment) => segment.startsWith("."))) return 0;
+  if (isTestFile(path) || SCAN_SOURCE.test(path)) return 3;
+  if (SCAN_CONFIG.test(path)) return 2;
+  return 1;
 }
 
 /** 供 CLI/日志使用：仓库根路径解析（避免相对路径歧义）。 */

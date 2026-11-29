@@ -195,3 +195,11 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - 有 session 但没有 `selfCheckCommand` → 直接记 `COMPILE_ERROR`，不把“没检查”当通过。无 session 的旧路径保持原行为（一次交补丁，由正式验收兜底）。
 - `CoderTurn.authorize` 按 `AuthorizeRequest.paths` 处理；chat 适配器把 `CodeResult.authorize` 转成 `AuthorizeRequest`。
 - 日志新增 `self_check_continue` 事件类型，仅用于观测和失败定位，不改变状态机。
+
+## D30. 文件相关性排序与计划文件校验（A+B）
+
+- inventory 只扫描 `maxScannedFiles` 个文件，但扫描顺序改为“测试/源码 > 配置 > 普通文件 > 点目录”；否则 `.local`、README 会挤掉真正的测试，相关性排序看不到测试内容。
+- 新增 `src/context/relevance.ts`：任务描述取英文/数字词与中文 2–4 字 n-gram，按路径/符号/正文打分；用高分文件作种子，把同包生产代码、`references` 调用方、引用它的测试一起提前；反向依赖也生效（测试正文提到某个类，该类提前）。没有关键词命中时测试文件优先。源码/测试权重 1，文档 0.03，点目录 0.02；不硬编码任何任务领域词。
+- `planNode` 把同一份排序列表同时交给 planner（`inventory.files`）与 coder（`CoderInput.repoFiles`）；planner 的文件清单上限从 8000 提到 16000 字符，避免相关生产文件刚好被截掉。`repoFiles` 仍保留初始 inventory 文件集合，只用于授权/自动扩权。
+- 新增 `src/graph/plan-guard.ts`：整份计划在进入 code 前校验。`feature`/`verify` 的文件必须存在于初始 inventory 且不是测试文件；`bootstrap` 只能新建测试文件，已有测试不允许改，已有测试时新文件必须落在已存在的包目录（仓库没有任何测试时允许新建第一个测试根目录）。
+- 坏计划立即回 planner：emit `schema_violation{phase:"plan_guard"}` + `replan`，消耗一次 replan，不执行任何一步；重规划输入带 `failure.summary`。`codeNode` 保留同样的逐步骤校验作为兜底。

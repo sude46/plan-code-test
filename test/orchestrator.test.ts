@@ -11,7 +11,7 @@ import { runTask } from "../src/graph/orchestrator.ts";
 import { readEvents } from "../src/log/events.ts";
 import { ScriptedCoder, ScriptedPlanner } from "../src/roles/scripted.ts";
 import { createCommandTester } from "../src/roles/tester.ts";
-import type { Coder, CoderInput, CoderSession } from "../src/roles/types.ts";
+import type { Coder, CoderInput, CoderSession, PlannerInput } from "../src/roles/types.ts";
 import type { Plan } from "../src/protocol/schema.ts";
 
 const exec = promisify(execFile);
@@ -52,6 +52,61 @@ async function withFixture(
     await mkdir(join(repo, "test"), { recursive: true });
     await writeFile(join(repo, "src", "math.ts"), BUGGY_MATH);
     await writeFile(join(repo, "test", "add.test.ts"), MATH_TEST);
+    await git(repo, "init", "-b", "main");
+    await git(repo, "add", "-A");
+    await git(repo, "commit", "-m", "baseline");
+    await fn({ repo, root });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+}
+
+async function withRelevanceFixture(
+  fn: (paths: { repo: string; root: string }) => Promise<void>,
+): Promise<void> {
+  const root = await mkdtemp(join(tmpdir(), "pct-rank-"));
+  const repo = join(root, "repo");
+  try {
+    await mkdir(join(repo, "aaa"), { recursive: true });
+    await mkdir(join(repo, "aaa", "docs"), { recursive: true });
+    await mkdir(join(repo, "src", "widget"), { recursive: true });
+    // 字母序靠前的文档噪声：超过 maxScannedFiles，旧实现会漏扫后面的测试。
+    for (let index = 0; index < 420; index += 1) {
+      await writeFile(
+        join(repo, "aaa", "docs", `noise${String(index).padStart(3, "0")}.md`),
+        `# noise ${index}\n`,
+      );
+    }
+    for (let index = 0; index < 30; index += 1) {
+      const name = `dummy${String(index).padStart(2, "0")}`;
+      await writeFile(join(repo, "aaa", `${name}.ts`), `export const ${name} = ${index};\n`);
+    }
+    for (let index = 0; index < 25; index += 1) {
+      const name = `noise${String(index).padStart(2, "0")}`;
+      await writeFile(
+        join(repo, "aaa", `${name}.test.ts`),
+        `import test from "node:test";\ntest("${name}", () => {});\n`,
+      );
+    }
+    await writeFile(
+      join(repo, "src", "widget", "WidgetService.ts"),
+      "// 返回值必须是 2\nexport const widgetValue = (): number => 1;\n",
+    );
+    await writeFile(
+      join(repo, "src", "widget", "WidgetCaller.ts"),
+      '// 调用返回值\nimport { widgetValue } from "./WidgetService.ts";\nexport const callWidget = (): number => widgetValue();\n',
+    );
+    await writeFile(
+      join(repo, "src", "widget", "WidgetService.test.ts"),
+      [
+        'import test from "node:test";',
+        'import assert from "node:assert/strict";',
+        '// 返回值必须是 2',
+        'import { widgetValue } from "./WidgetService.ts";',
+        'test("widget value", () => { assert.equal(widgetValue(), 2); });',
+        "",
+      ].join("\n"),
+    );
     await git(repo, "init", "-b", "main");
     await git(repo, "add", "-A");
     await git(repo, "commit", "-m", "baseline");
@@ -248,6 +303,153 @@ test("orchestrator：步内自检循环——第二轮带 observation 修复，a
   });
 });
 
+test("A：inventory 与 coder 使用同一份按任务关键词排序的文件列表", async () => {
+  await withRelevanceFixture(async ({ repo, root }) => {
+    const seen: { planner?: string[]; testFiles?: string[]; coder?: string[] } = {};
+    const plan: Plan = {
+      steps: [
+        {
+          id: "widget",
+          kind: "feature",
+          title: "修复返回值",
+          files: ["src/widget/WidgetService.ts"],
+          intent: "让返回值变成 2",
+          estNewLines: 10,
+        },
+      ],
+      constraints: [],
+      assumptions: [],
+    };
+
+    const planner = new ScriptedPlanner((input) => {
+      seen.planner = input.inventory.files.map((file) => file.path);
+      seen.testFiles = [...input.inventory.testFiles];
+      return plan;
+    });
+    const coder: Coder = {
+      async code(input: CoderInput) {
+        seen.coder = [...(input.repoFiles ?? [])];
+        return {
+          edits: [
+            {
+              path: "src/widget/WidgetService.ts",
+              op: "replace",
+              oldText: "=> 1",
+              newText: "=> 2",
+              reason: "fix",
+            },
+          ],
+        };
+      },
+    };
+
+    const result = await runTask({
+      task: "修复返回值，测试期望 2",
+      repoPath: repo,
+      mode: "isolated",
+      config: configFor(root, {}, "node --test src/widget/WidgetService.test.ts"),
+      planner,
+      coder,
+      tester: createCommandTester(),
+    });
+
+    assert.equal(result.verdict, "pass");
+    const plannerPaths = seen.planner ?? [];
+    const coderPaths = seen.coder ?? [];
+    assert.ok(plannerPaths.length > 0, "planner 必须收到文件列表");
+    assert.deepEqual(coderPaths, plannerPaths, "planner 与 coder 必须使用同一份列表");
+
+    const top = plannerPaths.slice(0, 10);
+    assert.ok(
+      top.includes("src/widget/WidgetService.ts"),
+      `相关生产文件必须靠前：${top.join(", ")}`,
+    );
+    assert.ok(
+      top.includes("src/widget/WidgetService.test.ts"),
+      `相关测试必须靠前：${top.join(", ")}`,
+    );
+    assert.ok(
+      top.includes("src/widget/WidgetCaller.ts"),
+      `references 调用方必须靠前：${top.join(", ")}`,
+    );
+    assert.ok(
+      (seen.testFiles ?? []).indexOf("src/widget/WidgetService.test.ts") < 20,
+      "相关测试必须出现在 planner 的测试清单前 20 条内",
+    );
+  });
+});
+
+const GHOST_PLAN: Plan = {
+  steps: [
+    {
+      id: "ghost",
+      kind: "feature",
+      title: "猜错文件",
+      files: ["src/ghost.ts"],
+      intent: "写一个 inventory 里没有的文件",
+      estNewLines: 10,
+    },
+  ],
+  constraints: [],
+  assumptions: [],
+};
+
+test("B：feature 文件不在 inventory → 进入 code 前立即 replan", async () => {
+  await withFixture(async ({ repo, root }) => {
+    const plannerInputs: PlannerInput[] = [];
+    const planner = new ScriptedPlanner((input) => {
+      plannerInputs.push(input);
+      return plannerInputs.length === 1 ? GHOST_PLAN : PLAN;
+    });
+    const calls: string[] = [];
+    const coder: Coder = {
+      async code(input: CoderInput) {
+        calls.push(input.step.id);
+        return {
+          edits: [
+            {
+              path: "src/math.ts",
+              op: "replace",
+              oldText: "a - b",
+              newText: "a + b",
+              reason: "fix",
+            },
+          ],
+        };
+      },
+    };
+
+    const result = await runTask({
+      task: "add 2 + 3 应该等于 5",
+      repoPath: repo,
+      mode: "isolated",
+      config: configFor(root, { maxReplans: 1 }),
+      planner,
+      coder,
+      tester: createCommandTester(),
+    });
+
+    assert.equal(result.verdict, "pass");
+    assert.equal(result.replans, 1);
+    assert.deepEqual(calls, ["step-1"], "坏计划不能进入 coder");
+    assert.match(
+      String(plannerInputs[1]?.failure?.summary ?? ""),
+      /src\/ghost\.ts/,
+      "重规划必须收到坏计划原因",
+    );
+
+    const events = await readEvents(result.runPath);
+    assert.ok(
+      events.some((event) => event.type === "schema_violation" && event.data.phase === "plan_guard"),
+      "应记录 plan_guard 校验失败",
+    );
+    assert.ok(
+      events.some((event) => event.type === "replan" && /ghost/.test(String(event.data.reason ?? ""))),
+      "应立即 replan",
+    );
+  });
+});
+
 test("orchestrator：两次都失败且 replans=0 → 判 TEST_FAILED，工作副本被回滚", async () => {
   await withFixture(async ({ repo, root }) => {
     const config = configFor(root, { maxReplans: 0 });
@@ -399,9 +601,9 @@ test("orchestrator：单次输出超 maxEditCharsPerCall → OUTPUT_TOO_LARGE，
       repoPath: repo,
       mode: "isolated",
       config,
-      planner: new ScriptedPlanner([{ ...PLAN, steps: [{ ...PLAN.steps[0]!, files: ["src/new.ts"], estNewLines: 100 }] }]),
+      planner: new ScriptedPlanner([{ ...PLAN, steps: [{ ...PLAN.steps[0]!, files: ["src/math.ts"], estNewLines: 100 }] }]),
       coder: new ScriptedCoder({
-        "step-1": [{ edits: [{ path: "src/new.ts", op: "create", newText: big, reason: "太大" }] }],
+        "step-1": [{ edits: [{ path: "src/math.ts", op: "replace", oldText: "a - b", newText: big, reason: "太大" }] }],
       }),
       tester: createCommandTester(),
     });

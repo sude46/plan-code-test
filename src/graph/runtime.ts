@@ -45,6 +45,8 @@ import {
   type WorkspaceMode,
 } from "./workspace.ts";
 import { inventoryOf, runRedCheck } from "./run-helpers.ts";
+import { rankInventoryFromRepo } from "../context/relevance.ts";
+import { validatePlanFiles, validateStepFiles } from "./plan-guard.ts";
 
 export interface RunTaskInput {
   task: string;
@@ -98,7 +100,12 @@ interface Context {
   verifyCommand: string;
   startedAt: number;
   tracking: CreatedFiles;
+  /** 初始 inventory 的文件集合：授权/自动扩权只从这里选。 */
   repoFiles: readonly string[];
+  /** planner 与 coder 共用的排序文件列表（A）。 */
+  fileList: string[];
+  /** 初始 inventory 的测试文件：bootstrap 包路径校验用（B）。 */
+  inventoryTestFiles: readonly string[];
   /** planner 给的全局约束，重试时必须原样带给 coder。 */
   constraints: string[];
   completed: string[];
@@ -153,6 +160,8 @@ export async function runTask(input: RunTaskInput): Promise<RunResult> {
     startedAt: Date.now(),
     tracking: { created: new Set(), hashes: new Map() },
     repoFiles: inventory.files.map((file) => file.path),
+    fileList: inventory.files.map((file) => file.path),
+    inventoryTestFiles: [...inventory.testFiles],
     constraints: [],
     completed: [],
     lastGoodSha: workspace.baselineSha,
@@ -259,18 +268,50 @@ async function planNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
   }
 
   let plan;
-  try {
-    plan = await ctx.input.planner.plan({
-      task: ctx.input.task,
-      repoPath: ctx.workspace.workPath,
-      inventory: await inventoryOf(ctx.workspace.workPath, ctx.verifyCommand),
-    });
-  } catch (error) {
+  let failure = run.lastFailure;
+  for (;;) {
+    try {
+      const inventory = await inventoryOf(ctx.workspace.workPath, ctx.verifyCommand);
+      const ranked = await rankInventoryFromRepo(ctx.workspace.workPath, inventory, ctx.input.task);
+      // planner 与 coder 共用这一份顺序，不再各自按字母序截断。
+      ctx.fileList = ranked.files.map((file) => file.path);
+      plan = await ctx.input.planner.plan({
+        task: ctx.input.task,
+        repoPath: ctx.workspace.workPath,
+        inventory: ranked,
+        completed: ctx.completed,
+        failure: failure
+          ? { code: failure.code, summary: failure.message }
+          : undefined,
+      });
+    } catch (error) {
+      await ctx.emit("schema_violation", {
+        phase: "plan",
+        message: error instanceof Error ? error.message : String(error),
+      });
+      return failed(run, "SCHEMA_VIOLATION");
+    }
+
+    // B：整份计划先校验文件，坏计划不执行任何一步。
+    const check = validatePlanFiles(plan, ctx.repoFiles, ctx.inventoryTestFiles);
+    if (check.ok) break;
+
     await ctx.emit("schema_violation", {
-      phase: "plan",
-      message: error instanceof Error ? error.message : String(error),
+      phase: "plan_guard",
+      stepId: check.stepId,
+      files: check.files,
+      message: check.reason,
     });
-    return failed(run, "SCHEMA_VIOLATION");
+    if (run.replans >= ctx.limits.maxReplans) {
+      return failed(run, "SCHEMA_VIOLATION");
+    }
+    run = bumpReplan(run);
+    failure = { code: "SCHEMA_VIOLATION", message: check.reason };
+    await ctx.emit("replan", {
+      code: "SCHEMA_VIOLATION",
+      replans: run.replans,
+      reason: check.reason,
+    });
   }
   await ctx.emit("plan_proposed", {
     steps: plan.steps.map((step) => ({ id: step.id, kind: step.kind, files: step.files })),
@@ -307,6 +348,27 @@ async function codeNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
   const step = run.plan[run.cursor];
   if (step === undefined) return failed(run, "BUDGET_EXHAUSTED");
 
+  // B：计划落地后、进入 code 前校验文件；坏计划立刻回 planner，不消耗 coder。
+  const planCheck = validateStepFiles(step, ctx.repoFiles, ctx.inventoryTestFiles);
+  if (!planCheck.ok) {
+    await ctx.emit("schema_violation", {
+      phase: "plan_guard",
+      stepId: step.id,
+      files: step.files,
+      message: planCheck.reason,
+    });
+    return {
+      run: {
+        ...run,
+        lastFailure: { code: "SCHEMA_VIOLATION", message: planCheck.reason },
+      },
+      next: "plan",
+      codeFailure: "SCHEMA_VIOLATION",
+      attemptBase: state.attemptBase,
+      stepsRun: state.stepsRun,
+    };
+  }
+
   await ctx.emit("step_started", {
     stepId: step.id,
     kind: step.kind,
@@ -337,7 +399,7 @@ async function codeNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
       step,
       constraints: ctx.constraints,
       attempt: run.attempts,
-      repoFiles: ctx.repoFiles,
+      repoFiles: ctx.fileList,
       isContinuation: run.plan
         .slice(0, run.cursor)
         .some((previous) => previous.files.some((file) => step.files.includes(file))),

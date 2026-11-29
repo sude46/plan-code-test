@@ -242,7 +242,7 @@ function renderFileList(inventory: PlannerInput["inventory"]): string {
       ? `${file.path} | ${file.lines === 0 ? "?" : file.lines} | -${refs ? ` | refs: ${refs}` : ""}`
       : `${file.path} | ${file.lines} | ${symbols}${refs ? ` | refs: ${refs}` : ""}`;
   });
-  return truncate(lines.join("\n"), 8000);
+  return truncate(lines.join("\n"), 16000);
 }
 
 function buildPlannerPrompt(input: PlannerInput): string {
@@ -252,7 +252,7 @@ function buildPlannerPrompt(input: PlannerInput): string {
     "inventory（唯一事实来源，不要假设仓库里有这里没写的东西）：",
     `- 文件数：${input.inventory.totals.files}，测试文件数：${input.inventory.testFileCount}，有测试：${input.inventory.hasTests}`,
     `- verify 候选：${input.inventory.verifyCandidates.join(" | ") || "（无）"}`,
-    `- 测试文件：${input.inventory.testFiles.slice(0, 20).join(", ") || "（无）"}`,
+    `- 测试文件：${input.inventory.testFiles.slice(0, 50).join(", ") || "（无）"}`,
     `- 文件清单（路径 | 行数 | 顶层符号）：\n${renderFileList(input.inventory)}`,
     `- 构建配置：${input.inventory.buildConfigs.map((config) => config.path).join(", ") || "（无）"}`,
     ...(input.failure !== undefined
