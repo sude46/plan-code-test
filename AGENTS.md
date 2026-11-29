@@ -11,7 +11,6 @@
 ## 1. 技术栈（锁定，不许更换）
 
 - TypeScript + Node 24（直接 `node src/cli.ts` 跑 `.ts`，不引入构建步骤）
-- **本机环境：系统 `/usr/bin/node` 是 18.19.1，不满足要求且不要升级它**。Node 24 独立装在 `~/.local/node/24`（v24.22.3 + npm 11.19.1），所有 node/npm/npx 命令必须前置 `PATH="$HOME/.local/node/24/bin:$PATH"`，例如 `PATH="$HOME/.local/node/24/bin:$PATH" npm test`。不设 nvm、不改 `.bashrc`、不设全局 default。
 - 包管理：**npm**（本机没有 pnpm）
 - 编排：`@langchain/langgraph`（`StateGraph`，条件边、检查点）
 - 角色：`@langchain/core` + `@langchain/openai`；coder 用 `create_agent`（需要工具循环），planner / tester 用 `withStructuredOutput`（一次调用出 JSON）
@@ -45,7 +44,7 @@ src/
 test/         node:test 单测（必须能用假模型跑）
 fixtures/     测试用的小仓库（agent 的改造目标）
 runs/         每次运行的 jsonl（git 忽略）
-docs/         01-criteria.md  02-design.md
+docs/         01-criteria.md  02-design.md  03-decisions.md
 ```
 
 ## 3. 验收命令（每轮必跑，贴原文输出）
@@ -64,7 +63,8 @@ npx tsc --noEmit
 - 不加白名单外的依赖
 - 不写前端 / Web UI / HTTP 服务 / 任何需要起端口的组件
 - 不用数据库（状态在内存，审计在 jsonl）
-- 不改 `docs/01-criteria.md` 和 `docs/02-design.md` 的既有结论（要改先提出来，等人确认）
+- 不改 `docs/01-criteria.md` 与 `docs/02-design.md` 的**机制与判据**（要改先提出来，等人确认）；
+- `docs/03-decisions.md` 是**可追加的**：实现级的决定自己写进去，不必请示
 - 不碰 `evals/` 与 `fixtures/` 里的隐藏断言
 - 不跳过失败的测试，不用 mock 掩盖真实失败
 - 不写 `runs/` 之外的持久化文件
@@ -88,6 +88,13 @@ npx tsc --noEmit
 - `03-eval.md` 每个任务必须有可执行命令和预期结果，跑不通的不许写进去
 - 生成后交给 human 审，不许自己宣布完成
 
-## 7. 遇到不确定时
+## 7. 遇到不确定时的分界
 
-不要自己发明设计。用一句话给出「可选方案 + 你的推荐」，停下来等确认。
+分两类，别搞反：
+
+| 类型 | 例子 | 怎么办 |
+| :--- | :--- | :--- |
+| **契约与判据** | 改判据、改禁止项、加依赖、改错误码分类、改状态机的边 | **停下来问**，不许自己改 |
+| **实现细节** | 函数怎么拆、提示词怎么写、阶段内部怎么实现、inventory 取哪些字段、上限多少 | **自己结合实际决定，不要问**；决定追加到 `docs/03-decisions.md` |
+
+判据：如果一条内容改了，**测试会红** → 属于契约，要问；**测试不会红** → 实现细节，自己定。
