@@ -223,6 +223,8 @@ export const verifyResultSchema = z.strictObject({
   passed: z.boolean(),
   failures: z.array(verifyFailureSchema),
   durationMs: z.number().int("durationMs 必须是整数").nonnegative("durationMs 不能为负"),
+  /** 截断后的 stdout/stderr 摘要，供重试/重规划反馈。 */
+  output: z.string().optional(),
 });
 
 export type VerifyResult = z.infer<typeof verifyResultSchema>;

@@ -43,6 +43,7 @@ export async function runCommandTool(input: RunCommandInput): Promise<VerifyResu
     passed: exitCode === 0 && !run.timedOut,
     failures,
     durationMs,
+    output: tail(`${run.stdout}\n${run.stderr}`, 2000),
   };
 }
 

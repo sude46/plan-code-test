@@ -102,6 +102,7 @@ interface Context {
   completed: string[];
   lastGoodSha: string;
   lastAttemptDiff: string;
+  lastNeedMoreInfo: string;
   emit: (type: EventType, data: Record<string, unknown>) => Promise<void>;
 }
 
@@ -153,6 +154,7 @@ export async function runTask(input: RunTaskInput): Promise<RunResult> {
     completed: [],
     lastGoodSha: workspace.baselineSha,
     lastAttemptDiff: "",
+    lastNeedMoreInfo: "",
     emit,
   };
 
@@ -345,6 +347,7 @@ async function codeNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
 
     if (result.needMoreInfo !== undefined) {
       codeFailure = "INFO_INSUFFICIENT";
+      ctx.lastNeedMoreInfo = result.needMoreInfo;
     } else {
       const totalChars = result.edits.reduce((sum, edit) => sum + (edit.newText?.length ?? 0), 0);
       if (totalChars > ctx.input.config.limits.maxEditCharsPerCall) {
@@ -523,6 +526,7 @@ async function testNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
     passed: verifyResult.passed,
     failures: verifyResult.failures,
     durationMs: verifyResult.durationMs,
+    output: verifyResult.output?.slice(-1500) ?? "",
   });
 
   ctx.lastAttemptDiff = await diffSince(ctx.workspace.workPath, ctx.lastGoodSha);

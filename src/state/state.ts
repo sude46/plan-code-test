@@ -10,6 +10,8 @@ export type RunStatus = "planning" | "coding" | "testing" | "done" | "failed";
 export interface Failure {
   code: FailureCode;
   detail?: VerifyResult;
+  /** needMoreInfo 等模型给出的原因。 */
+  message?: string;
 }
 
 export interface RunState {

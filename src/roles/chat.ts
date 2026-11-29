@@ -269,6 +269,9 @@ async function buildCoderPrompt(input: CoderInput, readPhase: ReadPhaseResult): 
     }
     if (input.previousFailure.detail) {
       parts.push(`失败用例（含断言消息）：\n${formatFailures(input.previousFailure.detail.failures)}`);
+      if (input.previousFailure.detail.output) {
+        parts.push(`失败输出（截断）：\n${truncate(input.previousFailure.detail.output, 1500)}`);
+      }
     }
   }
 
