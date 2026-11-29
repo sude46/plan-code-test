@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -163,7 +163,7 @@ test("配置：model 为 null 表示该角色不调模型", async () => {
     await writeJson(dir, "plan-code-test.config.json", baseConfig);
     const config = await loadConfig({ cwd: dir, env: {} });
     assert.equal(config.models.tester.model, null);
-    assert.equal(describeConfig(config), "planner=p-model coder=c-model tester=off");
+    assert.equal(describeConfig(config), "planner=p-model/think coder=c-model/nothink tester=off");
   });
 });
 
@@ -201,14 +201,20 @@ test("配置：缺省值来自文档 §9（只覆盖 verify 时应得到默认�
     });
     assert.equal(config.verify.timeoutMs, 120000);
     assert.equal(config.runsDir, "runs");
-    assert.equal(config.models.planner.model, "deepseek-reasoner");
-    assert.equal(config.models.coder.model, "deepseek-chat");
+    assert.equal(config.models.planner.model, "deepseek-v4-pro");
+    assert.equal(config.models.coder.model, "deepseek-flash");
     assert.equal(config.models.tester.model, null);
     assert.deepEqual(config.models.coder, {
       baseURL: "https://api.deepseek.com",
-      model: "deepseek-chat",
-      apiKeyEnv: "DEEPSEEK_API_KEY",
+      model: "deepseek-flash",
+      thinking: false,
+      temperature: 0.2,
+      tools: true,
     });
+    assert.equal(config.models.planner.thinking, true);
+    assert.equal(config.models.planner.reasoningEffort, "high");
+    assert.equal(config.models.planner.tools, false);
+    assert.equal(config.selfCheck, true);
   });
 });
 
@@ -216,9 +222,9 @@ test("配置：密钥只从 env 解析，model 为 null 时不解析", async () 
   await withTmp(async (dir) => {
     await writeJson(dir, "plan-code-test.config.json", baseConfig);
     const config = await loadConfig({ cwd: dir, env: { C_KEY: "secret-value" } });
-    assert.equal(resolveApiKey(config, "coder", { C_KEY: "secret-value" }), "secret-value");
-    assert.equal(resolveApiKey(config, "coder", {}), undefined);
-    assert.equal(resolveApiKey(config, "tester", { C_KEY: "secret-value" }), undefined);
+    assert.equal(await resolveApiKey(config, "coder", { C_KEY: "secret-value" }), "secret-value");
+    assert.equal(await resolveApiKey(config, "coder", {}), undefined);
+    assert.equal(await resolveApiKey(config, "tester", { C_KEY: "secret-value" }), undefined);
     // 配置对象本身不包含密钥
     assert.equal(JSON.stringify(config).includes("secret-value"), false);
   });
@@ -267,4 +273,70 @@ test("配置：仓库自带的 plan-code-test.config.json 必须能加载（防�
   assert.equal(config.verify.command, "npm test");
   assert.equal(config.limits.budgetTokens, 32000);
   assert.deepEqual(missingApiKeyEnv(config, {}), ["DEEPSEEK_API_KEY"]);
+});
+
+test("配置：apiKeyFile 600 可读，权限过宽拒绝启动", async () => {
+  await withTmp(async (dir) => {
+    const keyPath = join(dir, "key.txt");
+    await writeFile(keyPath, "file-secret\n", "utf8");
+    await chmod(keyPath, 0o600);
+    await writeJson(dir, "plan-code-test.config.json", {
+      ...baseConfig,
+      models: { ...baseConfig.models, coder: { model: "c-model", apiKeyFile: keyPath } },
+    });
+
+    const config = await loadConfig({ cwd: dir, env: {} });
+    assert.equal(await resolveApiKey(config, "coder", {}), "file-secret");
+
+    await chmod(keyPath, 0o644);
+    await assert.rejects(
+      () => loadConfig({ cwd: dir, env: {} }),
+      (err: unknown) => err instanceof ConfigError && err.code === "KEY_PERMISSION_TOO_OPEN",
+      "group/other 可读必须拒绝",
+    );
+  });
+});
+
+test("配置：apiKeyFile 必须绝对路径，且与 apiKeyEnv 互斥", async () => {
+  await withTmp(async (dir) => {
+    await writeJson(dir, "plan-code-test.config.json", {
+      ...baseConfig,
+      models: { ...baseConfig.models, coder: { model: "c-model", apiKeyFile: "relative.key" } },
+    });
+    await assert.rejects(
+      () => loadConfig({ cwd: dir, env: {} }),
+      (err: unknown) => err instanceof ConfigError && /绝对路径/.test(err.message),
+    );
+
+    await writeJson(dir, "plan-code-test.config.json", {
+      ...baseConfig,
+      models: {
+        ...baseConfig.models,
+        coder: { model: "c-model", apiKeyEnv: "C_KEY", apiKeyFile: "/tmp/x.key" },
+      },
+    });
+    await assert.rejects(
+      () => loadConfig({ cwd: dir, env: {} }),
+      (err: unknown) => err instanceof ConfigError && /二选一/.test(err.message),
+    );
+  });
+});
+
+test("配置：selfCheck 默认 true，可用 env 关闭；thinking/tools 可被 env 覆盖", async () => {
+  await withTmp(async (dir) => {
+    await writeJson(dir, "plan-code-test.config.json", baseConfig);
+
+    const config = await loadConfig({
+      cwd: dir,
+      env: { PCT_SELF_CHECK: "false", PCT_THINKING_CODER: "true", PCT_TOOLS_PLANNER: "true" },
+    });
+    assert.equal(config.selfCheck, false);
+    assert.equal(config.models.coder.thinking, true);
+    assert.equal(config.models.planner.tools, true);
+
+    await assert.rejects(
+      () => loadConfig({ cwd: dir, env: { PCT_SELF_CHECK: "maybe" } }),
+      (err: unknown) => err instanceof ConfigError && /PCT_SELF_CHECK/.test(err.message),
+    );
+  });
 });

@@ -1,0 +1,92 @@
+# 实现决策（可追加）
+
+> 只记**实现级**决定：机制已由 `02-design.md` 定死，这里记“具体怎么落地”。
+> 新增条目追加在末尾，不删旧条目；与设计冲突时以 `02-design.md` 为准并在此标注。
+
+## D1. 配置模块位置
+
+`src/config.ts` 单文件，不新建目录。原因：AGENTS 的目录结构固定，配置文件足够小，且 CLI 与测试都要 import。
+
+## D2. 环境变量命名
+
+`PCT_` 前缀 + 大写下划线，固定名单（写在 `src/config.ts` 顶部）：
+
+```
+PCT_CONFIG                 配置文件路径（低于 --config）
+PCT_MODEL_{PLANNER,CODER,TESTER}
+PCT_BASE_URL_{ROLE}
+PCT_API_KEY_ENV_{ROLE}
+PCT_TEMPERATURE_{ROLE}
+PCT_MAX_ATTEMPTS_PER_STEP / PCT_MAX_REPLANS / PCT_BUDGET_TOKENS
+PCT_MAX_STEPS / PCT_TIMEOUT_MS
+PCT_VERIFY_COMMAND / PCT_VERIFY_TIMEOUT_MS
+PCT_RUNS_DIR / PCT_SELF_CHECK
+```
+
+`PCT_MODEL_*=off` 等价于 `model: null`。
+
+## D3. 告警落点
+
+`warning` 是独立事件类型（`02-design.md` §5 已列）。告警也写进 `run_started.data.warnings`，保证只看首行也能发现降级；`run_finished.data.warnings` 再汇总一次。告警不改变控制流。
+
+## D4. 密钥文件
+
+`apiKeyFile` 只接受**绝对路径**；启动时 `stat` 校验 `mode & 0o077 === 0`，读取后 `trim()`，任何 I/O 或权限错误都抛 `ConfigError`（启动期错误，不进枚举）。
+
+## D5. inventory 的内容与上限
+
+给 planner 的 inventory（不调工具）：
+
+- 文件清单：排除 `node_modules`、`.git`、`target`、`dist`、`build`、`.venv`、`venv`、`__pycache__`；**最多 2000 条**，超出截断并记 `context_trimmed`。
+- 行数 + 顶层符号：只扫描**前 400 个文件**（按路径排序），符号用正则按扩展名提取（TS/JS/Java/Python/Go），每文件最多 40 个；其余文件只给路径。
+- 构建配置关键段：`package.json`（name/scripts/deps）、`pom.xml`（java 版本、插件）、`pyproject.toml`、`Makefile`、`go.mod`，每个最多 200 行。
+- 测试清单：命中的测试文件路径 + 数量。
+- verify 候选：`package.json scripts.test/build`、`Makefile` 的 test 目标、`pom.xml` → `mvn test`、存在 `pytest` 依赖 → `pytest -q`。
+- 最终按 planner 预算 12k 用 `fitContext` 裁剪；任务描述优先级最高。
+
+## D6. coder 两段式的上下文
+
+阶段 1（读）与阶段 2（出改动）**不共享模型线程**。阶段 1 的工具调用与读取结果由 harness 收集，阶段 2 用全新消息 + 受预算约束的文件片段（≤5 个全文）+ 失败片段 + 上一轮 diff。
+
+原因：避免“不传 `tools` 却带 tool 消息”在某些端点 400；也让上下文裁剪只在一处生效。
+
+## D7. coder 阶段 1 的硬上限
+
+最多 6 次工具调用、最多读 5 个文件全文；超过即停止读并进入阶段 2。工具仅 `read_file` / `list_files` / `grep`。
+
+## D8. 结构化输出的重试
+
+`jsonMode` 一次返回整个对象；zod 校验失败时把 `issues` 原文回传并要求重出**完整对象**，最多 2 次；仍失败记 `SCHEMA_VIOLATION`。
+
+## D9. 自检
+
+`selfCheck` 默认 true。步骤：`GET {baseURL}/models` → 校验配置里的模型在列表中；再发一次 1 token 的 `jsonMode` 请求，记录响应 `model`。任何失败只写 `warning`（`SELFCHECK_UNSUPPORTED` / `MODEL_DOWNGRADED`），不阻断。`selfCheck: false` 完全跳过。
+
+## D10. bootstrap 的红-绿检验
+
+bootstrap 步骤测试通过后：
+
+1. 用 `git worktree add --detach runs/<runId>/baseline <baselineSha>` 取基线。
+2. 只把 bootstrap 阶段**新建**的测试文件复制进 baseline worktree。
+3. 在该 worktree 跑 verify 命令：**必须失败**（退出码非 0），否则 `INVALID_TEST`。
+4. 清理 worktree；H1 取 bootstrap 结束时的快照。
+
+复制而非 reset 的原因：isolated 模式下不能动当前工作副本，也不能把 feature 改动带进基线。
+
+## D11. 命令执行的环境隔离
+
+子进程环境删除 `NODE_TEST_CONTEXT`、`NODE_V8_COVERAGE`，否则在 `node:test` 里嵌套跑 `node --test` 会以“测试子进程”身份启动，退出码不可信（实测踩过）。
+
+超时用独立进程组 + `SIGKILL` 杀整棵树，避免 `shell: true` 留下孙进程。
+
+## D12. 事件与镜像
+
+`edit_applied` 只记 `{stepId, path, op, reason}`；完整 unified diff 由 `git diff <attemptBase>` 在 `test_run` 前算一次，放进 `edit_applied` 的汇总事件之外——CLI 用 `git diff` 直接展示，不重复存大文本。
+
+## D13. git 身份
+
+`commitAll` 先读 `git config user.email`；为空时补 `-c user.name=plan-code-test -c user.email=pct@localhost`，避免 CI 上 commit 失败，同时不覆盖用户自己的身份。
+
+## D14. 目录结构
+
+工作区逻辑放 `src/graph/workspace.ts`，不新建 `src/workspace/`，遵守 AGENTS 的目录约定。

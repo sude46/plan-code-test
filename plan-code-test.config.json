@@ -2,14 +2,19 @@
   "models": {
     "planner": {
       "baseURL": "https://api.deepseek.com",
-      "model": "deepseek-reasoner",
+      "model": "deepseek-v4-pro",
       "apiKeyEnv": "DEEPSEEK_API_KEY",
-      "temperature": 0.2
+      "thinking": true,
+      "reasoningEffort": "high",
+      "tools": false
     },
     "coder": {
       "baseURL": "https://api.deepseek.com",
-      "model": "deepseek-chat",
-      "apiKeyEnv": "DEEPSEEK_API_KEY"
+      "model": "deepseek-flash",
+      "apiKeyEnv": "DEEPSEEK_API_KEY",
+      "thinking": false,
+      "temperature": 0.2,
+      "tools": true
     },
     "tester": {
       "model": null
@@ -26,5 +31,6 @@
     "command": "npm test",
     "timeoutMs": 120000
   },
-  "runsDir": "runs"
+  "runsDir": "runs",
+  "selfCheck": true
 }

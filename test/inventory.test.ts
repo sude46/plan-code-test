@@ -1,0 +1,80 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { buildInventory } from "../src/context/inventory.ts";
+
+async function withRepo(fn: (repo: string) => Promise<void>): Promise<void> {
+  const root = await mkdtemp(join(tmpdir(), "pct-inv-"));
+  const repo = join(root, "repo");
+  try {
+    await mkdir(join(repo, "src", "deep", "nested"), { recursive: true });
+    await mkdir(join(repo, "test"), { recursive: true });
+    await mkdir(join(repo, "node_modules", "dep"), { recursive: true });
+    await mkdir(join(repo, "target"), { recursive: true });
+    await writeFile(join(repo, "package.json"), JSON.stringify({
+      name: "demo",
+      scripts: { test: "node --test", build: "tsc -p ." },
+      dependencies: { zod: "^4.0.0" },
+      devDependencies: { typescript: "^7.0.0" },
+    }, null, 2));
+    await writeFile(join(repo, "src", "math.ts"), "export function add(a: number, b: number) { return a + b; }\n");
+    await writeFile(join(repo, "src", "deep", "nested", "util.ts"), "export const util = () => 1;\n");
+    await writeFile(join(repo, "test", "math.test.ts"), "// test\n");
+    await writeFile(join(repo, "node_modules", "dep", "index.js"), "// dep\n");
+    await writeFile(join(repo, "target", "x.js"), "// build\n");
+    await fn(repo);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+}
+
+test("inventory：包含深层文件，排除 node_modules / target", async () => {
+  await withRepo(async (repo) => {
+    const inventory = await buildInventory(repo);
+    const paths = inventory.files.map((file) => file.path);
+    assert.ok(paths.includes("src/deep/nested/util.ts"), "深层文件必须可见");
+    assert.ok(!paths.some((path) => path.startsWith("node_modules/")));
+    assert.ok(!paths.some((path) => path.startsWith("target/")));
+    assert.ok(paths.includes("test/math.test.ts"));
+  });
+});
+
+test("inventory：文件带行数与顶层符号", async () => {
+  await withRepo(async (repo) => {
+    const inventory = await buildInventory(repo);
+    const math = inventory.files.find((file) => file.path === "src/math.ts");
+    assert.ok(math);
+    assert.equal(math.lines, 1);
+    assert.ok(math.symbols.some((symbol) => symbol.includes("add")));
+  });
+});
+
+test("inventory：构建配置与 verify 候选", async () => {
+  await withRepo(async (repo) => {
+    const inventory = await buildInventory(repo);
+    assert.ok(inventory.buildConfigs.some((config) => config.path === "package.json"));
+    assert.deepEqual(inventory.verifyCandidates, ["npm run build", "npm test"]);
+    assert.equal(inventory.testFileCount, 1);
+    assert.equal(inventory.hasTests, true);
+  });
+});
+
+test("inventory：超过文件上限时截断并报告", async () => {
+  await withRepo(async (repo) => {
+    const inventory = await buildInventory(repo, { maxFiles: 2 });
+    assert.equal(inventory.files.length, 2);
+    assert.equal(inventory.truncated, true);
+  });
+});
+
+test("inventory：没有 package.json 时 verify 候选为空", async () => {
+  await withRepo(async (repo) => {
+    await rm(join(repo, "package.json"));
+    const inventory = await buildInventory(repo);
+    assert.deepEqual(inventory.verifyCandidates, []);
+    assert.equal(inventory.hasTests, true);
+  });
+});

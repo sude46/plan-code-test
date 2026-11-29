@@ -4,11 +4,13 @@ import type { z } from "zod";
 
 import {
   FAILURE_CODES,
+  WARNING_CODES,
   codeResultSchema,
   editSchema,
   failureCodeSchema,
   planSchema,
   verifyResultSchema,
+  warningCodeSchema,
 } from "../src/protocol/schema.ts";
 
 function parses<S extends z.ZodType>(schema: S, value: unknown, message?: string) {
@@ -136,7 +138,7 @@ test("VerifyResult：strict 拒绝未知字段", () => {
   );
 });
 
-test("FailureCode：与 §7 的 12 个错误码完全一致", () => {
+test("FailureCode：与 §7 的 13 个错误码完全一致", () => {
   const expected = [
     "TEST_FAILED",
     "COMPILE_ERROR",
@@ -149,6 +151,7 @@ test("FailureCode：与 §7 的 12 个错误码完全一致", () => {
     "FLAKY_TEST",
     "INVALID_TEST",
     "TEST_TAMPERED",
+    "STRUCTURED_OUTPUT_UNSUPPORTED",
     "BUDGET_EXHAUSTED",
   ];
   assert.deepEqual([...FAILURE_CODES].sort(), [...expected].sort());
@@ -157,4 +160,17 @@ test("FailureCode：与 §7 的 12 个错误码完全一致", () => {
   }
   rejects(failureCodeSchema, "TEST_TIMEOUT", "未定义错误码应被拒绝");
   rejects(failureCodeSchema, "test_failed", "错误码大小写敏感");
+});
+
+test("WarningCode：与 §7 完全一致，且不得混入 FailureCode", () => {
+  assert.deepEqual([...WARNING_CODES].sort(), ["MODEL_DOWNGRADED", "SELFCHECK_UNSUPPORTED"]);
+  for (const code of WARNING_CODES) parses(warningCodeSchema, code);
+  rejects(warningCodeSchema, "TEST_FAILED", "失败码不是告警码");
+  for (const code of WARNING_CODES) {
+    assert.equal(
+      (FAILURE_CODES as readonly string[]).includes(code),
+      false,
+      `${code} 不得出现在 FailureCode 里`,
+    );
+  }
 });

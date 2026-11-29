@@ -31,6 +31,12 @@ export const FAILURE_POLICY = {
   FLAKY_TEST: { route: "tester", countsAttempt: false, retryLimit: 0 },
   INVALID_TEST: { route: "coder", countsAttempt: true, retryLimit: 2 },
   TEST_TAMPERED: { route: "harness", countsAttempt: false, retryLimit: 0, terminal: true },
+  STRUCTURED_OUTPUT_UNSUPPORTED: {
+    route: "harness",
+    countsAttempt: false,
+    retryLimit: 1,
+    terminal: true,
+  },
   BUDGET_EXHAUSTED: { route: "harness", countsAttempt: false, retryLimit: 0, terminal: true },
 } as const satisfies Record<FailureCode, FailurePolicy>;
 

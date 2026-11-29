@@ -77,6 +77,7 @@ function configFor(root: string, overrides: Partial<Config["limits"]> = {}): Con
     },
     verify: { command: "node --test test/add.test.ts", timeoutMs: 30000 },
     runsDir: join(root, "runs"),
+    selfCheck: false,
   };
 }
 

@@ -20,6 +20,7 @@ export const EVENT_TYPES = [
   "retry",
   "replan",
   "schema_violation",
+  "warning",
   "run_finished",
 ] as const;
 

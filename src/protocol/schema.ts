@@ -5,7 +5,7 @@
  */
 import { z } from "zod";
 
-/** §7 的 12 个失败错误码。边界与判定只认这张表，不用字符串包含或布尔值判断。 */
+/** §7 的失败错误码。决定状态机边的走向与 terminated_reason。 */
 export const FAILURE_CODES = [
   "TEST_FAILED",
   "COMPILE_ERROR",
@@ -18,12 +18,20 @@ export const FAILURE_CODES = [
   "FLAKY_TEST",
   "INVALID_TEST",
   "TEST_TAMPERED",
+  "STRUCTURED_OUTPUT_UNSUPPORTED",
   "BUDGET_EXHAUSTED",
 ] as const;
 
 export const failureCodeSchema = z.enum(FAILURE_CODES);
 
 export type FailureCode = z.infer<typeof failureCodeSchema>;
+
+/** §7：只记录、不改变控制流的告警码。启动期错误不是枚举。 */
+export const WARNING_CODES = ["MODEL_DOWNGRADED", "SELFCHECK_UNSUPPORTED"] as const;
+
+export const warningCodeSchema = z.enum(WARNING_CODES);
+
+export type WarningCode = z.infer<typeof warningCodeSchema>;
 
 /** §2.2：planner 的三种步骤类型。 */
 export const STEP_KINDS = ["bootstrap", "feature", "verify"] as const;
