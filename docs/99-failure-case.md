@@ -80,6 +80,22 @@
 
 **这暴露的是设计边界，不是模型偷懒**：§4 规定 coder 不执行命令，而这类任务必须跑生成脚本。修复方向是给 coder 加“受控执行 ingest 脚本”的能力（或把数据生成放到 bootstrap 的构建步骤），需要改契约，待确认。
 
+## 案例 5（真实模型，generate 已就绪）：结构化输出写不出完整解析器
+
+**Run**：`runs/20261129-133319-8a6aa6`（`--allow-unisolated`）
+**任务**：wzry-rag 补 16 个英雄技能知识
+**终止原因**：`INFO_INSUFFICIENT`，`attempts=2`、`replans=1`
+
+| seq | 事件 | 关键数据 |
+| --- | --- | --- |
+| 2 | `plan_proposed` | feature 写 `ingest/parse_details.py` → generate → generate → verify |
+| 7 | `retry` | step-1 `SCHEMA_VIOLATION`（第 1 次） |
+| 9 | `run_finished` | `verdict=fail`、`reason=INFO_INSUFFICIENT` |
+
+**根因**：解析器是一个新文件，coder 必须用 `edits[].newText` 一次性输出完整内容；两次输出都不合 schema，重规划后模型选择 `needMoreInfo`。协议未硬猜，按 §2 规则 4 终止。
+
+**设计含义**：`generate` 解决了“缺一类任务”，但没有解决“大文件生成”。下一步要么给 coder 分块写入能力（多步 create + append），要么把文件生成也交给 generate 脚本模板。属于能力边界，先记录，不擅自改契约。
+
 ## 结论
 
 - 三次失败都不是“模型乱来”，而是**授权边界**与**测试只读**碰撞；守卫与错误码分类按设计生效。

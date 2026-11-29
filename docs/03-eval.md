@@ -101,11 +101,13 @@ python -m pytest -q tests/test_new_heroes.py
 node src/cli.ts eval --task wzry-new-heroes
 ```
 
-结果：**fail**，`INFO_INSUFFICIENT`，run `runs/20261129-130211-0d4a2e`，成功率 0/1。
+结果（加入 generate 后重跑）：**fail**，`INFO_INSUFFICIENT`，run `runs/20261129-133319-8a6aa6`，成功率 0/1。
 
-失败点：planner 把 `data/processed/docs.jsonl`（大体积数据文件）排成独立 feature 步骤；coder 无法在一步里输出这么完整的文件，返回 `needMoreInfo`（协议要求不硬猜），状态机按 §7 终止。
+过程：
+1. 第一次（`runs/20261129-130211-0d4a2e`）planner 直接排 feature 改 `docs.jsonl`，coder 返回 `needMoreInfo`，暴露“缺少生成型步骤”。
+2. 加入 `generate` 后重跑（`runs/20261129-133319-8a6aa6`）：planner 正确排出 `feature(写解析器) → generate → generate → verify`；但 feature 步骤连续两次 `SCHEMA_VIOLATION`（coder 无法在一次结构化输出里写出完整解析器），重规划后返回 `needMoreInfo` 终止。
 
-**结论**：这条任务在 v1 规则下不可完成——coder 不能执行命令（§4），而“用脚本重新生成数据”正是需要的动作。要么放宽 coder（加受控命令执行），要么把任务改成“写脚本 + 基线自带生成步骤”。当前不写入成功率。
+**结论**：`generate` 链路已通（`script_run` 有记录），当前瓶颈是 **coder 结构化输出写大文件的能力**，不是执行权限。当前不写入成功率。
 
 ## 4. 已知局限
 
