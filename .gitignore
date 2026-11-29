@@ -29,3 +29,6 @@ plan-code-test.config.*.local.json
 Thumbs.db
 .idea/
 .vscode/
+
+# 第三方抓取内容：按 scripts/fetch-wzry-fixtures.ts 拉取，不入库
+fixtures/wzry-pages/

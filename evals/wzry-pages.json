@@ -1,0 +1,117 @@
+{
+  "source": "https://pvp.qq.com/web201605/herodetail/",
+  "pages": [
+    {
+      "id": 138,
+      "slug": "wangwei",
+      "file": "138_wangwei.html",
+      "url": "https://pvp.qq.com/web201605/herodetail/wangwei.shtml",
+      "sha256": "50aae5f857f64097c005053844be22e5969324e2d52e970ae6350837d9b1a51c"
+    },
+    {
+      "id": 151,
+      "slug": "sunquan",
+      "file": "151_sunquan.html",
+      "url": "https://pvp.qq.com/web201605/herodetail/sunquan.shtml",
+      "sha256": "05e15ea4792087db53610c7958d73b3daadacefbe189e300d79723483b657215"
+    },
+    {
+      "id": 172,
+      "slug": "chicha",
+      "file": "172_chicha.html",
+      "url": "https://pvp.qq.com/web201605/herodetail/chicha.shtml",
+      "sha256": "4ba2f0d020622f5aa5182435bffe35ff9a7abadd3383a8d0b5042116f14d724c"
+    },
+    {
+      "id": 188,
+      "slug": "dayu",
+      "file": "188_dayu.html",
+      "url": "https://pvp.qq.com/web201605/herodetail/dayu.shtml",
+      "sha256": "1cd014dddea1fcd2fed7d0404c628dd79e3039f61ab7762de182fc68dc26f257"
+    },
+    {
+      "id": 517,
+      "slug": "dasiming",
+      "file": "517_dasiming.html",
+      "url": "https://pvp.qq.com/web201605/herodetail/dasiming.shtml",
+      "sha256": "11df0cec16387cf25c9453105bb915e84df5a7700d623366ec79530d6a5727d6"
+    },
+    {
+      "id": 519,
+      "slug": "aoyin",
+      "file": "519_aoyin.html",
+      "url": "https://pvp.qq.com/web201605/herodetail/aoyin.shtml",
+      "sha256": "de8021cc9a6cf7466d3c2e9197bf035cb2ba46149030da2eea266521cade05a4"
+    },
+    {
+      "id": 547,
+      "slug": "luyana",
+      "file": "547_luyana.html",
+      "url": "https://pvp.qq.com/web201605/herodetail/luyana.shtml",
+      "sha256": "52154911c2031262f8ed5cb3109bc04da7e2c8cf0deb2998a3e850b1573a8ce9"
+    },
+    {
+      "id": 549,
+      "slug": "xinmoliuer",
+      "file": "549_xinmoliuer.html",
+      "url": "https://pvp.qq.com/web201605/herodetail/xinmoliuer.shtml",
+      "sha256": "6eb6ec09420b36df4e9cb075cdae37ed0c08b8760e8ff3ed16e64f7e6c00c59a"
+    },
+    {
+      "id": 550,
+      "slug": "kongkonger",
+      "file": "550_kongkonger.html",
+      "url": "https://pvp.qq.com/web201605/herodetail/kongkonger.shtml",
+      "sha256": "e6e4a1f8133f533a073b35e9baac9437f0e7b4445dba23488cf1b178704db9af"
+    },
+    {
+      "id": 558,
+      "slug": "ying",
+      "file": "558_ying.html",
+      "url": "https://pvp.qq.com/web201605/herodetail/ying.shtml",
+      "sha256": "2f74a9059ebdb836ab5d30adbf1828699076110d7bb658cd848aae02154e652b"
+    },
+    {
+      "id": 577,
+      "slug": "shaosiyuan",
+      "file": "577_shaosiyuan.html",
+      "url": "https://pvp.qq.com/web201605/herodetail/shaosiyuan.shtml",
+      "sha256": "0408eb505c5f7931cea6f2d83afc271545df00e3d5bc78ae76fb6194a9219e26"
+    },
+    {
+      "id": 581,
+      "slug": "yuanliuzhizi_tank",
+      "file": "581_yuanliuzhizi_tank.html",
+      "url": "https://pvp.qq.com/web201605/herodetail/yuanliuzhizi_tank.shtml",
+      "sha256": "ae6a8fc7d647c68d8717a65c8bb6a6354d458f8eef811e672a959b097bdc48cf"
+    },
+    {
+      "id": 582,
+      "slug": "yuanliuzhizi_magic",
+      "file": "582_yuanliuzhizi_magic.html",
+      "url": "https://pvp.qq.com/web201605/herodetail/yuanliuzhizi_magic.shtml",
+      "sha256": "f0f2c1885805c330546f0871c1e9e0bec2c659e7b13986c3bad5e654ac15b55d"
+    },
+    {
+      "id": 583,
+      "slug": "yuanliuzhizi_assassin",
+      "file": "583_yuanliuzhizi_assassin.html",
+      "url": "https://pvp.qq.com/web201605/herodetail/yuanliuzhizi_assassin.shtml",
+      "sha256": "ca862039d31f800ec60981ed2943f37be01d27690a8595c4f48597155d476b44"
+    },
+    {
+      "id": 584,
+      "slug": "yuanliuzhizi_archer",
+      "file": "584_yuanliuzhizi_archer.html",
+      "url": "https://pvp.qq.com/web201605/herodetail/yuanliuzhizi_archer.shtml",
+      "sha256": "368b20cd6263a836f29d33fbc006e5983108e47e123c86f712c67251c4c0ee0c"
+    },
+    {
+      "id": 585,
+      "slug": "yuanliuzhizi_support",
+      "file": "585_yuanliuzhizi_support.html",
+      "url": "https://pvp.qq.com/web201605/herodetail/yuanliuzhizi_support.shtml",
+      "sha256": "e69c50314ff4e4a4611d53242105bac684b5620c35a59a0d303cc365dc813846"
+    }
+  ]
+}
