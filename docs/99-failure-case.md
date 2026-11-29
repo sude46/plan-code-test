@@ -62,6 +62,24 @@
 
 **判定**：`attempts` 到达上限、`replans=0` 无重规划额度，状态机正确终止；工作副本被 `reset --hard` 回尝试基线（`src/math.ts` 仍是 `a - b`）。
 
+## 案例 4（真实模型）：数据文件太大，coder 只能 `needMoreInfo`
+
+**Run**：`runs/20261129-130211-0d4a2e`
+**任务**：wzry-rag 补 16 个英雄技能知识
+**终止原因**：`INFO_INSUFFICIENT`，`attempts=1`、`replans=1`
+
+| seq | 事件 | 关键数据 |
+| --- | --- | --- |
+| 2 | `plan_proposed` | bootstrap 写测试 → feature 写 `ingest/parse_details.py` → verify |
+| 5 | `plan_proposed`（重规划） | 增加 feature：直接改 `data/processed/docs.jsonl` |
+| 12 | `retry` | step-2 `SCHEMA_VIOLATION`（脚本输出不合 schema） |
+| 17 | `step_started` | step-3 目标是 `data/processed/docs.jsonl` |
+| 18 | `run_finished` | `verdict=fail`、`reason=INFO_INSUFFICIENT` |
+
+**根因**：`docs.jsonl` 是大文件，coder 只能返回 `edits`（`oldText` 唯一匹配），无法“运行脚本生成数据”；模型选择返回 `needMoreInfo` 而不是伪造内容。协议按 §2 规则 4 回到 planner，重规划一次后仍无解，终止。
+
+**这暴露的是设计边界，不是模型偷懒**：§4 规定 coder 不执行命令，而这类任务必须跑生成脚本。修复方向是给 coder 加“受控执行 ingest 脚本”的能力（或把数据生成放到 bootstrap 的构建步骤），需要改契约，待确认。
+
 ## 结论
 
 - 三次失败都不是“模型乱来”，而是**授权边界**与**测试只读**碰撞；守卫与错误码分类按设计生效。

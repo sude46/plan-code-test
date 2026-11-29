@@ -76,7 +76,7 @@ PATH="$HOME/.local/node/24/bin:$PATH" node src/cli.ts eval
 | T3 | `cd ~/wzry-rag && .venv/bin/python -m pytest -q -p no:cacheprovider` | 退出码 0，23 项通过，pytest 9.1.1 |
 | T1 | 无测试；前端 `npm run build` 需先 `npm ci`，且构建通过不代表 UI 行为正确 | 不纳入自动评测 |
 
-T3 已具备可判定条件（见 3.2）；T2 仍**不能**接入自动评测：仓库现有测试不覆盖“新增关注用户”“新增最新数据”，没有隐藏断言就无法区分“真的做了”和“什么都没做”（01-criteria 的防自证要求）。
+T3 已具备可判定条件（见 3.2），首跑失败（见 3.3）；T2 仍**不能**接入自动评测：仓库现有测试不覆盖“新增关注用户”“新增最新数据”，没有隐藏断言就无法区分“真的做了”和“什么都没做”（01-criteria 的防自证要求）。
 
 ### 3.2 T3 的判定方式
 
@@ -93,7 +93,19 @@ T3 已具备可判定条件（见 3.2）；T2 仍**不能**接入自动评测：
 python -m pytest -q tests/test_new_heroes.py
 ```
 
-这满足「红-绿」前提：基线绿、隐藏断言红。agent 跑通前不写入成功率。
+这满足「红-绿」前提：基线绿、隐藏断言红。
+
+### 3.3 T3 首跑结果（2026-11-29）
+
+```bash
+node src/cli.ts eval --task wzry-new-heroes
+```
+
+结果：**fail**，`INFO_INSUFFICIENT`，run `runs/20261129-130211-0d4a2e`，成功率 0/1。
+
+失败点：planner 把 `data/processed/docs.jsonl`（大体积数据文件）排成独立 feature 步骤；coder 无法在一步里输出这么完整的文件，返回 `needMoreInfo`（协议要求不硬猜），状态机按 §7 终止。
+
+**结论**：这条任务在 v1 规则下不可完成——coder 不能执行命令（§4），而“用脚本重新生成数据”正是需要的动作。要么放宽 coder（加受控命令执行），要么把任务改成“写脚本 + 基线自带生成步骤”。当前不写入成功率。
 
 ## 4. 已知局限
 

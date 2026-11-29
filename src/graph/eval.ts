@@ -55,6 +55,8 @@ export interface RunEvalOptions {
   coder: Coder;
   tester: Tester;
   runsDir?: string;
+  /** 只跑指定任务（id）。 */
+  only?: string;
   onProgress?: (line: string) => void;
 }
 
@@ -65,7 +67,10 @@ export async function loadEvalTasks(cwd: string, tasksPath: string): Promise<Eva
 }
 
 export async function runEval(options: RunEvalOptions): Promise<EvalOutcome[]> {
-  const tasks = await loadEvalTasks(options.cwd, options.tasksPath);
+  const allTasks = await loadEvalTasks(options.cwd, options.tasksPath);
+  const tasks = options.only === undefined
+    ? allTasks
+    : allTasks.filter((task) => task.id === options.only);
   const runsDir = options.runsDir ?? options.config.runsDir;
   const outcomes: EvalOutcome[] = [];
 

@@ -185,6 +185,7 @@ async function commandEval(flags: Flags): Promise<number> {
     planner: roles.planner,
     coder: roles.coder,
     tester: createCommandTester(),
+    only: flags.values.get("task"),
     onProgress: (line) => console.error(line),
   });
   console.log(formatEvalTable(outcomes));
