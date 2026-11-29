@@ -236,11 +236,20 @@ async function planNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
     });
   }
 
-  const plan = await ctx.input.planner.plan({
-    task: ctx.input.task,
-    repoPath: ctx.workspace.workPath,
-    inventory: await inventoryOf(ctx.workspace.workPath, ctx.verifyCommand),
-  });
+  let plan;
+  try {
+    plan = await ctx.input.planner.plan({
+      task: ctx.input.task,
+      repoPath: ctx.workspace.workPath,
+      inventory: await inventoryOf(ctx.workspace.workPath, ctx.verifyCommand),
+    });
+  } catch (error) {
+    await ctx.emit("schema_violation", {
+      phase: "plan",
+      message: error instanceof Error ? error.message : String(error),
+    });
+    return failed(run, "SCHEMA_VIOLATION");
+  }
   await ctx.emit("plan_proposed", {
     steps: plan.steps.map((step) => ({ id: step.id, kind: step.kind, files: step.files })),
     constraints: plan.constraints,
