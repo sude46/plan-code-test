@@ -13,6 +13,7 @@ import { tool } from "@langchain/core/tools";
 import { resolveApiKey, type Config, type ModelConfig } from "../config.ts";
 import type { CodeResult, Plan, PlanStep } from "../protocol/schema.ts";
 import { codeResultSchema, planSchema } from "../protocol/schema.ts";
+import { parseCodeBlocks } from "../protocol/blocks.ts";
 import { listFilesTool, readFileTool, grepTool } from "../tools/fs.ts";
 import type { Coder, CoderInput, Planner, PlannerInput } from "./types.ts";
 
@@ -234,6 +235,33 @@ async function buildCoderPrompt(input: CoderInput, readPhase: ReadPhaseResult): 
   }
   parts.push(`阶段 1 的观察：\n${truncate(readPhase.summary, 3000)}`);
   return parts.join("\n\n");
+}
+
+async function invokeCodeResult(chat: ChatOpenAI, system: string, user: string): Promise<CodeResult> {
+  let lastError = "";
+  for (let attempt = 0; attempt <= MAX_STRUCTURED_RETRIES; attempt += 1) {
+    const prompt = attempt === 0 ? user : `${user}\n\n上一次输出有问题：${lastError}\n请重新输出代码围栏。`;
+    const response = await chat.invoke([new SystemMessage(system), new HumanMessage(prompt)]);
+    const text = textOf(response);
+    try {
+      const { blocks, errors } = parseCodeBlocks(text);
+      if (errors.length > 0) throw new Error(errors.join("；"));
+      if (blocks.length === 0) {
+        return codeResultSchema.parse(parseJson(text));
+      }
+      return codeResultSchema.parse({
+        edits: blocks.map((block) => ({
+          path: block.path,
+          op: block.op,
+          newText: block.content,
+          reason: "code block",
+        })),
+      });
+    } catch (error) {
+      lastError = error instanceof Error ? error.message : String(error);
+    }
+  }
+  throw new Error(`代码输出连续 ${MAX_STRUCTURED_RETRIES + 1} 次不合法：${lastError}`);
 }
 
 async function invokeStructured<T>(
