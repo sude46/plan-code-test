@@ -546,6 +546,130 @@ test("F：同一个 verify 只回退一次，第二次失败直接终止", async
   });
 });
 
+const RETAIN_PLAN_1: Plan = {
+  steps: [
+    { id: "impl", kind: "feature", title: "先实现", files: ["src/math.ts"], intent: "改 add", estNewLines: 10 },
+    { id: "extra", kind: "feature", title: "缺信息", files: ["src/math.ts"], intent: "继续", estNewLines: 10 },
+  ],
+  constraints: [],
+  assumptions: [],
+};
+
+const RETAIN_PLAN_2: Plan = {
+  steps: [
+    { id: "check", kind: "verify", title: "验收", files: [], intent: "跑测试", estNewLines: 0 },
+  ],
+  constraints: [],
+  assumptions: [],
+};
+
+test("replan：保留已完成的 feature 步，verify 失败仍能回退到它", async () => {
+  await withFixture(async ({ repo, root }) => {
+    const plannerInputs: PlannerInput[] = [];
+    const planner = new ScriptedPlanner((input) => {
+      plannerInputs.push(input);
+      return plannerInputs.length === 1 ? RETAIN_PLAN_1 : RETAIN_PLAN_2;
+    });
+    const calls: string[] = [];
+    const coder: Coder = {
+      async code(input: CoderInput) {
+        calls.push(input.step.id);
+        if (input.step.id === "extra") {
+          return { edits: [], needMoreInfo: "需要更多信息" };
+        }
+        if (calls.filter((call) => call === "impl").length === 1) {
+          return {
+            edits: [
+              { path: "src/math.ts", op: "replace", oldText: "a - b", newText: "a * b", reason: "先改错" },
+            ],
+          };
+        }
+        assert.equal(input.step.id, "impl");
+        assert.equal(input.previousFailure?.code, "TEST_FAILED");
+        return {
+          edits: [
+            { path: "src/math.ts", op: "replace", oldText: "a * b", newText: "a + b", reason: "按验收失败修复" },
+          ],
+        };
+      },
+    };
+
+    const result = await runTask({
+      task: "add 2 + 3 应该等于 5",
+      repoPath: repo,
+      mode: "isolated",
+      config: configFor(root, { maxReplans: 1, maxAttemptsPerStep: 2 }),
+      planner,
+      coder,
+      tester: createCommandTester(),
+    });
+
+    assert.equal(result.verdict, "pass");
+    assert.equal(result.replans, 1);
+    assert.deepEqual(calls, ["impl", "extra", "impl"]);
+    assert.ok(
+      (plannerInputs[1]?.completed ?? []).some((line) => line.startsWith("impl:")),
+      "重规划必须把已完成的 feature 告知 planner",
+    );
+    assert.equal(await readFile(join(result.workPath, "src", "math.ts"), "utf8"), GOOD_MATH);
+
+    const events = await readEvents(result.runPath);
+    assert.ok(events.some((event) => event.type === "replan"));
+    const redirect = events.find(
+      (event) => event.type === "retry" && event.data.redirectedFrom === "check",
+    );
+    assert.ok(redirect, "replan 后 verify 失败仍应回退到保留的 feature");
+    assert.equal(redirect?.data.stepId, "impl");
+  });
+});
+
+const INJECT_PLAN: Plan = {
+  steps: [
+    { id: "boot", kind: "bootstrap", title: "补测试", files: ["test/throttle.test.ts"], intent: "补测试", estNewLines: 10 },
+    { id: "fix", kind: "feature", title: "修", files: ["src/math.ts"], intent: "修 add", estNewLines: 10 },
+    { id: "verify", kind: "verify", title: "验收", files: [], intent: "跑测试", estNewLines: 0 },
+  ],
+  constraints: [],
+  assumptions: [],
+};
+
+test("C：bootstrap 自动注入同包已有测试作为模板", async () => {
+  await withFixture(async ({ repo, root }) => {
+    let template: { path: string; content: string } | undefined;
+    const coder: Coder = {
+      async code(input: CoderInput) {
+        if (input.step.id === "boot") {
+          template = (
+            input as CoderInput & {
+              bootstrapTemplate?: { path: string; content: string };
+            }
+          ).bootstrapTemplate;
+          return {
+            edits: [{ path: "test/throttle.test.ts", op: "create", newText: MATH_TEST, reason: "补测试" }],
+          };
+        }
+        return {
+          edits: [{ path: "src/math.ts", op: "replace", oldText: "a - b", newText: "a + b", reason: "修" }],
+        };
+      },
+    };
+
+    const result = await runTask({
+      task: "add 2 + 3 应该等于 5",
+      repoPath: repo,
+      mode: "isolated",
+      config: configFor(root),
+      planner: new ScriptedPlanner([INJECT_PLAN]),
+      coder,
+      tester: createCommandTester(),
+    });
+
+    assert.equal(result.verdict, "pass");
+    assert.equal(template?.path, "test/add.test.ts");
+    assert.match(template?.content ?? "", /assert\.equal\(add\(2, 3\), 5\)/);
+  });
+});
+
 test("orchestrator：两次都失败且 replans=0 → 判 TEST_FAILED，工作副本被回滚", async () => {
   await withFixture(async ({ repo, root }) => {
     const config = configFor(root, { maxReplans: 0 });

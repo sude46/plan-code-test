@@ -6,6 +6,7 @@
  */
 import type { CodeResult, FailureCode, Plan, PlanStep, VerifyResult } from "../protocol/schema.ts";
 import type { Inventory } from "../context/inventory.ts";
+import type { BootstrapTemplate } from "../context/template.ts";
 
 export type RepoInventory = Inventory;
 
@@ -36,6 +37,8 @@ export interface CoderInput {
   isContinuation?: boolean;
   /** 仓库文件地图（相对路径，已截断），让 coder 知道能读什么。 */
   repoFiles?: readonly string[];
+  /** bootstrap 专用：同目录已有测试，作为登录/Actor/清理的模板。 */
+  bootstrapTemplate?: BootstrapTemplate;
   previousFailure?: {
     code: FailureCode;
     detail?: VerifyResult;

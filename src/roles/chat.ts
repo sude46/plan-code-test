@@ -295,6 +295,14 @@ async function buildCoderPrompt(input: CoderInput, readPhase: ReadPhaseResult): 
     }
   }
 
+  if (input.bootstrapTemplate !== undefined) {
+    parts.push(
+      `同包已有集成测试模板（复用登录/Actor/清理；只参考结构，不要照抄断言）：\n` +
+        `文件：${input.bootstrapTemplate.path}\n` +
+        truncate(input.bootstrapTemplate.content, 6000),
+    );
+  }
+
   for (const file of readPhase.files.slice(0, 3)) {
     if (input.isContinuation === true) {
       const lines = file.content.split("\n").filter((line) => line !== "");

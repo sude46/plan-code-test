@@ -210,3 +210,9 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - 同一个 `verify` step 在同一个计划内只回退一次（`Context.verifyRetried`，内部状态，不进协议）。回退后再次进入该 verify 时把 attempts 顶到 `maxAttemptsPerStep - 1`，这次是最后的复核；再失败直接终止，不会无限 feature→verify 循环。
 - 新计划（replan）会清空 `verifyRetried`。
 - planner 提示词同时要求“非末尾 feature 必须带 verify”，但不依赖它兜底。
+
+## D32. replan 保留已完成步骤与 bootstrap 模板注入（C）
+
+- 新增 `Context.completedSteps/completedIds`：bootstrap、跳验收的中间 feature、完整验收通过的步骤都会记住。重规划时把已完成步骤作为前缀冻结进 `run.plan`，`cursor` 从新步骤开始；planner 若复用已完成步的 id，新步加 `-replan` 后缀而不是被丢掉。
+- 新增 `src/context/template.ts`：bootstrap 步骤自动从**同目录**已有测试里选模板，按目标测试名 token、任务关键词、`@BeforeEach`/Actor/cleanup 信号排序；不跨包，不读 evals/隐藏测试，不硬编码具体测试类名。
+- `CoderInput.bootstrapTemplate` 是内部可选字段（非 `protocol/schema.ts` 协议字段）；runtime 注入，chat coder 在提示词里加“复用登录/Actor/清理，只参考结构，不照抄断言”。

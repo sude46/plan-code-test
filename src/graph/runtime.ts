@@ -46,6 +46,7 @@ import {
 } from "./workspace.ts";
 import { inventoryOf, runRedCheck } from "./run-helpers.ts";
 import { rankInventoryFromRepo } from "../context/relevance.ts";
+import { findBootstrapTemplate } from "../context/template.ts";
 import { validatePlanFiles, validateStepFiles } from "./plan-guard.ts";
 
 export interface RunTaskInput {
@@ -109,6 +110,9 @@ interface Context {
   /** planner 给的全局约束，重试时必须原样带给 coder。 */
   constraints: string[];
   completed: string[];
+  /** 已完成的真实步骤：重规划时作为前缀保留，不能从计划里删掉。 */
+  completedSteps: PlanStep[];
+  completedIds: Set<string>;
   lastGoodSha: string;
   lastAttemptDiff: string;
   lastNeedMoreInfo: string;
@@ -166,6 +170,8 @@ export async function runTask(input: RunTaskInput): Promise<RunResult> {
     inventoryTestFiles: [...inventory.testFiles],
     constraints: [],
     completed: [],
+    completedSteps: [],
+    completedIds: new Set(),
     lastGoodSha: workspace.baselineSha,
     lastAttemptDiff: "",
     lastNeedMoreInfo: "",
@@ -327,8 +333,29 @@ async function planNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
 
   ctx.constraints = [...plan.constraints];
   ctx.verifyRetried.clear();
+  // 已完成的步骤作为前缀冻结在计划里；新计划只替换未完成部分。
+  // 若 planner 复用了已完成步的 id，给新步加后缀而不是丢掉它。
+  const usedIds = new Set(ctx.completedSteps.map((step) => step.id));
+  const freshSteps = plan.steps.map((step) => {
+    if (!usedIds.has(step.id)) {
+      usedIds.add(step.id);
+      return step;
+    }
+    let id = `${step.id}-replan`;
+    let suffix = 2;
+    while (usedIds.has(id)) {
+      id = `${step.id}-replan-${suffix}`;
+      suffix += 1;
+    }
+    usedIds.add(id);
+    return { ...step, id };
+  });
+  const mergedSteps = [...ctx.completedSteps, ...freshSteps];
   return {
-    run: restartWithPlan(run, plan.steps),
+    run: {
+      ...restartWithPlan(run, mergedSteps),
+      cursor: ctx.completedSteps.length,
+    },
     next: "code",
     codeFailure: null,
   };
@@ -403,6 +430,14 @@ async function codeNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
 
   let codeFailure: FailureCode | null = null;
   try {
+    const bootstrapTemplate = step.kind === "bootstrap"
+      ? await findBootstrapTemplate({
+          repoPath: ctx.workspace.workPath,
+          task: ctx.input.task,
+          step,
+          files: ctx.repoFiles,
+        })
+      : undefined;
     const coderInput = {
       task: ctx.input.task,
       repoPath: ctx.workspace.workPath,
@@ -410,6 +445,7 @@ async function codeNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
       constraints: ctx.constraints,
       attempt: run.attempts,
       repoFiles: ctx.fileList,
+      bootstrapTemplate,
       isContinuation: run.plan
         .slice(0, run.cursor)
         .some((previous) => previous.files.some((file) => step.files.includes(file))),
@@ -708,6 +744,7 @@ async function testNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
   const stepVerify = step.verify ?? [];
   if (step.kind === "feature" && !isFinal && stepVerify.length === 0) {
     await ctx.emit("verdict", { stepId: step.id, verdict: "pass", skippedAcceptance: true });
+    rememberCompleted(ctx, step);
     return {
       run: {
         ...run,
@@ -812,7 +849,7 @@ async function testNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
   }
 
   ctx.lastGoodSha = await commitAll(ctx.workspace.workPath, `step: ${step.id}`);
-  ctx.completed.push(`${step.id}: ${step.title}`);
+  rememberCompleted(ctx, step);
 
   const decision = decideAfterTest({ ...run, lastFailure: undefined }, ctx.limits);
 
@@ -903,6 +940,8 @@ async function testBootstrap(
     code: null,
     redGreen: addedTests.length,
   });
+  const step = run.plan[run.cursor];
+  if (step !== undefined) rememberCompleted(ctx, step);
   return {
     run: {
       ...run,
@@ -959,6 +998,13 @@ function routeFailure(
     return run.attempts < limits.maxAttemptsPerStep ? "code" : "failed";
   }
   return run.attempts < limits.maxAttemptsPerStep ? "code" : "failed";
+}
+
+function rememberCompleted(ctx: Context, step: PlanStep): void {
+  if (ctx.completedIds.has(step.id)) return;
+  ctx.completedIds.add(step.id);
+  ctx.completedSteps.push(step);
+  ctx.completed.push(`${step.id}: ${step.title}`);
 }
 
 function failed(run: RunState, code: FailureCode): Partial<GraphState> {
