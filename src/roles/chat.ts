@@ -231,7 +231,15 @@ async function buildCoderPrompt(input: CoderInput, readPhase: ReadPhaseResult): 
   }
 
   for (const file of readPhase.files.slice(0, 3)) {
-    parts.push(`文件 ${file.path} 当前内容：\n${truncate(file.content, 6000)}`);
+    if (input.isContinuation === true) {
+      const lines = file.content.split("\n");
+      const head = lines.slice(0, 30).join("\n");
+      parts.push(
+        `文件 ${file.path} 已存在（共 ${lines.length} 行）。这是续写步骤：只给骨架前 30 行，用 op=append 追加新内容，不要重复已有部分。\n${head}`,
+      );
+    } else {
+      parts.push(`文件 ${file.path} 当前内容：\n${truncate(file.content, 6000)}`);
+    }
   }
   parts.push(`阶段 1 的观察：\n${truncate(readPhase.summary, 3000)}`);
   return parts.join("\n\n");

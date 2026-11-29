@@ -308,6 +308,9 @@ async function codeNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
       step,
       constraints: [],
       attempt: run.attempts,
+      isContinuation: run.plan
+        .slice(0, run.cursor)
+        .some((previous) => previous.files.some((file) => step.files.includes(file))),
       previousFailure: run.lastFailure
         ? {
             code: run.lastFailure.code,

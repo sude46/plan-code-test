@@ -26,6 +26,8 @@ export interface CoderInput {
   constraints: string[];
   /** 1-based，当前 step 的第几次尝试。 */
   attempt: number;
+  /** 同一文件在本次 run 的先前步骤里已写过 → 本轮应 append，且上下文不塞全文。 */
+  isContinuation?: boolean;
   previousFailure?: {
     code: FailureCode;
     detail?: VerifyResult;
