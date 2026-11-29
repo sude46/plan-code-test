@@ -1,0 +1,179 @@
+/**
+ * 评测集执行（docs/01-criteria.md 的 5 个任务，v1 先跑 T4/T5 玩具仓库）
+ *
+ * 每个任务：
+ * 1. 复制 fixture 到 runs/<id>/source 并 git 初始化（不碰 fixtures/ 原文件）
+ * 2. 基线必须绿，否则不出结论
+ * 3. isolated 跑 agent
+ * 4. 把 hidden 测试复制进工作副本，再跑验收命令作为最终判定
+ */
+import { execFile } from "node:child_process";
+import { cp, mkdir, readFile } from "node:fs/promises";
+import { dirname, isAbsolute, join, resolve } from "node:path";
+import { promisify } from "node:util";
+import { z } from "zod";
+
+import type { Config } from "../config.ts";
+import { runTask } from "./runtime.ts";
+import { runCommandTool } from "../tools/exec.ts";
+import type { Coder, Planner, Tester } from "../roles/types.ts";
+
+const exec = promisify(execFile);
+
+const hiddenFileSchema = z.strictObject({ from: z.string().min(1), to: z.string().min(1) });
+
+const evalTaskSchema = z.strictObject({
+  id: z.string().min(1),
+  repo: z.string().min(1),
+  task: z.string().min(1),
+  verify: z.string().min(1),
+  hidden: z.array(hiddenFileSchema).optional(),
+});
+
+const evalSetSchema = z.strictObject({ tasks: z.array(evalTaskSchema).min(1) });
+
+export type EvalTask = z.infer<typeof evalTaskSchema>;
+
+export interface EvalOutcome {
+  id: string;
+  verdict: "pass" | "fail";
+  reason: string;
+  runId?: string;
+  runVerdict?: string;
+}
+
+export interface RunEvalOptions {
+  cwd: string;
+  tasksPath: string;
+  config: Config;
+  planner: Planner;
+  coder: Coder;
+  tester: Tester;
+  runsDir?: string;
+  onProgress?: (line: string) => void;
+}
+
+export async function loadEvalTasks(cwd: string, tasksPath: string): Promise<EvalTask[]> {
+  const path = isAbsolute(tasksPath) ? tasksPath : resolve(cwd, tasksPath);
+  const parsed = evalSetSchema.parse(JSON.parse(await readFile(path, "utf8")));
+  return parsed.tasks;
+}
+
+export async function runEval(options: RunEvalOptions): Promise<EvalOutcome[]> {
+  const tasks = await loadEvalTasks(options.cwd, options.tasksPath);
+  const runsDir = options.runsDir ?? options.config.runsDir;
+  const outcomes: EvalOutcome[] = [];
+
+  for (const task of tasks) {
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+    const base = join(runsDir, `eval-${stamp}-${task.id}`);
+    const source = join(base, "source");
+    await mkdir(dirname(source), { recursive: true });
+    await cp(resolve(options.cwd, task.repo), source, { recursive: true });
+    await gitInit(source);
+
+    const baseline = await runCommandTool({
+      cwd: source,
+      command: task.verify,
+      allowedCommands: [task.verify],
+      timeoutMs: options.config.verify.timeoutMs,
+    });
+    if (!baseline.passed) {
+      outcomes.push({
+        id: task.id,
+        verdict: "fail",
+        reason: "基线不绿，任务不收（01-criteria §5）",
+      });
+      options.onProgress?.(`[eval] ${task.id}: 基线不绿，跳过`);
+      continue;
+    }
+
+    const taskConfig: Config = {
+      ...options.config,
+      verify: { ...options.config.verify, command: task.verify },
+      runsDir,
+    };
+
+    const result = await runTask({
+      task: task.task,
+      repoPath: source,
+      mode: "isolated",
+      config: taskConfig,
+      planner: options.planner,
+      coder: options.coder,
+      tester: options.tester,
+    });
+
+    if (result.verdict !== "pass") {
+      outcomes.push({
+        id: task.id,
+        verdict: "fail",
+        reason: `agent run 未通过（${result.terminatedReason ?? "unknown"}）`,
+        runId: result.runId,
+        runVerdict: result.verdict,
+      });
+      options.onProgress?.(`[eval] ${task.id}: agent run fail (${result.terminatedReason ?? "?"})`);
+      continue;
+    }
+
+    for (const hidden of task.hidden ?? []) {
+      const from = resolve(options.cwd, hidden.from);
+      const to = join(result.workPath, hidden.to);
+      await mkdir(dirname(to), { recursive: true });
+      await cp(from, to);
+    }
+
+    const hiddenResult = await runCommandTool({
+      cwd: result.workPath,
+      command: task.verify,
+      allowedCommands: [task.verify],
+      timeoutMs: options.config.verify.timeoutMs,
+    });
+
+    outcomes.push({
+      id: task.id,
+      verdict: hiddenResult.passed ? "pass" : "fail",
+      reason: hiddenResult.passed ? "验收通过" : "agent 改动未通过隐藏断言",
+      runId: result.runId,
+      runVerdict: result.verdict,
+    });
+    options.onProgress?.(
+      `[eval] ${task.id}: ${hiddenResult.passed ? "pass" : "fail"} (run ${result.runId})`,
+    );
+  }
+
+  return outcomes;
+}
+
+async function gitInit(dir: string): Promise<void> {
+  await exec("git", ["init", "-q", "-b", "main"], { cwd: dir });
+  await exec("git", ["add", "-A"], { cwd: dir });
+  await exec(
+    "git",
+    [
+      "-c",
+      "user.name=eval",
+      "-c",
+      "user.email=eval@localhost",
+      "commit",
+      "-qm",
+      "baseline",
+    ],
+    { cwd: dir },
+  );
+}
+
+export function formatEvalTable(outcomes: readonly EvalOutcome[]): string {
+  const passed = outcomes.filter((outcome) => outcome.verdict === "pass").length;
+  const lines = [
+    "| 任务 | 结果 | 说明 | run |",
+    "| :--- | :--- | :--- | :--- |",
+    ...outcomes.map(
+      (outcome) =>
+        `| ${outcome.id} | ${outcome.verdict} | ${outcome.reason} | ${outcome.runId ?? "-"} |`,
+    ),
+    "",
+    `成功率：${passed}/${outcomes.length}`,
+  ];
+  return lines.join("\n");
+}

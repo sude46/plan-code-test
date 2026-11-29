@@ -19,6 +19,7 @@ import {
 } from "./config.ts";
 import { buildInventory } from "./context/inventory.ts";
 import { runTask, type RunResult } from "./graph/orchestrator.ts";
+import { formatEvalTable, runEval } from "./graph/eval.ts";
 import { formatEvent, readEvents, type Event } from "./log/events.ts";
 import { createChatRoles } from "./roles/chat.ts";
 import { runSelfCheck } from "./roles/selfcheck.ts";
@@ -73,6 +74,8 @@ async function main(argv: readonly string[]): Promise<number> {
       return commandReport(flags);
     case "list":
       return commandList(flags);
+    case "eval":
+      return commandEval(flags);
     case undefined:
     case "--help":
     case "help":
@@ -167,6 +170,25 @@ async function commandReport(flags: Flags): Promise<number> {
   if (path === undefined) return 2;
   console.log(renderReport(await readEvents(path)));
   return 0;
+}
+
+async function commandEval(flags: Flags): Promise<number> {
+  const config = await loadConfig({
+    cwd: process.cwd(),
+    configPath: flags.values.get("config"),
+  });
+  const roles = await createChatRoles(config, process.env);
+  const outcomes = await runEval({
+    cwd: process.cwd(),
+    tasksPath: flags.values.get("tasks") ?? "evals/tasks.json",
+    config,
+    planner: roles.planner,
+    coder: roles.coder,
+    tester: createCommandTester(),
+    onProgress: (line) => console.error(line),
+  });
+  console.log(formatEvalTable(outcomes));
+  return outcomes.every((outcome) => outcome.verdict === "pass") ? 0 : 1;
 }
 
 async function commandList(flags: Flags): Promise<number> {
@@ -315,6 +337,7 @@ function printHelp(): void {
       "  replay <runId>",
       "  report <runId>",
       "  list   [--runs-dir runs]",
+      "  eval   [--tasks evals/tasks.json] [--config <file>]",
     ].join("\n"),
   );
 }

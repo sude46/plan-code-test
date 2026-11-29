@@ -141,3 +141,11 @@ bootstrap 之后没有 feature/verify 步骤 → `INVALID_TEST`（测试是红�
 
 `TOOL_DENIED` 不回退 attempts（§7 要求“不计入 attempts”），单独用 `denials` 计数，
 最多纠正一次；第二次越权直接 `failed`。
+
+## D23. 评测执行方式
+
+- 任务清单 `evals/tasks.json`（zod 校验），字段：`id/repo/task/verify/hidden[]`。
+- 每个任务先把 fixture **复制**到 `runs/eval-<时间>-<id>/source` 并 `git init`，不在 `fixtures/` 里建仓库、不改 fixture 文件。
+- 基线验收不绿 → 直接判失败，不出结论（01-criteria §5）。
+- agent 用 `isolated` 跑；run 通过后再把 `evals/**` 的隐藏断言复制进工作副本，跑同一验收命令作为最终判定。
+- 隐藏断言只在评测端出现，coder/planner 的 inventory 里看不到。

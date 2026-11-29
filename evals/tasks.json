@@ -1,0 +1,22 @@
+{
+  "tasks": [
+    {
+      "id": "off-by-one",
+      "repo": "fixtures/off-by-one",
+      "task": "clamp(10, 0, 10) 现在返回 9，应该返回 10；clamp(11, 0, 10) 也应该返回 10。",
+      "verify": "npm test",
+      "hidden": [
+        { "from": "evals/off-by-one/clamp.hidden.test.ts", "to": "test/clamp.hidden.test.ts" }
+      ]
+    },
+    {
+      "id": "async-config",
+      "repo": "fixtures/async-config",
+      "task": "loadConfig 现在是同步函数；读取配置应该改成异步（返回 Promise），调用方用 await。",
+      "verify": "npm test",
+      "hidden": [
+        { "from": "evals/async-config/config.hidden.test.ts", "to": "test/config.hidden.test.ts" }
+      ]
+    }
+  ]
+}
