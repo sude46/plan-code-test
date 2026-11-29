@@ -258,3 +258,13 @@ test("writeFileTool：改坏已有 Python 文件 → 回滚原文", async () => 
     assert.equal(await readFile(join(repo, "src", "ok.py"), "utf8"), "def f():\n    return 1\n");
   });
 });
+
+test("readFileTool：numbered 输出带行号，默认不带", async () => {
+  await withRepo(async (repo) => {
+    const plain = await readFileTool({ repoRoot: repo, path: "src/a.ts" });
+    assert.equal(plain.content, "line1\nline2\nline3\n");
+    const numbered = await readFileTool({ repoRoot: repo, path: "src/a.ts", numbered: true });
+    assert.match(numbered.content, /^ {3}1\| line1/);
+    assert.match(numbered.content, /^ {3}2\| line2/m);
+  });
+});

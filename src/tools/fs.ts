@@ -36,6 +36,8 @@ export interface ReadFileInput {
   offset?: number;
   /** 省略表示读到文件末尾。 */
   limit?: number;
+  /** 给每行加行号（ACI 查看器；默认关闭）。 */
+  numbered?: boolean;
 }
 
 export interface ReadFileResult {
@@ -58,7 +60,13 @@ export async function readFileTool(input: ReadFileInput): Promise<ReadFileResult
   const lines = text.split("\n");
   const start = offset - 1;
   const end = input.limit === undefined ? lines.length : start + Math.max(0, input.limit);
-  const content = lines.slice(start, end).join("\n") + (end < lines.length ? "\n" : "");
+  const rawContent = lines.slice(start, end).join("\n") + (end < lines.length ? "\n" : "");
+  const content = input.numbered === true
+    ? rawContent
+        .split("\n")
+        .map((line, index) => `${String(start + index + 1).padStart(4, " ")}| ${line}`)
+        .join("\n")
+    : rawContent;
 
   return {
     path: relPath,

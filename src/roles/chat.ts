@@ -90,7 +90,7 @@ async function runReadPhase(
   const readsByTool = {
     read_file: async (path: string): Promise<string> => {
       if (reads.length >= 5) return "读取次数已达上限（5），请直接给 edits";
-      const result = await readFileTool({ repoRoot: input.repoPath, path });
+      const result = await readFileTool({ repoRoot: input.repoPath, path, numbered: true });
       reads.push(path);
       return result.content;
     },
@@ -107,7 +107,7 @@ async function runReadPhase(
     async (args: { path: string }) => guard(() => readsByTool.read_file(args.path)),
     {
       name: "read_file",
-      description: "读取仓库内一个文件的全文",
+      description: "读取仓库内一个文件（带行号，便于按行修改）",
       schema: {
         type: "object",
         properties: { path: { type: "string" } },
