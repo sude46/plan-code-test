@@ -234,6 +234,9 @@ function buildPlannerPrompt(input: PlannerInput): string {
     `- 测试文件：${input.inventory.testFiles.slice(0, 20).join(", ") || "（无）"}`,
     `- 文件清单（路径 | 行数 | 顶层符号）：\n${renderFileList(input.inventory)}`,
     `- 构建配置：${input.inventory.buildConfigs.map((config) => config.path).join(", ") || "（无）"}`,
+    ...(input.failure !== undefined
+      ? [`- 上一轮失败：${input.failure.code}${input.failure.summary ? `（${input.failure.summary}）` : ""}`, input.failure.diff ? `- 失败时的 diff：\n${truncate(input.failure.diff, 3000)}` : ""]
+      : []),
     ...(input.completed !== undefined && input.completed.length > 0
       ? [`- 已完成步骤（冻结）：\n${input.completed.map((line) => `  - ${line}`).join("\n")}`, "- 重规划只能重排失败步及之后，不得重排已完成步骤或 bootstrap。"]
       : []),

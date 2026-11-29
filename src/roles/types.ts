@@ -15,6 +15,8 @@ export interface PlannerInput {
   inventory: RepoInventory;
   /** 已完成步骤（冻结，重规划时不得重排）。 */
   completed?: readonly string[];
+  /** 重规划时的失败上下文。 */
+  failure?: { code: string; diff?: string; summary?: string };
 }
 
 export interface Planner {

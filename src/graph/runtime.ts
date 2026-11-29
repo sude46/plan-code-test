@@ -100,6 +100,7 @@ interface Context {
   constraints: string[];
   completed: string[];
   lastGoodSha: string;
+  lastAttemptDiff: string;
   emit: (type: EventType, data: Record<string, unknown>) => Promise<void>;
 }
 
@@ -150,6 +151,7 @@ export async function runTask(input: RunTaskInput): Promise<RunResult> {
     constraints: [],
     completed: [],
     lastGoodSha: workspace.baselineSha,
+    lastAttemptDiff: "",
     emit,
   };
 
@@ -517,6 +519,7 @@ async function testNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
     durationMs: verifyResult.durationMs,
   });
 
+  ctx.lastAttemptDiff = await diffSince(ctx.workspace.workPath, ctx.lastGoodSha);
   const snapshot = await hashTestFiles(ctx.workspace.workPath);
 
   if (step.kind === "bootstrap") {
