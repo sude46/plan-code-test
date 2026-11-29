@@ -28,6 +28,8 @@ export interface CoderInput {
   attempt: number;
   /** 同一文件在本次 run 的先前步骤里已写过 → 本轮应 append，且上下文不塞全文。 */
   isContinuation?: boolean;
+  /** 仓库文件地图（相对路径，已截断），让 coder 知道能读什么。 */
+  repoFiles?: readonly string[];
   previousFailure?: {
     code: FailureCode;
     detail?: VerifyResult;

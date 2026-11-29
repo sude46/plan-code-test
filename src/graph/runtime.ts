@@ -94,6 +94,7 @@ interface Context {
   verifyCommand: string;
   startedAt: number;
   tracking: CreatedFiles;
+  repoFiles: readonly string[];
   emit: (type: EventType, data: Record<string, unknown>) => Promise<void>;
 }
 
@@ -139,6 +140,7 @@ export async function runTask(input: RunTaskInput): Promise<RunResult> {
     verifyCommand: input.config.verify.command,
     startedAt: Date.now(),
     tracking: { created: new Set(), hashes: new Map() },
+    repoFiles: inventory.files.map((file) => file.path),
     emit,
   };
 
@@ -308,6 +310,7 @@ async function codeNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
       step,
       constraints: [],
       attempt: run.attempts,
+      repoFiles: ctx.repoFiles,
       isContinuation: run.plan
         .slice(0, run.cursor)
         .some((previous) => previous.files.some((file) => step.files.includes(file))),

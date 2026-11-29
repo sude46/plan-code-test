@@ -91,7 +91,7 @@ async function runReadPhase(
   const reads: string[] = [];
   const readsByTool = {
     read_file: async (path: string): Promise<string> => {
-      if (reads.length >= 5) return "读取次数已达上限（5），请直接给 edits";
+      if (reads.length >= 8) return "读取次数已达上限（8），请直接给代码";
       const result = await readFileTool({ repoRoot: input.repoPath, path, numbered: true });
       reads.push(path);
       return result.content;
@@ -100,7 +100,7 @@ async function runReadPhase(
 
   let toolCalls = 0;
   const guard = <T>(fn: () => Promise<T>): Promise<T | string> => {
-    if (toolCalls >= 6) return Promise.resolve("工具调用次数已达上限（6）");
+    if (toolCalls >= 12) return Promise.resolve("工具调用次数已达上限（12）");
     toolCalls += 1;
     return fn();
   };
@@ -174,6 +174,7 @@ function buildReadPrompt(input: CoderInput): string {
     `当前步骤（${input.step.kind}）：${input.step.title}`,
     `意图：${input.step.intent}`,
     `授权文件：${input.step.files.join(", ") || "（无）"}`,
+    `仓库文件（最多列 300 条）：\n${(input.repoFiles ?? []).slice(0, 300).join("\n") || "（无）"}`,
     input.previousFailure
       ? `上一次失败（${input.previousFailure.code}）：\n${input.previousFailure.diff ?? ""}`
       : "",
