@@ -61,6 +61,7 @@ const limitsSchema = z.strictObject({
   maxCostPerRun: z.number().positive(),
   /** 自检命令；不配则退回“一次交补丁”。 */
   selfCheckCommand: z.string().min(1).optional(),
+  selfCheckTimeoutMs: z.number().int().positive().optional(),
   maxSelfChecks: z.number().int().nonnegative(),
 });
 
@@ -111,6 +112,7 @@ const DEFAULTS: Record<string, unknown> = {
     maxModelCalls: 60,
     maxCostPerRun: 5,
     maxSelfChecks: 2,
+    selfCheckTimeoutMs: 60_000,
   },
   verify: { timeoutMs: 120000 },
   runsDir: "runs",
@@ -426,6 +428,7 @@ function envOverrides(env: NodeJS.ProcessEnv): unknown {
   assignNumber(limits, "maxSelfChecks", readNumberEnv(env, "PCT_MAX_SELF_CHECKS", "int"));
   const selfCheckCommand = readEnv(env, "PCT_SELF_CHECK_COMMAND");
   if (selfCheckCommand !== undefined) limits.selfCheckCommand = selfCheckCommand;
+  assignNumber(limits, "selfCheckTimeoutMs", readNumberEnv(env, "PCT_SELF_CHECK_TIMEOUT_MS", "int"));
   assignNumber(
     limits,
     "maxEditCharsPerCall",

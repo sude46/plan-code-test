@@ -370,6 +370,29 @@ async function codeNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
         });
       }
       await commitAll(ctx.workspace.workPath, `attempt: ${step.id} try-${run.attempts}`);
+
+      // 窄自检：正式验收前先跑目标检查，失败信息进下一轮
+      const selfCheckCommand = ctx.input.config.limits.selfCheckCommand;
+      if (selfCheckCommand !== undefined) {
+        const check = await ctx.input.tester.verify({
+          repoPath: ctx.workspace.workPath,
+          command: selfCheckCommand,
+          allowedCommands: [selfCheckCommand],
+          timeoutMs: ctx.input.config.limits.selfCheckTimeoutMs ?? 60_000,
+        });
+        await ctx.emit("self_check", {
+          stepId: step.id,
+          command: selfCheckCommand,
+          exitCode: check.exitCode,
+          passed: check.passed,
+          output: check.output?.slice(-1500) ?? "",
+        });
+        if (!check.passed) {
+          codeFailure = "COMPILE_ERROR";
+          ctx.lastAttemptDiff = await diffSince(ctx.workspace.workPath, ctx.lastGoodSha);
+          run = { ...run, lastFailure: { code: "COMPILE_ERROR", detail: check } };
+        }
+      }
     }
   } catch (error) {
     codeFailure = error instanceof ToolError ? error.code : "SCHEMA_VIOLATION";
