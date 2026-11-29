@@ -9,6 +9,7 @@ import {
   editSchema,
   failureCodeSchema,
   planSchema,
+  findAgentForbiddenFields,
   verifyResultSchema,
   warningCodeSchema,
 } from "../src/protocol/schema.ts";
@@ -41,10 +42,14 @@ test("Plan：合法计划通过", () => {
   parses(planSchema, validPlan);
 });
 
-test("Plan：三个步骤类型都接受", () => {
+test("Plan：四个步骤类型都接受", () => {
   for (const kind of ["bootstrap", "feature", "verify"] as const) {
     parses(planSchema, { ...validPlan, steps: [{ ...validStep, kind }] });
   }
+  parses(planSchema, {
+    ...validPlan,
+    steps: [{ ...validStep, kind: "generate", files: [], command: ["python", "scripts/x.py"], outputs: ["data/x.jsonl"] }],
+  });
 });
 
 test("Plan：strict 拒绝未知字段", () => {
@@ -63,6 +68,24 @@ test("Plan：单步文件数上限 3", () => {
     { ...validPlan, steps: [{ ...validStep, files: ["a.ts", "b.ts", "c.ts", "d.ts"] }] },
     "4 个文件应被拒绝（§1.2 单步 ≤3）",
   );
+});
+
+test("Plan：generate 必须有 command 与 outputs，其他类型不许带", () => {
+  rejects(
+    planSchema,
+    { ...validPlan, steps: [{ ...validStep, kind: "generate", files: [] }] },
+    "generate 缺 command/outputs 应拒绝",
+  );
+  rejects(
+    planSchema,
+    { ...validPlan, steps: [{ ...validStep, command: ["python", "x.py"] }] },
+    "feature 带 command 应拒绝",
+  );
+});
+
+test("Plan：trustedRepo 只能人声明（agent 输出里出现即拦）", () => {
+  assert.deepEqual(findAgentForbiddenFields({ steps: [{ id: "s", trustedRepo: true }] }), ["trustedRepo"]);
+  assert.deepEqual(findAgentForbiddenFields({ steps: [{ id: "s" }] }), []);
 });
 
 test("Plan：步骤 id 不得重复", () => {
@@ -138,7 +161,7 @@ test("VerifyResult：strict 拒绝未知字段", () => {
   );
 });
 
-test("FailureCode：与 §7 的 13 个错误码完全一致", () => {
+test("FailureCode：与 §7 的 14 个错误码完全一致", () => {
   const expected = [
     "TEST_FAILED",
     "COMPILE_ERROR",
@@ -152,6 +175,7 @@ test("FailureCode：与 §7 的 13 个错误码完全一致", () => {
     "INVALID_TEST",
     "TEST_TAMPERED",
     "STRUCTURED_OUTPUT_UNSUPPORTED",
+    "SCRIPT_FAILED",
     "BUDGET_EXHAUSTED",
   ];
   assert.deepEqual([...FAILURE_CODES].sort(), [...expected].sort());
@@ -163,7 +187,11 @@ test("FailureCode：与 §7 的 13 个错误码完全一致", () => {
 });
 
 test("WarningCode：与 §7 完全一致，且不得混入 FailureCode", () => {
-  assert.deepEqual([...WARNING_CODES].sort(), ["MODEL_DOWNGRADED", "SELFCHECK_UNSUPPORTED"]);
+  assert.deepEqual([...WARNING_CODES].sort(), [
+    "MODEL_DOWNGRADED",
+    "NETWORK_ISOLATION_UNAVAILABLE",
+    "SELFCHECK_UNSUPPORTED",
+  ]);
   for (const code of WARNING_CODES) parses(warningCodeSchema, code);
   rejects(warningCodeSchema, "TEST_FAILED", "失败码不是告警码");
   for (const code of WARNING_CODES) {

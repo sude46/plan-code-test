@@ -19,6 +19,7 @@ export const FAILURE_CODES = [
   "INVALID_TEST",
   "TEST_TAMPERED",
   "STRUCTURED_OUTPUT_UNSUPPORTED",
+  "SCRIPT_FAILED",
   "BUDGET_EXHAUSTED",
 ] as const;
 
@@ -27,14 +28,18 @@ export const failureCodeSchema = z.enum(FAILURE_CODES);
 export type FailureCode = z.infer<typeof failureCodeSchema>;
 
 /** §7：只记录、不改变控制流的告警码。启动期错误不是枚举。 */
-export const WARNING_CODES = ["MODEL_DOWNGRADED", "SELFCHECK_UNSUPPORTED"] as const;
+export const WARNING_CODES = [
+  "MODEL_DOWNGRADED",
+  "SELFCHECK_UNSUPPORTED",
+  "NETWORK_ISOLATION_UNAVAILABLE",
+] as const;
 
 export const warningCodeSchema = z.enum(WARNING_CODES);
 
 export type WarningCode = z.infer<typeof warningCodeSchema>;
 
 /** §2.2：planner 的三种步骤类型。 */
-export const STEP_KINDS = ["bootstrap", "feature", "verify"] as const;
+export const STEP_KINDS = ["bootstrap", "feature", "verify", "generate"] as const;
 
 export const stepKindSchema = z.enum(STEP_KINDS);
 
@@ -52,6 +57,36 @@ export const planStepSchema = z.strictObject({
     .max(MAX_FILES_PER_STEP, `单个 step 最多 ${MAX_FILES_PER_STEP} 个文件`),
   intent: z.string().min(1, "intent 不能为空"),
   verify: z.array(z.string().min(1, "verify 命令不能为空")).optional(),
+  /** 仅 generate：argv 数组，不走 shell。 */
+  command: z.array(z.string().min(1)).min(1, "command 不能为空数组").optional(),
+  /** 仅 generate：允许变化的路径。 */
+  outputs: z.array(z.string().min(1)).optional(),
+  /** 仅 generate：默认 false；false 时必须断网。 */
+  network: z.boolean().optional(),
+  /** 仅 generate：默认 120s。 */
+  timeoutMs: z.number().int().positive().optional(),
+}).superRefine((step, ctx) => {
+  if (step.kind === "generate") {
+    if (step.command === undefined) {
+      ctx.addIssue({ code: "custom", message: "generate 必须提供 command", path: ["command"] });
+    }
+    if (step.outputs === undefined || step.outputs.length === 0) {
+      ctx.addIssue({ code: "custom", message: "generate 必须提供 outputs", path: ["outputs"] });
+    }
+    return;
+  }
+  if (
+    step.command !== undefined ||
+    step.outputs !== undefined ||
+    step.network !== undefined ||
+    step.timeoutMs !== undefined
+  ) {
+    ctx.addIssue({
+      code: "custom",
+      message: "只有 generate 步骤可以带 command/outputs/network/timeoutMs",
+      path: ["command"],
+    });
+  }
 });
 
 export type PlanStep = z.infer<typeof planStepSchema>;
@@ -123,6 +158,26 @@ export const codeResultSchema = z.strictObject({
   /** 非空 → 回 planner 重新挑文件（§2 规则 4）。空串视为没填，禁止。 */
   needMoreInfo: z.string().min(1, "needMoreInfo 非空才允许出现").optional(),
 });
+
+/** planner 输出里出现这些字段 = 试图替人做信任/权限决定，必须在 strict 解析前拦截。 */
+export const AGENT_FORBIDDEN_FIELDS = ["trustedRepo"] as const;
+
+export function findAgentForbiddenFields(value: unknown): string[] {
+  const found = new Set<string>();
+  const scan = (node: unknown): void => {
+    if (node === null || typeof node !== "object") return;
+    if (Array.isArray(node)) {
+      for (const item of node) scan(item);
+      return;
+    }
+    for (const [key, child] of Object.entries(node)) {
+      if ((AGENT_FORBIDDEN_FIELDS as readonly string[]).includes(key)) found.add(key);
+      scan(child);
+    }
+  };
+  scan(value);
+  return [...found];
+}
 
 export type CodeResult = z.infer<typeof codeResultSchema>;
 

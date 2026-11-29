@@ -38,7 +38,7 @@ function failedWith(code: FailureCode): Partial<RunState> {
   };
 }
 
-test("FAILURE_POLICY：12 个错误码全覆盖，且路由与 §7 表一致", () => {
+test("FAILURE_POLICY：14 个错误码全覆盖，且路由与 §7 表一致", () => {
   assert.deepEqual(Object.keys(FAILURE_POLICY).sort(), [...FAILURE_CODES].sort());
 
   assert.deepEqual(FAILURE_POLICY.TEST_FAILED, { route: "coder", countsAttempt: true, retryLimit: 2 });
@@ -68,6 +68,11 @@ test("FAILURE_POLICY：12 个错误码全覆盖，且路由与 §7 表一致", (
 
   assert.deepEqual(FAILURE_POLICY.TOOL_DENIED, { route: "coder", countsAttempt: false, retryLimit: 1 });
   assert.deepEqual(FAILURE_POLICY.FLAKY_TEST, { route: "tester", countsAttempt: false, retryLimit: 0 });
+  assert.deepEqual(FAILURE_POLICY.SCRIPT_FAILED, {
+    route: "harness",
+    countsAttempt: true,
+    retryLimit: 1,
+  });
   assert.deepEqual(FAILURE_POLICY.TEST_TAMPERED, { route: "harness", countsAttempt: false, retryLimit: 0, terminal: true });
   assert.deepEqual(FAILURE_POLICY.BUDGET_EXHAUSTED, {
     route: "harness",

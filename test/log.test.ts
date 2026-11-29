@@ -34,6 +34,7 @@ test("事件类型与设计 §5 一致", () => {
     "replan",
     "schema_violation",
     "warning",
+    "script_run",
     "run_finished",
   ]);
 });
