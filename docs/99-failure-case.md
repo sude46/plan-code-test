@@ -161,3 +161,19 @@
 | 环境别名 | `20261129-164633-a4c388` | `python` 不存在，只有 `python3` |
 
 中间四条都已修（`c82fd74`、`ec79948`、`a9e9df7`、`ac8be26`）。T3 尚未在修完后重跑，因此**不宣称通过**。
+
+## 案例 9（T2 反馈接通后）：前两步通过，第三步仍 needMoreInfo
+
+**Run**：`runs/20261129-184557-0f7809`（T2 关注通知节流，第三次真实跑）
+**结果**：`INFO_INSUFFICIENT`，`attempts=1`、`replans=2`，10 次模型调用、46,981 tokens
+
+| seq | 事件 | 说明 |
+| --- | --- | --- |
+| 7 | `verdict` | bootstrap pass，`redGreen=1`（测试在基线为红，规则生效） |
+| 10 | `verdict` | step-2 pass（`skippedAcceptance`，中间步不再跑全量） |
+| 12 / 15 | `replan` | 连续两次 `INFO_INSUFFICIENT` |
+| 18 | `run_finished` | `reason=INFO_INSUFFICIENT` |
+
+**进步**：replace 解析、中间步跳过全量、红-绿都生效，前两步能通过。
+
+**残留缺口**：`needMoreInfo` 正文仍未写入 `retry`/`replan` 事件（只进了内部状态），所以这次仍无法回答“它到底缺什么”。按约定不再加机制，记录为真实边界。
