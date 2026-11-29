@@ -203,3 +203,10 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - `planNode` 把同一份排序列表同时交给 planner（`inventory.files`）与 coder（`CoderInput.repoFiles`）；planner 的文件清单上限从 8000 提到 16000 字符，避免相关生产文件刚好被截掉。`repoFiles` 仍保留初始 inventory 文件集合，只用于授权/自动扩权。
 - 新增 `src/graph/plan-guard.ts`：整份计划在进入 code 前校验。`feature`/`verify` 的文件必须存在于初始 inventory 且不是测试文件；`bootstrap` 只能新建测试文件，已有测试不允许改，已有测试时新文件必须落在已存在的包目录（仓库没有任何测试时允许新建第一个测试根目录）。
 - 坏计划立即回 planner：emit `schema_violation{phase:"plan_guard"}` + `replan`，消耗一次 replan，不执行任何一步；重规划输入带 `failure.summary`。`codeNode` 保留同样的逐步骤校验作为兜底。
+
+## D31. verify 失败回退到最近的 feature 步（F）
+
+- 空的 `verify` 步失败时，不再在本步消耗两次 attempts 重跑同一命令；第一次失败回退到 `cursor` 之前最近一个 `kind=feature` 且 `files` 非空的步骤，`attempts` 归零，让 coder 带着 `previousFailure`（失败用例 + 输出 + diff）修复。
+- 同一个 `verify` step 在同一个计划内只回退一次（`Context.verifyRetried`，内部状态，不进协议）。回退后再次进入该 verify 时把 attempts 顶到 `maxAttemptsPerStep - 1`，这次是最后的复核；再失败直接终止，不会无限 feature→verify 循环。
+- 新计划（replan）会清空 `verifyRetried`。
+- planner 提示词同时要求“非末尾 feature 必须带 verify”，但不依赖它兜底。

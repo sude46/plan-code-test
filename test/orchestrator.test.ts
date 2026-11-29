@@ -450,6 +450,102 @@ test("B：feature 文件不在 inventory → 进入 code 前立即 replan", asyn
   });
 });
 
+const RETRY_PLAN: Plan = {
+  steps: [
+    { id: "impl", kind: "feature", title: "实现", files: ["src/math.ts"], intent: "修 add", estNewLines: 10 },
+    { id: "check", kind: "verify", title: "验收", files: [], intent: "跑测试", estNewLines: 0 },
+  ],
+  constraints: [],
+  assumptions: [],
+};
+
+test("F：verify 失败回到最近的非空 feature 步重试", async () => {
+  await withFixture(async ({ repo, root }) => {
+    const calls: Array<{ stepId: string; previousFailure?: string }> = [];
+    const coder: Coder = {
+      async code(input: CoderInput) {
+        calls.push({ stepId: input.step.id, previousFailure: input.previousFailure?.code });
+        if (calls.length === 1) {
+          return {
+            edits: [
+              { path: "src/math.ts", op: "replace", oldText: "a - b", newText: "a * b", reason: "先改错" },
+            ],
+          };
+        }
+        assert.equal(input.step.id, "impl", "重试必须回到 feature 步，而不是 verify 步");
+        assert.equal(input.previousFailure?.code, "TEST_FAILED");
+        assert.ok((input.previousFailure?.detail?.failures.length ?? 0) > 0);
+        return {
+          edits: [
+            { path: "src/math.ts", op: "replace", oldText: "a * b", newText: "a + b", reason: "按验收失败修复" },
+          ],
+        };
+      },
+    };
+
+    const result = await runTask({
+      task: "add 2 + 3 应该等于 5",
+      repoPath: repo,
+      mode: "isolated",
+      config: configFor(root, { maxAttemptsPerStep: 2 }),
+      planner: new ScriptedPlanner([RETRY_PLAN]),
+      coder,
+      tester: createCommandTester(),
+    });
+
+    assert.equal(result.verdict, "pass");
+    assert.equal(result.replans, 0);
+    assert.deepEqual(calls.map((call) => call.stepId), ["impl", "impl"]);
+    assert.equal(calls[1]?.previousFailure, "TEST_FAILED");
+    assert.equal(await readFile(join(result.workPath, "src", "math.ts"), "utf8"), GOOD_MATH);
+
+    const events = await readEvents(result.runPath);
+    const redirect = events.find(
+      (event) => event.type === "retry" && event.data.redirectedFrom === "check",
+    );
+    assert.ok(redirect, "应记录 verify → feature 的回退");
+    assert.equal(redirect?.data.stepId, "impl");
+  });
+});
+
+test("F：同一个 verify 只回退一次，第二次失败直接终止", async () => {
+  await withFixture(async ({ repo, root }) => {
+    const calls: string[] = [];
+    const coder: Coder = {
+      async code(input: CoderInput) {
+        calls.push(input.step.id);
+        const first = calls.length === 1;
+        return {
+          edits: [
+            {
+              path: "src/math.ts",
+              op: "replace",
+              oldText: first ? "a - b" : "a * b",
+              newText: first ? "a * b" : "a / b",
+              reason: "一直改错",
+            },
+          ],
+        };
+      },
+    };
+
+    const result = await runTask({
+      task: "add 2 + 3 应该等于 5",
+      repoPath: repo,
+      mode: "isolated",
+      config: configFor(root, { maxAttemptsPerStep: 2 }),
+      planner: new ScriptedPlanner([RETRY_PLAN]),
+      coder,
+      tester: createCommandTester(),
+    });
+
+    assert.equal(result.verdict, "fail");
+    assert.equal(result.terminatedReason, "TEST_FAILED");
+    assert.deepEqual(calls, ["impl", "impl"], "只允许一次 verify → feature 回退");
+    assert.equal(result.attempts, 2);
+  });
+});
+
 test("orchestrator：两次都失败且 replans=0 → 判 TEST_FAILED，工作副本被回滚", async () => {
   await withFixture(async ({ repo, root }) => {
     const config = configFor(root, { maxReplans: 0 });

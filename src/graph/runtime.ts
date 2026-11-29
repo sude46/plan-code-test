@@ -10,7 +10,7 @@ import { dirname } from "node:path";
 import type { Config } from "../config.ts";
 import { openRunLog } from "../log/events.ts";
 import type { EventType } from "../log/events.ts";
-import type { FailureCode, VerifyResult, WarningCode } from "../protocol/schema.ts";
+import type { FailureCode, PlanStep, VerifyResult, WarningCode } from "../protocol/schema.ts";
 import { classifyVerifyFailure, decideAfterTest } from "./decide.ts";
 import {
   bumpAttempt,
@@ -113,6 +113,8 @@ interface Context {
   lastAttemptDiff: string;
   lastNeedMoreInfo: string;
   extraAuthorized: Map<string, string[]>;
+  /** 已经因 verify 失败回退过一次的 verify step；同一计划内不再回退第二次。 */
+  verifyRetried: Set<string>;
   emit: (type: EventType, data: Record<string, unknown>) => Promise<void>;
 }
 
@@ -168,6 +170,7 @@ export async function runTask(input: RunTaskInput): Promise<RunResult> {
     lastAttemptDiff: "",
     lastNeedMoreInfo: "",
     extraAuthorized: new Map(),
+    verifyRetried: new Set(),
     emit,
   };
 
@@ -323,6 +326,7 @@ async function planNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
   }
 
   ctx.constraints = [...plan.constraints];
+  ctx.verifyRetried.clear();
   return {
     run: restartWithPlan(run, plan.steps),
     next: "code",
@@ -367,6 +371,12 @@ async function codeNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
       attemptBase: state.attemptBase,
       stepsRun: state.stepsRun,
     };
+  }
+
+  // verify 已经回退过一次 feature：这次是最后的复核，占用最后一个 attempt；
+  // 不再把 attempts 消耗在空的 verify 步上反复重跑同一命令。
+  if (step.kind === "verify" && step.files.length === 0 && ctx.verifyRetried.has(step.id)) {
+    run = { ...run, attempts: Math.max(run.attempts, ctx.limits.maxAttemptsPerStep - 1) };
   }
 
   await ctx.emit("step_started", {
@@ -766,6 +776,30 @@ async function testNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
   });
 
   if (failure !== undefined) {
+    // verify 本身没有文件可改：第一次失败回退到最近一个非空 feature 步，
+    // 不在空 verify 步上反复消耗 attempts。
+    const target = retryFeatureFor(run, step);
+    if (target !== undefined && !ctx.verifyRetried.has(step.id)) {
+      ctx.verifyRetried.add(step.id);
+      await ctx.emit("retry", {
+        stepId: target.step.id,
+        code: failure.code,
+        attempt: 1,
+        max: ctx.limits.maxAttemptsPerStep,
+        redirectedFrom: step.id,
+      });
+      return {
+        run: {
+          ...run,
+          cursor: target.index,
+          attempts: 0,
+          lastFailure: failure,
+          status: "coding",
+        },
+        next: "code",
+      };
+    }
+
     const next = routeFailure(run, failure.code, ctx.limits);
     await ctx.emit("retry", {
       stepId: step.id,
@@ -895,6 +929,21 @@ export function narrowCheck(base: string, failure?: Failure): string {
     return file === undefined ? base : `python3 -m pytest -q ${file}`;
   }
   return base;
+}
+
+/** 空的 verify 步失败时，找最近一个真的有文件可改的 feature 步。 */
+function retryFeatureFor(
+  run: RunState,
+  step: PlanStep,
+): { step: PlanStep; index: number } | undefined {
+  if (step.kind !== "verify" || step.files.length > 0) return undefined;
+  for (let index = run.cursor - 1; index >= 0; index -= 1) {
+    const candidate = run.plan[index];
+    if (candidate !== undefined && candidate.kind === "feature" && candidate.files.length > 0) {
+      return { step: candidate, index };
+    }
+  }
+  return undefined;
 }
 
 function routeFailure(
