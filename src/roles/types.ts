@@ -1,0 +1,56 @@
+/**
+ * 三个角色的边界（docs/02-design.md §4、§9）
+ *
+ * 图只依赖这三个接口；真实模型适配器（LangChain）和数据脚本实现都挂在这里，
+ * 所以单测不需要 API key。
+ */
+import type { CodeResult, FailureCode, Plan, PlanStep, VerifyResult } from "../protocol/schema.ts";
+
+export interface RepoInventory {
+  hasTests: boolean;
+  hasVerifyCommand: boolean;
+  verifyCommand?: string;
+  fileCount: number;
+  testFileCount: number;
+}
+
+export interface PlannerInput {
+  task: string;
+  repoPath: string;
+  inventory: RepoInventory;
+}
+
+export interface Planner {
+  plan(input: PlannerInput): Promise<Plan>;
+}
+
+export interface CoderInput {
+  task: string;
+  repoPath: string;
+  step: PlanStep;
+  constraints: string[];
+  /** 1-based，当前 step 的第几次尝试。 */
+  attempt: number;
+  previousFailure?: {
+    code: FailureCode;
+    detail?: VerifyResult;
+    /** 上一次尝试的 unified diff（§1.3）。 */
+    diff?: string;
+  };
+}
+
+export interface Coder {
+  code(input: CoderInput): Promise<CodeResult>;
+}
+
+export interface TesterInput {
+  repoPath: string;
+  command: string;
+  /** 只允许配置里的 verify 命令（§4）。 */
+  allowedCommands: readonly string[];
+  timeoutMs: number;
+}
+
+export interface Tester {
+  verify(input: TesterInput): Promise<VerifyResult>;
+}
