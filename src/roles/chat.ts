@@ -234,9 +234,10 @@ export function formatFailures(
 function renderFileList(inventory: PlannerInput["inventory"]): string {
   const lines = inventory.files.slice(0, 200).map((file) => {
     const symbols = file.symbols.slice(0, 8).join(", ");
+    const refs = file.references.slice(0, 5).join(", ");
     return symbols === ""
-      ? `${file.path} | ${file.lines === 0 ? "?" : file.lines} | -`
-      : `${file.path} | ${file.lines} | ${symbols}`;
+      ? `${file.path} | ${file.lines === 0 ? "?" : file.lines} | -${refs ? ` | refs: ${refs}` : ""}`
+      : `${file.path} | ${file.lines} | ${symbols}${refs ? ` | refs: ${refs}` : ""}`;
   });
   return truncate(lines.join("\n"), 8000);
 }

@@ -22,7 +22,7 @@ async function withRepo(fn: (repo: string) => Promise<void>): Promise<void> {
     }, null, 2));
     await writeFile(join(repo, "src", "math.ts"), "export function add(a: number, b: number) { return a + b; }\n");
     await writeFile(join(repo, "src", "deep", "nested", "util.ts"), "export const util = () => 1;\n");
-    await writeFile(join(repo, "test", "math.test.ts"), "// test\n");
+    await writeFile(join(repo, "test", "math.test.ts"), "import { add } from '../src/math.ts';\n");
     await writeFile(join(repo, "node_modules", "dep", "index.js"), "// dep\n");
     await writeFile(join(repo, "target", "x.js"), "// build\n");
     await fn(repo);
@@ -76,5 +76,13 @@ test("inventory：没有 package.json 时 verify 候选为空", async () => {
     const inventory = await buildInventory(repo);
     assert.deepEqual(inventory.verifyCandidates, []);
     assert.equal(inventory.hasTests, true);
+  });
+});
+
+test("inventory：references 能标出引用该文件的位置", async () => {
+  await withRepo(async (repo) => {
+    const inventory = await buildInventory(repo);
+    const math = inventory.files.find((file) => file.path === "src/math.ts");
+    assert.ok(math?.references.includes("test/math.test.ts"));
   });
 });

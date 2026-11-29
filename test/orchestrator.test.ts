@@ -392,3 +392,15 @@ test("authorize：先申请、批准后再写（两段式）", async () => {
     assert.ok(events.some((event) => event.type === "authorize" && (event.data.accepted as unknown[] | undefined)?.length === 1));
   });
 });
+
+test("narrowCheck：根据失败用例收窄自检命令", async () => {
+  const { narrowCheck } = await import("../src/graph/runtime.ts");
+  const failure = {
+    code: "TEST_FAILED" as const,
+    detail: { command: "x", exitCode: 1, passed: false, durationMs: 1, failures: [{ test: "FollowTest.followRepeat:108", message: "x" }] },
+  };
+  assert.equal(
+    narrowCheck("mvn -q -f backend/pom.xml compile", failure),
+    "mvn -q -f backend/pom.xml -Dtest=FollowTest test",
+  );
+});

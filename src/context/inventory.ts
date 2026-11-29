@@ -5,7 +5,7 @@
  * 构建配置关键段、测试清单、可用的 verify 候选。
  */
 import { readdir, readFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 
 import { isTestFile } from "../tools/guard.ts";
 
@@ -14,6 +14,8 @@ export interface InventoryFile {
   /** 未扫描的文件为 0（见 D5 的扫描上限）。 */
   lines: number;
   symbols: string[];
+  /** 引用了该文件（按文件名去扩展名匹配）的其他文件，最多 5 个。 */
+  references: string[];
 }
 
 export interface BuildConfig {
@@ -90,13 +92,14 @@ export async function buildInventory(
   const files: InventoryFile[] = [];
   for (const [index, path] of listed.entries()) {
     if (index >= maxScannedFiles) {
-      files.push({ path, lines: 0, symbols: [] });
+      files.push({ path, lines: 0, symbols: [], references: [] });
       continue;
     }
     const scanned = await scanFile(join(repoPath, path), maxSymbolsPerFile);
-    files.push({ path, lines: scanned.lines, symbols: scanned.symbols });
+    files.push({ path, lines: scanned.lines, symbols: scanned.symbols, references: [] });
   }
 
+  await attachReferences(repoPath, files, maxScannedFiles);
   const testFiles = listed.filter((path) => isTestFile(path));
   const buildConfigs = await readBuildConfigs(repoPath, maxExcerptLines);
 
@@ -127,6 +130,34 @@ async function walk(root: string, relDir: string, out: string[], maxFiles: numbe
     } else if (entry.isFile()) {
       out.push(relPath);
       if (out.length > maxFiles) return;
+    }
+  }
+}
+
+/** 反查引用：按“文件名去扩展名”在已扫描文件内容里找，最多 5 个。 */
+async function attachReferences(
+  repoPath: string,
+  files: InventoryFile[],
+  maxScannedFiles: number,
+): Promise<void> {
+  const scanned = files.slice(0, maxScannedFiles);
+  const texts = new Map<string, string>();
+  for (const file of scanned) {
+    try {
+      texts.set(file.path, await readFile(join(repoPath, file.path), "utf8"));
+    } catch {
+      // 读不到就跳过
+    }
+  }
+  for (const file of scanned) {
+    const token = basename(file.path).replace(/\.[^.]+$/, "");
+    if (token === "") continue;
+    for (const [other, text] of texts) {
+      if (other === file.path) continue;
+      if (text.includes(token)) {
+        file.references.push(other);
+        if (file.references.length >= 5) break;
+      }
     }
   }
 }
