@@ -1,0 +1,126 @@
+/**
+ * 验收命令执行（docs/02-design.md §4：tester 只允许跑配置里的 verify 命令，超时 120s）
+ *
+ * 白名单是“完全匹配”：命令字符串必须与配置里的某一条逐字符相同。
+ */
+import { spawn } from "node:child_process";
+
+import type { VerifyFailure, VerifyResult } from "../protocol/schema.ts";
+import { ToolError } from "./fs.ts";
+
+export { ToolError } from "./fs.ts";
+
+export interface RunCommandInput {
+  cwd: string;
+  command: string;
+  allowedCommands: readonly string[];
+  timeoutMs: number;
+  env?: NodeJS.ProcessEnv;
+}
+
+const MAX_OUTPUT = 2_000_000;
+
+export async function runCommandTool(input: RunCommandInput): Promise<VerifyResult> {
+  if (!input.allowedCommands.includes(input.command)) {
+    throw new ToolError("TOOL_DENIED", `命令不在 verify 白名单里：${input.command}`, {
+      command: input.command,
+      allowedCommands: [...input.allowedCommands],
+    });
+  }
+
+  const started = Date.now();
+  const run = await spawnCollect(input.command, input.cwd, input.timeoutMs, input.env);
+  const durationMs = Date.now() - started;
+  const exitCode = run.exitCode ?? (run.timedOut ? 124 : 1);
+  const failures = parseFailures(`${run.stdout}\n${run.stderr}`);
+  if (run.timedOut) {
+    failures.unshift({ test: "(timeout)", message: `命令超过 ${input.timeoutMs}ms 被终止` });
+  }
+
+  return {
+    command: input.command,
+    exitCode,
+    passed: exitCode === 0 && !run.timedOut,
+    failures,
+    durationMs,
+  };
+}
+
+interface SpawnResult {
+  stdout: string;
+  stderr: string;
+  exitCode: number | null;
+  timedOut: boolean;
+}
+
+function spawnCollect(
+  command: string,
+  cwd: string,
+  timeoutMs: number,
+  env: NodeJS.ProcessEnv | undefined,
+): Promise<SpawnResult> {
+  return new Promise((resolvePromise) => {
+    const child = spawn(command, {
+      cwd,
+      shell: true,
+      env: { ...process.env, ...env },
+      stdio: ["ignore", "pipe", "pipe"],
+      // 单独进程组：超时时要杀掉 shell 拉起的整个子进程树，否则孙进程会继续跑
+      detached: process.platform !== "win32",
+    });
+
+    let stdout = "";
+    let stderr = "";
+    let timedOut = false;
+
+    const timer = setTimeout(() => {
+      timedOut = true;
+      killTree(child);
+    }, timeoutMs);
+
+    child.stdout.on("data", (chunk: Buffer) => {
+      if (stdout.length < MAX_OUTPUT) stdout += chunk.toString("utf8");
+    });
+    child.stderr.on("data", (chunk: Buffer) => {
+      if (stderr.length < MAX_OUTPUT) stderr += chunk.toString("utf8");
+    });
+
+    child.on("error", (error) => {
+      clearTimeout(timer);
+      resolvePromise({ stdout, stderr: `${stderr}\n${error.message}`, exitCode: 1, timedOut });
+    });
+
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      resolvePromise({ stdout, stderr, exitCode: code, timedOut });
+    });
+  });
+}
+
+/** 超时终止整棵进程树：shell 模式下只 kill shell 会留下孙进程。 */
+function killTree(child: ReturnType<typeof spawn>): void {
+  const pid = child.pid;
+  if (pid === undefined) return;
+  try {
+    process.kill(process.platform === "win32" ? pid : -pid, "SIGKILL");
+  } catch {
+    child.kill("SIGKILL");
+  }
+}
+
+/** 只解析明确的失败行；解析不出来时 failures 为空，由 classifyVerifyFailure 归为 COMPILE_ERROR。 */export function parseFailures(output: string): VerifyFailure[] {
+  const failures: VerifyFailure[] = [];
+  const seen = new Set<string>();
+
+  for (const rawLine of output.split("\n")) {
+    const line = rawLine.trimEnd();
+    const nodeTest = /^\s*✖\s+(.+?)(?:\s+\(\d+(?:\.\d+)?m?s\))?\s*$/u.exec(line);
+    const tap = /^not ok\s+\d+\s+-\s+(.+)$/.exec(line);
+    const name = nodeTest?.[1] ?? tap?.[1];
+    if (name === undefined || seen.has(name)) continue;
+    seen.add(name);
+    failures.push({ test: name, message: "" });
+  }
+
+  return failures;
+}
