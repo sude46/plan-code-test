@@ -59,10 +59,14 @@
 Plan         { steps: PlanStep[], constraints: string[], assumptions: string[] }
 PlanStep     { id, kind: 'bootstrap'|'feature'|'verify'|'generate', title,
                files: string[], intent: string, verify?: string[],
+               // planner 必填：预估新增行数。计划期判据，不是运行时保证
+               estNewLines: number,
                // 仅 generate 使用：
                command?: string[], outputs?: string[], network?: boolean, timeoutMs?: number }
-Edit         { path: string, op: 'replace'|'create'|'delete',
+Edit         { path: string, op: 'replace'|'create'|'delete'|'append',
                oldText?: string, newText?: string, reason: string }
+               // append：仅限本次 run 内 create 过的文件；无 oldText；
+               //         写入前文件 hash 必须等于上次写入后的 hash
 CodeResult   { edits: Edit[], needMoreInfo?: string }
 VerifyResult { command: string, exitCode: number, passed: boolean,
                failures: { test: string, message: string }[], durationMs: number }
@@ -81,6 +85,8 @@ VerifyResult { command: string, exitCode: number, passed: boolean,
 **应用者是 harness，不是 coder**（coder 没有写工具，见 §4）。
 
 只有两种结果：**唯一匹配 → 应用**；**0 个或多个匹配 → `PATCH_CONFLICT`**，回传候选行号，要求更精确片段。禁止模糊匹配——静默改错文件比失败贵十倍。
+
+`append` 是“大文件分步生成”的唯一通道：只允许追加到**本次 run 内 `create` 并已 commit** 的文件；无 `oldText`；追加前校验文件 hash 与上次写入后一致，否则 `PATCH_CONFLICT`。单次 `CodeResult` 的 `newText` 总字符超过 `maxEditCharsPerCall`（默认 8000）→ `OUTPUT_TOO_LARGE`，回 planner 重规划拆细，不原地重试。
 
 ### 2.2 计划的步骤类型
 
@@ -209,7 +215,7 @@ type FailureCode =   // 决定状态机走哪条边
   | 'CONTEXT_OVERFLOW' | 'NO_PROGRESS' | 'FLAKY_TEST'
   | 'INVALID_TEST' | 'TEST_TAMPERED'
   | 'STRUCTURED_OUTPUT_UNSUPPORTED' | 'SCRIPT_FAILED'
-  | 'BUDGET_EXHAUSTED';
+  | 'OUTPUT_TOO_LARGE' | 'BUDGET_EXHAUSTED';
 
 type WarningCode = 'MODEL_DOWNGRADED' | 'SELFCHECK_UNSUPPORTED'
                  | 'NETWORK_ISOLATION_UNAVAILABLE';  // 只记录，不改变控制流
@@ -232,6 +238,7 @@ type WarningCode = 'MODEL_DOWNGRADED' | 'SELFCHECK_UNSUPPORTED'
 | `TEST_TAMPERED` | H1 冻结后测试被改 | 回滚并判失败 | — |
 | `STRUCTURED_OUTPUT_UNSUPPORTED` | 端点不支持该方式 | 切 jsonMode，切不了终止 | ≤1 |
 | `SCRIPT_FAILED` | 见下方分流 | logic 重跑 ≤1，infra 直接终止 | ≤1 |
+| `OUTPUT_TOO_LARGE` | 单次 CodeResult 的 newText 超 `maxEditCharsPerCall` | **回 planner 拆步**，不计 attempts | 计入 replans（默认 1） |
 | `BUDGET_EXHAUSTED` | 步数 / 尝试 / 时间超限 | 终止，记 `terminated_reason` | — |
 
 ## 8. 为什么 TypeScript + LangGraph
@@ -290,6 +297,14 @@ type WarningCode = 'MODEL_DOWNGRADED' | 'SELFCHECK_UNSUPPORTED'
 
 **planner 的输入是 harness 预组装的 inventory**：全量文件清单（排除 `node_modules`/`target`/`.git`）、行数与顶层符号索引、构建配置关键段、测试目录清单、可用 verify 命令候选，以及**可执行命令清单**（Makefile targets、package scripts、`scripts/*.py`）。
 planner 排 `generate` 时必须优先选已有命令；`trustedRepo` 不在 PlanStep 里，出现即 `TOOL_DENIED`。
+
+**planner 的步幅校验（计划期，不是运行时保证）**：每个 `PlanStep` 必须填 `estNewLines`：
+
+- `estNewLines ≤ 60` → 该步 `files` 最多 3 个；
+- `estNewLines > 60` → 该步 `files` 最多 1 个，且必须继续拆步（骨架 → 解析函数 → 错误处理 → 主流程）；
+- 超限的计划直接拒绝并记 `OUTPUT_TOO_LARGE`（或 `SCHEMA_VIOLATION`，取决于是否缺字段）。
+
+运行时仍由 `maxEditCharsPerCall` 兜底，计划期判据不能替代它。
 
 默认 `deepseek-v4-pro` 在 thinking 下才有推理能力；`deepseek-flash` 便宜快，用于 coder。
 

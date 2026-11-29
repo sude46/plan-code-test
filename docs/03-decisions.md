@@ -170,3 +170,11 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - “已有命令”只算规划质量，**不是安全边界**；安全依赖 trustedRepo + 清钥 + 断网 + diff 白名单 + 超时。
 - `HOME`/`TMPDIR` 指到 `runs/<id>/sandbox/`；不做文件系统级隔离，报告须标注残留风险。
 - `SCRIPT_FAILED` 分 infra（直接 failed）与 logic（重试 ≤1，无新 diff 不重跑，再回 planner）。
+
+## D27. 大文件分步生成（人工确认）
+
+- `Edit.op` 增 `append`：只对本次 run 内 create 且已 commit 的文件；无 oldText；append 前 hash 必须等于上次写入后的 hash，否则 PATCH_CONFLICT。
+- 状态维护 `createdPaths`，回滚时同步清理。
+- `maxEditCharsPerCall` 默认 8000：单次 CodeResult 的 newText 总字符超限 → `OUTPUT_TOO_LARGE`（归 planner、不计 attempts、消耗 replan、预算 1）。
+- `PlanStep.estNewLines` 必填：≤60 → files ≤3；>60 → files ≤1 且必须拆步。**计划期判据，不是运行时保证**，运行时仍由 `maxEditCharsPerCall` 兜底。
+- `--allow-unisolated` 报告顶部标注「未断网运行」。
