@@ -185,3 +185,13 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - **不盲目重规划**：`TEST_FAILED` / `COMPILE_ERROR` 用尽 attempts 后直接 failed，只有 `INFO_INSUFFICIENT` / `NO_PROGRESS` / `CONTEXT_OVERFLOW` 回 planner。
 - **token 记账**：`src/roles/usage.ts` 累计 calls / input / output / total，写入 `run_finished.data.usage`。
 - **硬预算**：`limits.maxModelCalls`（默认 60，env `PCT_MAX_MODEL_CALLS`）；超限直接 `BUDGET_EXHAUSTED`。
+
+## D29. coder 步内自检循环（G1）
+
+- `codeNode` 优先使用 `coder.session?.(input)`：首轮 `next(input, undefined)`，失败续轮 `next(input, observation)`；`observation` 永远只能放在第二个参数。
+- 每轮顺序：处理 `needMoreInfo` / `authorize` → `maxEditCharsPerCall` 校验 → 应用 edits（guard / 自动扩权 / tracking 语义不变）→ 跑 `selfCheckCommand`（沿用 `narrowCheck`）→ emit `self_check`。
+- 检查失败且 `turn < maxSelfChecks`：emit `self_check_continue { turn, sessionExists, observationLength }`，把输出尾部 1500 字作为下一轮 observation；轮次用尽才记 `COMPILE_ERROR`。
+- 内循环不 `resetHard`；只有最终失败才回滚。成功后循环外只 commit 一次。
+- 有 session 但没有 `selfCheckCommand` → 直接记 `COMPILE_ERROR`，不把“没检查”当通过。无 session 的旧路径保持原行为（一次交补丁，由正式验收兜底）。
+- `CoderTurn.authorize` 按 `AuthorizeRequest.paths` 处理；chat 适配器把 `CodeResult.authorize` 转成 `AuthorizeRequest`。
+- 日志新增 `self_check_continue` 事件类型，仅用于观测和失败定位，不改变状态机。

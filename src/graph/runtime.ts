@@ -331,7 +331,7 @@ async function codeNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
 
   let codeFailure: FailureCode | null = null;
   try {
-    let result = await ctx.input.coder.code({
+    const coderInput = {
       task: ctx.input.task,
       repoPath: ctx.workspace.workPath,
       step,
@@ -348,19 +348,35 @@ async function codeNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
             diff: await diffSince(ctx.workspace.workPath, attemptBase),
           }
         : undefined,
-    });
+    };
 
-    if (result.needMoreInfo !== undefined) {
-      codeFailure = "INFO_INSUFFICIENT";
-      ctx.lastNeedMoreInfo = result.needMoreInfo;
-    } else {
-      const totalChars = result.edits.reduce((sum, edit) => sum + (edit.newText?.length ?? 0), 0);
-      if (totalChars > ctx.input.config.limits.maxEditCharsPerCall) {
-        codeFailure = "OUTPUT_TOO_LARGE";
-      }
-      if (result.authorize !== undefined && result.authorize.length > 0) {
-        const current = [...step.files, ...(ctx.extraAuthorized.get(step.id) ?? [])];
-        const decision = approveAuthorize(result.authorize, ctx.repoFiles, current);
+    const session = ctx.input.coder.session?.(coderInput);
+    let result = session === undefined
+      ? await ctx.input.coder.code(coderInput)
+      : await session.next(coderInput, undefined);
+
+    const requestAfterAuthorize = async (accepted: readonly string[]) => {
+      const hint = `已授权：${accepted.join(", ")}；请直接输出 edits`;
+      return session === undefined
+        ? ctx.input.coder.code({ ...coderInput, constraints: [...ctx.constraints, hint] })
+        : session.next(coderInput, hint);
+    };
+
+    // 两段式：只申请、没写代码 → 批准后在同一轮内再问一次。
+    const resolveAuthorize = async (initial: typeof result): Promise<typeof result> => {
+      let current = initial;
+      let requested = 0;
+      for (;;) {
+        if (current.needMoreInfo !== undefined) return current;
+        const requestedPaths = current.authorize === undefined
+          ? []
+          : Array.isArray(current.authorize)
+            ? current.authorize
+            : current.authorize.paths;
+        if (requestedPaths.length === 0) return current;
+        if (requested >= 2) return current;
+        const currentFiles = [...step.files, ...(ctx.extraAuthorized.get(step.id) ?? [])];
+        const decision = approveAuthorize(requestedPaths, ctx.repoFiles, currentFiles);
         if (decision.accepted.length > 0) {
           ctx.extraAuthorized.set(step.id, [
             ...(ctx.extraAuthorized.get(step.id) ?? []),
@@ -372,67 +388,93 @@ async function codeNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
           accepted: decision.accepted,
           rejected: decision.rejected,
         });
-        // 两段式：只申请、没写代码 → 批准后立即再问一次
-        if (result.edits.length === 0 && decision.accepted.length > 0) {
-          result = await ctx.input.coder.code({
-            task: ctx.input.task,
-            repoPath: ctx.workspace.workPath,
-            step,
-            constraints: [...ctx.constraints, `已授权：${decision.accepted.join(", ")}；请直接输出 edits`],
-            attempt: run.attempts,
-            repoFiles: ctx.repoFiles,
-            isContinuation: run.plan
-              .slice(0, run.cursor)
-              .some((previous) => previous.files.some((file) => step.files.includes(file))),
-          });
-        }
+        if (current.edits.length > 0 || decision.accepted.length === 0) return current;
+        requested += 1;
+        current = await requestAfterAuthorize(decision.accepted);
       }
-      const authorizedFiles = [...step.files, ...(ctx.extraAuthorized.get(step.id) ?? [])];
-      for (const edit of codeFailure === "OUTPUT_TOO_LARGE" ? [] : result.edits) {
-        try {
-          await writeFileTool({
-            repoRoot: ctx.workspace.workPath,
-            authorizedFiles,
-            stage: step.kind,
-            edit,
-            tracking: ctx.tracking,
-          });
-        } catch (error) {
-          const path = normalizeRelative(edit.path);
-          const canExpand =
-            error instanceof ToolError &&
-            error.code === "TOOL_DENIED" &&
-            path !== undefined &&
-            ctx.repoFiles.includes(path) &&
-            !isTestFile(path);
-          if (!canExpand) throw error;
-          // 授权跟着探索走：inventory 内的非测试文件，首次写入即批准并审计
-          const extra = ctx.extraAuthorized.get(step.id) ?? [];
-          if (!extra.includes(path)) {
-            ctx.extraAuthorized.set(step.id, [...extra, path]);
-            await ctx.emit("authorize", { stepId: step.id, accepted: [path], rejected: [], auto: true });
-          }
-          await writeFileTool({
-            repoRoot: ctx.workspace.workPath,
-            authorizedFiles: [...authorizedFiles, path],
-            stage: step.kind,
-            edit,
-            tracking: ctx.tracking,
-          });
-        }
-        await ctx.emit("edit_applied", {
-          stepId: step.id,
-          path: edit.path,
-          op: edit.op,
-          reason: edit.reason,
-        });
-      }
-      await commitAll(ctx.workspace.workPath, `attempt: ${step.id} try-${run.attempts}`);
+    };
 
-      // 窄自检：正式验收前先跑目标检查，失败信息进下一轮
-      const baseCheck = ctx.input.config.limits.selfCheckCommand;
-      const selfCheckCommand = baseCheck === undefined ? undefined : narrowCheck(baseCheck, run.lastFailure);
-      if (selfCheckCommand !== undefined) {
+    const baseCheck = ctx.input.config.limits.selfCheckCommand;
+    const selfCheckCommand = baseCheck === undefined
+      ? undefined
+      : narrowCheck(baseCheck, run.lastFailure);
+
+    if (session !== undefined && selfCheckCommand === undefined) {
+      // 有 session 却没有检查命令：不能把“没检查”静默当通过。
+      codeFailure = "COMPILE_ERROR";
+      run = {
+        ...run,
+        lastFailure: {
+          code: "COMPILE_ERROR",
+          message: "缺少 selfCheckCommand，无法在步内自检",
+        },
+      };
+    } else {
+      for (let turn = 1; ; turn += 1) {
+        result = await resolveAuthorize(result);
+
+        if (result.needMoreInfo !== undefined) {
+          codeFailure = "INFO_INSUFFICIENT";
+          ctx.lastNeedMoreInfo = result.needMoreInfo;
+          break;
+        }
+
+        const totalChars = result.edits.reduce(
+          (sum, edit) => sum + (edit.newText?.length ?? 0),
+          0,
+        );
+        if (totalChars > ctx.input.config.limits.maxEditCharsPerCall) {
+          codeFailure = "OUTPUT_TOO_LARGE";
+          break;
+        }
+
+        const authorizedFiles = [...step.files, ...(ctx.extraAuthorized.get(step.id) ?? [])];
+        for (const edit of result.edits) {
+          try {
+            await writeFileTool({
+              repoRoot: ctx.workspace.workPath,
+              authorizedFiles,
+              stage: step.kind,
+              edit,
+              tracking: ctx.tracking,
+            });
+          } catch (error) {
+            const path = normalizeRelative(edit.path);
+            const canExpand =
+              error instanceof ToolError &&
+              error.code === "TOOL_DENIED" &&
+              path !== undefined &&
+              ctx.repoFiles.includes(path) &&
+              !isTestFile(path);
+            if (!canExpand) throw error;
+            // 授权跟着探索走：inventory 内的非测试文件，首次写入即批准并审计
+            const extra = ctx.extraAuthorized.get(step.id) ?? [];
+            if (!extra.includes(path)) {
+              ctx.extraAuthorized.set(step.id, [...extra, path]);
+              await ctx.emit("authorize", { stepId: step.id, accepted: [path], rejected: [], auto: true });
+            }
+            await writeFileTool({
+              repoRoot: ctx.workspace.workPath,
+              authorizedFiles: [...authorizedFiles, path],
+              stage: step.kind,
+              edit,
+              tracking: ctx.tracking,
+            });
+          }
+          await ctx.emit("edit_applied", {
+            stepId: step.id,
+            path: edit.path,
+            op: edit.op,
+            reason: edit.reason,
+          });
+        }
+
+        if (selfCheckCommand === undefined) {
+          // 旧路径：没有 session 的 coder 仍然“一次交补丁”，由正式验收兜底。
+          break;
+        }
+
+        // 窄自检：正式验收前先跑目标检查，失败信息进下一轮。
         const check = await ctx.input.tester.verify({
           repoPath: ctx.workspace.workPath,
           command: selfCheckCommand,
@@ -445,12 +487,31 @@ async function codeNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
           exitCode: check.exitCode,
           passed: check.passed,
           output: check.output?.slice(-1500) ?? "",
+          turn,
         });
-        if (!check.passed) {
-          codeFailure = "COMPILE_ERROR";
-          ctx.lastAttemptDiff = await diffSince(ctx.workspace.workPath, ctx.lastGoodSha);
-          run = { ...run, lastFailure: { code: "COMPILE_ERROR", detail: check } };
+        if (check.passed) break;
+
+        if (session !== undefined && turn < ctx.input.config.limits.maxSelfChecks) {
+          const observation = check.output?.slice(-1500) ?? "";
+          await ctx.emit("self_check_continue", {
+            stepId: step.id,
+            turn,
+            sessionExists: true,
+            observationLength: observation.length,
+          });
+          // 关键：第一个参数永远是 coderInput，observation 只能在第二个参数。
+          result = await session.next(coderInput, observation);
+          continue;
         }
+
+        codeFailure = "COMPILE_ERROR";
+        ctx.lastAttemptDiff = await diffSince(ctx.workspace.workPath, ctx.lastGoodSha);
+        run = { ...run, lastFailure: { code: "COMPILE_ERROR", detail: check } };
+        break;
+      }
+
+      if (codeFailure === null) {
+        await commitAll(ctx.workspace.workPath, `attempt: ${step.id} try-${run.attempts}`);
       }
     }
   } catch (error) {

@@ -88,6 +88,9 @@ function createCoder(model: ModelConfig, apiKey: string | undefined): Coder {
           edits: result.edits,
           done: true,
           ...(result.needMoreInfo === undefined ? {} : { needMoreInfo: result.needMoreInfo }),
+          ...(result.authorize === undefined || result.authorize.length === 0
+            ? {}
+            : { authorize: { paths: result.authorize, reason: "coder requested" } }),
         };
       },
     }),

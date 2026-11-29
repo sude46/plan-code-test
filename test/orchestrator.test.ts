@@ -11,6 +11,7 @@ import { runTask } from "../src/graph/orchestrator.ts";
 import { readEvents } from "../src/log/events.ts";
 import { ScriptedCoder, ScriptedPlanner } from "../src/roles/scripted.ts";
 import { createCommandTester } from "../src/roles/tester.ts";
+import type { Coder, CoderInput, CoderSession } from "../src/roles/types.ts";
 import type { Plan } from "../src/protocol/schema.ts";
 
 const exec = promisify(execFile);
@@ -153,6 +154,97 @@ test("orchestrator：第一次改错 → 测试失败 → 回滚重试 → 第�
     const finished = events.at(-1);
     assert.equal(finished?.type, "run_finished");
     assert.equal(finished?.data.verdict, "pass");
+  });
+});
+
+test("orchestrator：步内自检循环——第二轮带 observation 修复，attempts 不增加", async () => {
+  await withFixture(async ({ repo, root }) => {
+    // 只有出现 a + b 才通过；失败时向 stderr 输出原因，作为下一轮 observation。
+    const selfCheckCommand =
+      'node -e "const fs=require(\'fs\');const s=fs.readFileSync(\'src/math.ts\',\'utf8\');' +
+      "if(!s.includes('a + b')){console.error('self-check failed: expected a + b, got '+s.trim());process.exit(1)}\"";
+    const config = configFor(root, { selfCheckCommand, maxSelfChecks: 2 });
+
+    class LoopingCoder implements Coder {
+      readonly observations: Array<string | undefined> = [];
+      readonly inputs: CoderInput[] = [];
+      private turn = 0;
+
+      async code(): Promise<never> {
+        throw new Error("session 存在时不应调用 code()");
+      }
+
+      session(_input: CoderInput): CoderSession {
+        return {
+          next: async (input, observation) => {
+            this.inputs.push(input);
+            this.observations.push(observation);
+            this.turn += 1;
+            if (this.turn === 1) {
+              return {
+                edits: [
+                  {
+                    path: "src/math.ts",
+                    op: "replace",
+                    oldText: "a - b",
+                    newText: "a * b",
+                    reason: "第一轮改错",
+                  },
+                ],
+                done: false,
+              };
+            }
+            assert.ok(
+              observation !== undefined && observation.length > 0,
+              "第二轮必须收到非空 observation",
+            );
+            return {
+              edits: [
+                {
+                  path: "src/math.ts",
+                  op: "replace",
+                  oldText: "a * b",
+                  newText: "a + b",
+                  reason: "按 observation 修正",
+                },
+              ],
+              done: true,
+            };
+          },
+        };
+      }
+    }
+
+    const coder = new LoopingCoder();
+    const result = await runTask({
+      task: "add 2 + 3 应该等于 5",
+      repoPath: repo,
+      mode: "isolated",
+      config,
+      planner: new ScriptedPlanner([PLAN]),
+      coder,
+      tester: createCommandTester(),
+    });
+
+    assert.equal(result.verdict, "pass");
+    assert.equal(result.attempts, 1, "两轮必须发生在同一个 codeNode 内，不能靠外层重试");
+    assert.equal(coder.observations.length, 2);
+    assert.equal(coder.observations[0], undefined);
+    assert.ok((coder.observations[1]?.length ?? 0) > 0, "第二轮 observation 非空");
+    assert.ok(coder.inputs.every((input) => input.step.id === "step-1"));
+    assert.equal(await readFile(join(result.workPath, "src", "math.ts"), "utf8"), GOOD_MATH);
+
+    const events = await readEvents(result.runPath);
+    const selfChecks = events.filter((event) => event.type === "self_check");
+    assert.equal(selfChecks.length, 2);
+    assert.equal(selfChecks[0]?.data.passed, false);
+    assert.equal(selfChecks[1]?.data.passed, true);
+
+    const continues = events.filter((event) => event.type === "self_check_continue");
+    assert.equal(continues.length, 1);
+    assert.equal(continues[0]?.data.turn, 1);
+    assert.equal(continues[0]?.data.sessionExists, true);
+    assert.ok(Number(continues[0]?.data.observationLength) > 0);
   });
 });
 
