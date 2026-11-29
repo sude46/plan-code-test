@@ -1,0 +1,27 @@
+# plan-code-test
+
+给一句话任务，agent 在仓库里读代码、写代码、跑测试、失败重试；全过程写入 `runs/<runId>/run.jsonl`，可回放。
+
+## 命令
+
+```bash
+npm test                 # 单测（不需要 API key）
+npx tsc --noEmit         # 类型检查
+node src/cli.ts run --repo <path> --task "<描述>" [--mode isolated|branch] [--allow-unisolated]
+node src/cli.ts replay <runId>
+node src/cli.ts report <runId>
+node src/cli.ts list
+node src/cli.ts eval [--task <id>]
+```
+
+## 设计文档
+
+- `docs/01-criteria.md` 判定标准
+- `docs/02-design.md` 机制与决策
+- `docs/03-decisions.md` 实现决策
+- `docs/03-eval.md` 评测与结果
+- `docs/99-failure-case.md` 真实失败案例
+
+## 环境
+
+Node 24（本机在 `~/.local/node/24`），密钥走 `DEEPSEEK_API_KEY` 或 `apiKeyFile`（仓库外，权限 `600/400`）。

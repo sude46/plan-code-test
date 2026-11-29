@@ -64,9 +64,21 @@ export interface RunEvalOptions {
 }
 
 export async function loadEvalTasks(cwd: string, tasksPath: string): Promise<EvalTask[]> {
-  const path = isAbsolute(tasksPath) ? tasksPath : resolve(cwd, tasksPath);
+  const path = expand(isAbsolute(tasksPath) ? tasksPath : resolve(cwd, tasksPath));
   const parsed = evalSetSchema.parse(JSON.parse(await readFile(path, "utf8")));
-  return parsed.tasks;
+  return parsed.tasks.map((task) => ({
+    ...task,
+    repo: expand(task.repo),
+    verify: expand(task.verify),
+    setup: task.setup?.map((item) => ({ ...item, from: expand(item.from), to: expand(item.to) })),
+    hidden: task.hidden?.map((item) => ({ ...item, from: expand(item.from), to: expand(item.to) })),
+  }));
+}
+
+/** 支持 ~ 与 $HOME，仓库路径不再写死某一台机器。 */
+function expand(value: string): string {
+  const home = process.env.HOME ?? "";
+  return value.replace(/^~(?=\/|$)/, home).replace(/\$\{?HOME\}?/g, home);
 }
 
 export async function runEval(options: RunEvalOptions): Promise<EvalOutcome[]> {

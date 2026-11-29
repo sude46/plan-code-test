@@ -28,9 +28,9 @@
     },
     {
       "id": "wzry-new-heroes",
-      "repo": "/home/ubuntu/wzry-rag",
-      "task": "data/raw/pages/ 下有 16 个英雄详情页（GBK 编码，文件名 <id>_<slug>.html），这些英雄目前只有名字、没有技能知识。新增 ingest/parse_details.py：解析每个页面的技能名与描述，写入 data/processed/docs.jsonl（doc_id 形如 hero_<id>_skill_<n>，subject=英雄名，type=技能），可重复执行且不重复追加；随后运行 ingest/chunkers.py 重建 chunks。",
-      "verify": "/home/ubuntu/wzry-rag/.venv/bin/python -m pytest -q -p no:cacheprovider",
+      "repo": "../wzry-rag",
+      "task": "知识库新收录了 16 位英雄，但只有基础信息：技能、出装、铭文都没有，搜索和问答查不到。原始网页快照已放在 data/raw/pages/（GBK 编码）。请让这些英雄的知识真正进入知识库：不能再出现“暂未收录”，重复执行不能重复入库，现有测试和隐藏断言都要通过。",
+      "verify": "$HOME/wzry-rag/.venv/bin/python -m pytest -q -p no:cacheprovider",
       "exclude": [
         ".git",
         ".venv",
