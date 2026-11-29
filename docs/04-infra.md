@@ -1,0 +1,63 @@
+# 基础设施验收单
+
+> 只记「可验证」的状态。每项都有测试或可执行命令；状态只有 done / gap。
+
+## 1. 已完成
+
+| 模块 | 验证 |
+| :--- | :--- |
+| 协议 schema / 15 个 FailureCode / 3 个 WarningCode | `test/protocol.test.ts` |
+| 零配置、自动探测 verify、key（env / `--api-key-file` / `--api-key-env`）、key 权限 | `test/config.test.ts`、`test/verify-detect.test.ts` |
+| 工作区 isolated/branch、脏工作区拒绝、commit/reset | `test/workspace.test.ts` |
+| 读写工具：白名单、append 跟踪、按行改、py/js lint、命令白名单+超时+杀进程组 | `test/fs.test.ts`、`test/exec.test.ts` |
+| 上下文：token 估算、预算裁剪、inventory、repo map | `test/context.test.ts`、`test/inventory.test.ts` |
+| 事件日志：jsonl/seq、warning/script_run、replay/report/list | `test/log.test.ts`、CLI |
+| 状态机：错误码单一路由、增量修复、重规划从最后成功步、H1 保留 | `test/state.test.ts`、`test/orchestrator.test.ts` |
+| 红-绿 bootstrap | `test/orchestrator.test.ts` |
+| generate：两级命令、沙箱、diff⊆outputs、断网 fail-closed、脚本快照 | `test/script.test.ts` |
+| 成本：按模型 token、官方单价、`costCNY`、`maxModelCalls`/`maxCostPerRun` | `test/pricing.test.ts` |
+| 评测：任务清单、隐藏断言、基线检查、难度分层 | `evals/`、`src/graph/eval.ts` |
+| `needMoreInfo` 正文进 retry/replan | `test/orchestrator.test.ts` |
+
+验收命令：
+
+```bash
+npm test           # 160 pass
+npx tsc --noEmit
+```
+
+## 2. 未完成（按优先级）
+
+### G1. coder 自检闭环（最优先）
+
+现状：coder 一次交 `edits`，harness 落盘后跑整步验收；失败只能整步重试。
+
+目标：改 → 跑目标检查 → 看错误 → 再改，最多 2 轮，然后才进入正式验收。
+
+实现要点：
+
+- `CoderSession`：`next(observation?) → { edits, done, needMoreInfo }`；
+- harness 每轮：应用 edits（沿用 guard/tracking）→ 跑检查命令 → 把 stdout 摘要作为下一轮 observation；
+- 检查命令收窄：Java `mvn -q -o -pl backend -Dtest=<新测试类> test` 或 `compile`；TS `tsc --noEmit`；Python `pytest -k <用例>`；
+- 新增事件 `self_check { stepId, command, exitCode, outputSummary }`；
+- 预算：每步最多 2 次自检，计入 `maxModelCalls` / `maxCostPerRun`；
+- 失败信息必须回给 coder，不能只写日志。
+
+### G2. Java 写入时 lint
+
+现状：`.py` / `.js` 有语法守卫，`.java` 没有；编译错要等 90 秒的 `mvn test`。
+
+目标：写入 `.java` 后做一次快速检查（`javac` 单文件不可行，至少用 `mvn -o -q compile` 或 `-Dtest` 目标测试）。
+
+### G3. checkpointer
+
+现状：LangGraph 没挂 checkpointer，不能宣称“中途恢复”。
+
+目标：接入后才有“从第 N 步恢复”的能力；未接入前文档不写“可恢复”。
+
+### G4. 任务结果
+
+| 任务 | 状态 |
+| :--- | :--- |
+| T4/T5 | pass（真实 run） |
+| T1/T2/T3 | 0 pass（协议修完后 T1/T3 尚未重跑） |
