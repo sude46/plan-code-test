@@ -25,6 +25,7 @@ import type { Coder, Planner, Tester } from "../roles/types.ts";
 import { ToolError, writeFileTool, type CreatedFiles } from "../tools/fs.ts";
 import { runScript } from "../tools/script.ts";
 import { resetUsage, usageSnapshot } from "../roles/usage.ts";
+import { costCNY } from "../roles/pricing.ts";
 import {
   diffSnapshots,
   hashTestFiles,
@@ -175,6 +176,11 @@ export async function runTask(input: RunTaskInput): Promise<RunResult> {
   const verdict = run.status === "done" ? "pass" : "fail";
 
   const usage = usageSnapshot();
+  let cost = 0;
+  for (const [model, item] of Object.entries(usage.byModel)) {
+    const value = costCNY(model, item);
+    if (value !== undefined) cost += value;
+  }
   await emit("run_finished", {
     verdict,
     attempts: run.attempts,
@@ -182,6 +188,7 @@ export async function runTask(input: RunTaskInput): Promise<RunResult> {
     reason: run.terminatedReason ?? null,
     warnings,
     usage,
+    costCNY: Number(cost.toFixed(4)),
   });
 
   return {

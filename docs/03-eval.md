@@ -90,6 +90,8 @@ T3 已具备可判定条件（见 3.2），首跑失败（见 3.3）；T2 仍**�
 
 ### 3.2 T3 的判定方式
 
+> 先执行 `node scripts/fetch-wzry-fixtures.ts` 拉取评测输入（不入库，校验 sha256）。
+
 - 输入：`fixtures/wzry-pages/` 下 16 个详情页（真实抓取，GBK），评测时复制到工作副本 `data/raw/pages/`。
 - 任务：新增 `ingest/parse_details.py`，解析技能名+描述写入 `data/processed/docs.jsonl`（`doc_id=hero_<id>_skill_<n>`，`type=技能`），可重复执行；再重建 chunks。
 - 隐藏断言：`evals/wzry/test_new_heroes.py`，要求 16 个英雄各有 ≥3 条技能文档、无“暂未收录”占位、doc_id 含英雄 id。

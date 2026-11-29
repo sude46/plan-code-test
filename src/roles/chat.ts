@@ -54,7 +54,7 @@ function createPlanner(model: ModelConfig, apiKey: string | undefined): Planner 
       const user = buildPlannerPrompt(input);
       return invokeStructured(chat, system, user, {
         parse: (value: unknown) => planSchema.parse(sanitizePlan(value)),
-      });
+      }, model.model ?? "unknown");
     },
   };
 }
@@ -72,7 +72,7 @@ function createCoder(model: ModelConfig, apiKey: string | undefined): Coder {
         "信息不足时输出 needMoreInfo，不要猜。",
       ].join("\n");
       const user = await buildCoderPrompt(input, readPhase);
-      return invokeStructured(chat, system, user, codeResultSchema);
+      return invokeCodeResult(chat, system, user, model.model ?? "unknown");
     },
   };
 }
@@ -282,12 +282,12 @@ async function buildCoderPrompt(input: CoderInput, readPhase: ReadPhaseResult): 
   return parts.join("\n\n");
 }
 
-async function invokeCodeResult(chat: ChatOpenAI, system: string, user: string): Promise<CodeResult> {
+async function invokeCodeResult(chat: ChatOpenAI, system: string, user: string, modelName: string): Promise<CodeResult> {
   let lastError = "";
   for (let attempt = 0; attempt <= MAX_STRUCTURED_RETRIES; attempt += 1) {
     const prompt = attempt === 0 ? user : `${user}\n\n上一次输出有问题：${lastError}\n请重新输出代码围栏。`;
     const response = await chat.invoke([new SystemMessage(system), new HumanMessage(prompt)]);
-    recordUsage(response);
+    recordUsage(response, modelName);
     const text = textOf(response);
     try {
       const { blocks, errors } = parseCodeBlocks(text);
@@ -315,6 +315,7 @@ async function invokeStructured<T>(
   system: string,
   user: string,
   schema: { parse: (value: unknown) => T },
+  modelName: string,
 ): Promise<T> {
   let lastError = "";
   let lastText = "";
@@ -324,7 +325,7 @@ async function invokeStructured<T>(
         ? user
         : `${user}\n\n上一次输出不合 schema：${lastError}\n请重新输出完整 JSON。`;
     const response = await chat.invoke([new SystemMessage(system), new HumanMessage(prompt)]);
-    recordUsage(response);
+    recordUsage(response, modelName);
     lastText = textOf(response);
     try {
       return schema.parse(parseJson(lastText));
