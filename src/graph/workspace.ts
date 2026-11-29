@@ -144,3 +144,20 @@ async function git(
     throw new WorkspaceError("GIT_FAILED", `git ${args.join(" ")} 失败：${err.stderr ?? err.message ?? ""}`);
   }
 }
+
+/** 基线 worktree：用于 bootstrap 的红-绿检验，不动当前工作副本。 */
+export async function createBaselineWorktree(
+  workPath: string,
+  sha: string,
+  dir: string,
+): Promise<void> {
+  await git(workPath, ["worktree", "add", "--detach", "--quiet", dir, sha]);
+}
+
+export async function removeBaselineWorktree(workPath: string, dir: string): Promise<void> {
+  try {
+    await git(workPath, ["worktree", "remove", "--force", dir]);
+  } catch {
+    // 清理失败不影响判定；runs/ 本来就不入库
+  }
+}

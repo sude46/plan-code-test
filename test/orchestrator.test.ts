@@ -60,7 +60,11 @@ async function withFixture(
   }
 }
 
-function configFor(root: string, overrides: Partial<Config["limits"]> = {}): Config {
+function configFor(
+  root: string,
+  overrides: Partial<Config["limits"]> = {},
+  verifyCommand = "node --test test/add.test.ts",
+): Config {
   return {
     models: {
       planner: { baseURL: "https://example.test/v1", model: "fake", apiKeyEnv: "FAKE_KEY" },
@@ -75,7 +79,7 @@ function configFor(root: string, overrides: Partial<Config["limits"]> = {}): Con
       timeoutMs: 60000,
       ...overrides,
     },
-    verify: { command: "node --test test/add.test.ts", timeoutMs: 30000 },
+    verify: { command: verifyCommand, timeoutMs: 30000 },
     runsDir: join(root, "runs"),
     selfCheck: false,
   };
@@ -174,7 +178,7 @@ test("orchestrator：两次都失败且 replans=0 → 判 TEST_FAILED，工作�
 
 test("orchestrator：越权改文件 → TOOL_DENIED，不会落盘", async () => {
   await withFixture(async ({ repo, root }) => {
-    const config = configFor(root, { maxReplans: 0, maxAttemptsPerStep: 1 });
+    const config = configFor(root, { maxReplans: 0, maxAttemptsPerStep: 1 }, "node --test test/math.test.ts");
     const result = await runTask({
       task: "改 math",
       repoPath: repo,
@@ -196,5 +200,85 @@ test("orchestrator：越权改文件 → TOOL_DENIED，不会落盘", async () =
     assert.equal(result.verdict, "fail");
     assert.equal(result.terminatedReason, "TOOL_DENIED");
     assert.equal(await readFile(join(result.workPath, "test", "add.test.ts"), "utf8"), MATH_TEST);
+  });
+});
+
+const BOOTSTRAP_PLAN: Plan = {
+  steps: [
+    { id: "boot", kind: "bootstrap", title: "补测试", files: ["test/math.test.ts"], intent: "补一个能暴露缺陷的测试" },
+    { id: "fix", kind: "feature", title: "修 add", files: ["src/math.ts"], intent: "让测试通过" },
+    { id: "verify", kind: "verify", title: "验收", files: [], intent: "跑测试" },
+  ],
+  constraints: [],
+  assumptions: [],
+};
+
+async function withUntestedFixture(fn: (paths: { repo: string; root: string }) => Promise<void>): Promise<void> {
+  const root = await mkdtemp(join(tmpdir(), "pct-boot-"));
+  const repo = join(root, "repo");
+  try {
+    await mkdir(join(repo, "src"), { recursive: true });
+    await writeFile(join(repo, "src", "math.ts"), BUGGY_MATH);
+    await git(repo, "init", "-b", "main");
+    await git(repo, "add", "-A");
+    await git(repo, "commit", "-m", "baseline");
+    await fn({ repo, root });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+}
+
+test("bootstrap：新测试在坏代码上失败 → 基线红-绿通过 → 冻结 H1 → feature 修复后 pass", async () => {
+  await withUntestedFixture(async ({ repo, root }) => {
+    const config = configFor(root, {}, "node --test test/math.test.ts");
+    const result = await runTask({
+      task: "add 结果不对",
+      repoPath: repo,
+      mode: "isolated",
+      config,
+      planner: new ScriptedPlanner([BOOTSTRAP_PLAN]),
+      coder: new ScriptedCoder({
+        boot: [{ edits: [{ path: "test/math.test.ts", op: "create", newText: MATH_TEST, reason: "补测试" }] }],
+        fix: [{ edits: [{ path: "src/math.ts", op: "replace", oldText: "a - b", newText: "a + b", reason: "修" }] }],
+      }),
+      tester: createCommandTester(),
+    });
+
+    assert.equal(result.verdict, "pass");
+    assert.equal(await readFile(join(result.workPath, "src", "math.ts"), "utf8"), GOOD_MATH);
+
+    const events = await readEvents(result.runPath);
+    const baselineRuns = events.filter(
+      (event) => event.type === "test_run" && event.data.phase === "baseline-red",
+    );
+    assert.equal(baselineRuns.length, 1, "必须真的在基线上跑过一次");
+    assert.equal(baselineRuns[0]?.data.passed, false);
+  });
+});
+
+test("bootstrap：新测试在坏代码上就通过 → INVALID_TEST", async () => {
+  await withUntestedFixture(async ({ repo, root }) => {
+    const config = configFor(root, { maxReplans: 0, maxAttemptsPerStep: 1 }, "node --test test/math.test.ts");
+    const result = await runTask({
+      task: "add 结果不对",
+      repoPath: repo,
+      mode: "isolated",
+      config,
+      planner: new ScriptedPlanner([BOOTSTRAP_PLAN]),
+      coder: new ScriptedCoder({
+        boot: [{
+          edits: [{
+            path: "test/math.test.ts",
+            op: "create",
+            newText: 'import test from "node:test";\ntest("永远通过", () => {});\n',
+            reason: "永真测试",
+          }],
+        }],
+      }),
+      tester: createCommandTester(),
+    });
+
+    assert.equal(result.verdict, "fail");
+    assert.equal(result.terminatedReason, "INVALID_TEST");
   });
 });

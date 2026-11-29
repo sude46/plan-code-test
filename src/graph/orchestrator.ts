@@ -3,7 +3,8 @@
  *
  * 第一版是显式循环；src/graph/runtime.ts 之后用 LangGraph 实现同一个 Orchestrator 接口。
  */
-import { join } from "node:path";
+import { copyFile, mkdir } from "node:fs/promises";
+import { dirname, join } from "node:path";
 
 import type { Config } from "../config.ts";
 import { classifyVerifyFailure, decideAfterTest } from "./decide.ts";
@@ -22,7 +23,9 @@ import { runCommandTool } from "../tools/exec.ts";
 import { ToolError, writeFileTool } from "../tools/fs.ts";
 import { buildInventory } from "../context/inventory.ts";
 import {
+  diffSnapshots,
   hashTestFiles,
+  isTestFile,
   verifyH0,
   verifyH1,
   type HashSnapshot,
@@ -30,8 +33,10 @@ import {
 import type { Coder, Planner, RepoInventory, Tester } from "../roles/types.ts";
 import {
   commitAll,
+  createBaselineWorktree,
   diffSince,
   prepareWorkspace,
+  removeBaselineWorktree,
   resetHard,
   type Workspace,
   type WorkspaceMode,
@@ -294,19 +299,85 @@ export async function runTask(input: RunTaskInput): Promise<RunResult> {
     });
 
     const snapshot = await hashTestFiles(workspace.workPath);
-    const h0Check = step.kind === "bootstrap" && verifyResult.passed ? verifyH0(h0, snapshot) : { ok: true } as const;
-    if (!h0Check.ok) {
-      await emit("verdict", { stepId: step.id, verdict: "fail", code: "TEST_TAMPERED" });
-      return fail("TEST_TAMPERED");
-    }
-    if (step.kind === "bootstrap" && verifyResult.passed) {
-      h1 = snapshot;
-    } else if (step.kind !== "bootstrap") {
-      const h1Check = verifyH1(h1, snapshot);
-      if (!h1Check.ok) {
+
+    // ---- bootstrap：红-绿检验（§4.2；01-criteria「自造测试的有效性」） ----
+    if (step.kind === "bootstrap") {
+      const h0Check = verifyH0(h0, snapshot);
+      if (!h0Check.ok) {
         await emit("verdict", { stepId: step.id, verdict: "fail", code: "TEST_TAMPERED" });
         return fail("TEST_TAMPERED");
       }
+
+      const addedTests = diffSnapshots(h0, snapshot).added.filter((path) => isTestFile(path));
+      let bootstrapFailure: Failure | undefined;
+
+      if (addedTests.length === 0) {
+        // 只补 CI / 构建配置时没有可验证的测试：按普通步骤要求通过
+        if (!verifyResult.passed) {
+          bootstrapFailure = { code: classifyVerifyFailure(verifyResult), detail: verifyResult };
+        }
+      } else if (verifyResult.passed) {
+        // 代码还没改，新测试就通过 → 测试没测到缺口
+        bootstrapFailure = { code: "INVALID_TEST", detail: verifyResult };
+      } else {
+        const red = await runRedCheck({
+          stepId: step.id,
+          workPath: workspace.workPath,
+          runDir: dirname(log.path),
+          baselineSha: workspace.baselineSha,
+          addedTests,
+          tester: input.tester,
+          command: verifyCommand,
+          timeoutMs: input.config.verify.timeoutMs,
+          emit,
+        });
+        if (red.passed) bootstrapFailure = { code: "INVALID_TEST", detail: red };
+      }
+
+      if (bootstrapFailure !== undefined) {
+        await emit("verdict", { stepId: step.id, verdict: "fail", code: bootstrapFailure.code });
+        await resetHard(workspace.workPath, attemptBase);
+        state = { ...state, lastFailure: bootstrapFailure };
+        if (state.attempts < limits.maxAttemptsPerStep) {
+          await emit("retry", {
+            stepId: step.id,
+            code: bootstrapFailure.code,
+            attempt: state.attempts,
+            max: limits.maxAttemptsPerStep,
+          });
+          continue;
+        }
+        if (state.replans < limits.maxReplans && (await replan(bootstrapFailure.code))) continue;
+        return fail(bootstrapFailure.code);
+      }
+
+      if (state.cursor + 1 >= state.plan.length) {
+        // bootstrap 之后没有 feature/verify：测试是红的，不能判 pass
+        return fail("INVALID_TEST");
+      }
+
+      h1 = snapshot;
+      await emit("verdict", {
+        stepId: step.id,
+        verdict: "pass",
+        code: null,
+        redGreen: addedTests.length,
+      });
+      state = {
+        ...state,
+        cursor: state.cursor + 1,
+        attempts: 0,
+        lastFailure: undefined,
+        status: "coding",
+      };
+      continue;
+    }
+
+    // ---- feature / verify：H1 全量校验 ----
+    const h1Check = verifyH1(h1, snapshot);
+    if (!h1Check.ok) {
+      await emit("verdict", { stepId: step.id, verdict: "fail", code: "TEST_TAMPERED" });
+      return fail("TEST_TAMPERED");
     }
 
     const failure: Failure | undefined = verifyResult.passed
@@ -352,6 +423,49 @@ export async function runTask(input: RunTaskInput): Promise<RunResult> {
       lastFailure: undefined,
       status: "coding",
     };
+  }
+}
+
+interface RedCheckArgs {
+  stepId: string;
+  workPath: string;
+  runDir: string;
+  baselineSha: string;
+  addedTests: readonly string[];
+  tester: Tester;
+  command: string;
+  timeoutMs: number;
+  emit: (type: import("../log/events.ts").EventType, data: Record<string, unknown>) => Promise<void>;
+}
+
+/** 在基线 worktree 上只放入 bootstrap 新建的测试，必须失败（红）。 */
+async function runRedCheck(args: RedCheckArgs): Promise<import("../protocol/schema.ts").VerifyResult> {
+  const dir = join(args.runDir, "baseline");
+  await createBaselineWorktree(args.workPath, args.baselineSha, dir);
+  try {
+    for (const path of args.addedTests) {
+      const target = join(dir, path);
+      await mkdir(dirname(target), { recursive: true });
+      await copyFile(join(args.workPath, path), target);
+    }
+    const result = await args.tester.verify({
+      repoPath: dir,
+      command: args.command,
+      allowedCommands: [args.command],
+      timeoutMs: args.timeoutMs,
+    });
+    await args.emit("test_run", {
+      stepId: args.stepId,
+      phase: "baseline-red",
+      command: result.command,
+      exitCode: result.exitCode,
+      passed: result.passed,
+      failures: result.failures,
+      durationMs: result.durationMs,
+    });
+    return result;
+  } finally {
+    await removeBaselineWorktree(args.workPath, dir);
   }
 }
 
