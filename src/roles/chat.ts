@@ -70,6 +70,7 @@ function createCoder(model: ModelConfig, apiKey: string | undefined): Coder {
         "replace 的 oldText 必须与目标文件当前内容逐字符唯一匹配；不要改测试文件；只改授权文件。",
         "bootstrap 步骤只能 create 新测试文件；feature/verify 阶段的测试文件只读，不要尝试 replace 它们。",
         "bootstrap 测试必须断言当前尚未实现的行为，并且必须在现有代码上失败（红）；只断言现状的测试会被判 INVALID_TEST。",
+        "如果实现所需的文件不在授权列表里，输出 {\"authorize\":[\"路径\"]} 申请扩权（只能选 repo map 里存在的文件，最多 3 个，测试文件不行），不要只回 needMoreInfo。",
         "信息不足时输出 needMoreInfo，不要猜。",
       ].join("\n");
       const user = await buildCoderPrompt(input, readPhase);

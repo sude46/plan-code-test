@@ -202,7 +202,7 @@ test("配置：缺省值来自文档 §9（只覆盖 verify 时应得到默认�
       maxModelCalls: 60,
       maxCostPerRun: 5,
       maxSelfChecks: 2,
-      selfCheckTimeoutMs: 60000,
+      selfCheckTimeoutMs: 180000,
     });
     assert.equal(config.verify.timeoutMs, 120000);
     assert.equal(config.runsDir, "runs");

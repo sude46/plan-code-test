@@ -231,3 +231,8 @@ test("Edit：lineStart/lineEnd 必须成对、顺序正确、仅限 replace", ()
   rejects(editSchema, { path: "a.ts", op: "replace", lineStart: 3, lineEnd: 2, newText: "x", reason: "反序" }, "start>end");
   rejects(editSchema, { path: "a.ts", op: "append", lineStart: 1, lineEnd: 2, newText: "x", reason: "非 replace" }, "仅 replace");
 });
+
+test("CodeResult：authorize 最多 3 个路径", () => {
+  parses(codeResultSchema, { edits: [], authorize: ["a.ts", "b.ts", "c.ts"] });
+  rejects(codeResultSchema, { edits: [], authorize: ["a", "b", "c", "d"] }, "超过 3 个应拒绝");
+});

@@ -186,6 +186,8 @@ export const codeResultSchema = z.strictObject({
   edits: z.array(editSchema),
   /** 非空 → 回 planner 重新挑文件（§2 规则 4）。空串视为没填，禁止。 */
   needMoreInfo: z.string().min(1, "needMoreInfo 非空才允许出现").optional(),
+  /** 发现 planner 猜错文件时，申请扩大本步授权（inventory 内，≤3）。 */
+  authorize: z.array(z.string().min(1)).max(3, "一次最多申请 3 个文件").optional(),
 });
 
 /** planner 输出里出现这些字段 = 试图替人做信任/权限决定，必须在 strict 解析前拦截。 */

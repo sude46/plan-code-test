@@ -112,7 +112,7 @@ const DEFAULTS: Record<string, unknown> = {
     maxModelCalls: 60,
     maxCostPerRun: 5,
     maxSelfChecks: 2,
-    selfCheckTimeoutMs: 60_000,
+    selfCheckTimeoutMs: 180_000,
   },
   verify: { timeoutMs: 120000 },
   runsDir: "runs",

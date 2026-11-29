@@ -26,6 +26,7 @@ import { ToolError, writeFileTool, type CreatedFiles } from "../tools/fs.ts";
 import { runScript } from "../tools/script.ts";
 import { resetUsage, usageSnapshot } from "../roles/usage.ts";
 import { costCNY, usageCostCNY } from "../roles/pricing.ts";
+import { approveAuthorize } from "./authorize.ts";
 import {
   diffSnapshots,
   hashTestFiles,
@@ -103,6 +104,7 @@ interface Context {
   lastGoodSha: string;
   lastAttemptDiff: string;
   lastNeedMoreInfo: string;
+  extraAuthorized: Map<string, string[]>;
   emit: (type: EventType, data: Record<string, unknown>) => Promise<void>;
 }
 
@@ -155,6 +157,7 @@ export async function runTask(input: RunTaskInput): Promise<RunResult> {
     lastGoodSha: workspace.baselineSha,
     lastAttemptDiff: "",
     lastNeedMoreInfo: "",
+    extraAuthorized: new Map(),
     emit,
   };
 
@@ -354,10 +357,26 @@ async function codeNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
       if (totalChars > ctx.input.config.limits.maxEditCharsPerCall) {
         codeFailure = "OUTPUT_TOO_LARGE";
       }
+      if (result.authorize !== undefined && result.authorize.length > 0) {
+        const current = [...step.files, ...(ctx.extraAuthorized.get(step.id) ?? [])];
+        const decision = approveAuthorize(result.authorize, ctx.repoFiles, current);
+        if (decision.accepted.length > 0) {
+          ctx.extraAuthorized.set(step.id, [
+            ...(ctx.extraAuthorized.get(step.id) ?? []),
+            ...decision.accepted,
+          ]);
+        }
+        await ctx.emit("authorize", {
+          stepId: step.id,
+          accepted: decision.accepted,
+          rejected: decision.rejected,
+        });
+      }
+      const authorizedFiles = [...step.files, ...(ctx.extraAuthorized.get(step.id) ?? [])];
       for (const edit of codeFailure === "OUTPUT_TOO_LARGE" ? [] : result.edits) {
         await writeFileTool({
           repoRoot: ctx.workspace.workPath,
-          authorizedFiles: step.files,
+          authorizedFiles,
           stage: step.kind,
           edit,
           tracking: ctx.tracking,
