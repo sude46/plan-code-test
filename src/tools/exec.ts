@@ -151,3 +151,7 @@ function killTree(child: ReturnType<typeof spawn>): void {
 
   return failures;
 }
+
+function tail(text: string, max = 2000): string {
+  return text.length <= max ? text : text.slice(-max);
+}

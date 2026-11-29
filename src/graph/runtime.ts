@@ -518,6 +518,7 @@ async function testNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
     passed: results.every((item) => item.passed),
     failures: results.flatMap((item) => item.failures),
     durationMs: results.reduce((sum, item) => sum + item.durationMs, 0),
+    output: results.map((item) => item.output ?? "").filter((item) => item !== "").join("\n").slice(-3000),
   };
   await ctx.emit("test_run", {
     stepId: step.id,
