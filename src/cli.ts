@@ -261,6 +261,11 @@ function printEvent(event: Event): void {
     case "replan":
       console.error(`[replan] ${String(data.code ?? "")}`);
       break;
+    case "script_run":
+      console.error(
+        `[script] ${String(data.stepId ?? "")} exit=${String(data.exitCode ?? "?")}${data.unisolated === true ? " ⚠ 未断网" : ""}`,
+      );
+      break;
     case "warning":
       console.error(`[warn] ${String(data.code ?? "")}`);
       break;
@@ -298,8 +303,12 @@ function renderReport(events: readonly Event[]): string {
   const retries = events.filter((event) => event.type === "retry").length;
   const warnings = events.filter((event) => event.type === "warning");
 
+  const unisolated = events.some(
+    (event) => event.type === "script_run" && event.data.unisolated === true,
+  );
   const lines: string[] = [
     `# Run ${String(started?.data.task ?? "")}`,
+    ...(unisolated ? ["", "> ⚠️ **未断网运行**：本次包含 `--allow-unisolated` 降级的 generate 步骤。"] : []),
     "",
     `- verdict: **${String(finished?.data.verdict ?? "?")}**`,
     `- attempts: ${String(finished?.data.attempts ?? "?")} / replans: ${String(finished?.data.replans ?? "?")}`,
