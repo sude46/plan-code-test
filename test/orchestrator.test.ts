@@ -315,3 +315,46 @@ test("orchestrator：单次输出超 maxEditCharsPerCall → OUTPUT_TOO_LARGE，
     assert.equal(result.terminatedReason, "OUTPUT_TOO_LARGE");
   });
 });
+
+test("重规划保留已完成的 bootstrap 与 H1，不回到仓库起点", async () => {
+  await withUntestedFixture(async ({ repo, root }) => {
+    const config = configFor(root, { maxReplans: 1, maxAttemptsPerStep: 1 }, "node --test test/math.test.ts");
+    const plan1: Plan = {
+      steps: [
+        { id: "boot", kind: "bootstrap", title: "补测试", files: ["test/math.test.ts"], intent: "补测试", estNewLines: 10 },
+        { id: "f1", kind: "feature", title: "修", files: ["src/math.ts"], intent: "修", estNewLines: 10 },
+      ],
+      constraints: ["不改测试"],
+      assumptions: [],
+    };
+    const plan2: Plan = {
+      steps: [
+        { id: "f2", kind: "feature", title: "修", files: ["src/math.ts"], intent: "修", estNewLines: 10 },
+        { id: "v", kind: "verify", title: "验收", files: [], intent: "跑测试", estNewLines: 0 },
+      ],
+      constraints: ["不改测试"],
+      assumptions: [],
+    };
+
+    const result = await runTask({
+      task: "add 结果不对",
+      repoPath: repo,
+      mode: "isolated",
+      config,
+      planner: new ScriptedPlanner([plan1, plan2]),
+      coder: new ScriptedCoder({
+        boot: [{ edits: [{ path: "test/math.test.ts", op: "create", newText: MATH_TEST, reason: "补测试" }] }],
+        f1: [{ edits: [], needMoreInfo: "需要更多信息" }],
+        f2: [{ edits: [{ path: "src/math.ts", op: "replace", oldText: "a - b", newText: "a + b", reason: "修" }] }],
+      }),
+      tester: createCommandTester(),
+    });
+
+    assert.equal(result.verdict, "pass");
+    assert.equal(await readFile(join(result.workPath, "test", "math.test.ts"), "utf8"), MATH_TEST);
+    const events = await readEvents(result.runPath);
+    assert.ok(events.some((event) => event.type === "replan"), "应发生重规划");
+    const replanEvent = events.find((event) => event.type === "replan");
+    assert.equal(replanEvent?.data.replans, 1);
+  });
+});
