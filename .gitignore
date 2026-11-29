@@ -20,6 +20,10 @@ npm-debug.log*
 .env.*
 !.env.example
 
+# 本地配置覆盖（§9.1：只在本机存在，不入库）
+plan-code-test.config.local.json
+plan-code-test.config.*.local.json
+
 # 编辑器 / 系统
 .DS_Store
 Thumbs.db

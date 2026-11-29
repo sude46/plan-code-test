@@ -1,0 +1,30 @@
+{
+  "models": {
+    "planner": {
+      "baseURL": "https://api.deepseek.com",
+      "model": "deepseek-reasoner",
+      "apiKeyEnv": "DEEPSEEK_API_KEY",
+      "temperature": 0.2
+    },
+    "coder": {
+      "baseURL": "https://api.deepseek.com",
+      "model": "deepseek-chat",
+      "apiKeyEnv": "DEEPSEEK_API_KEY"
+    },
+    "tester": {
+      "model": null
+    }
+  },
+  "limits": {
+    "maxAttemptsPerStep": 2,
+    "maxReplans": 1,
+    "budgetTokens": 32000,
+    "maxSteps": 8,
+    "timeoutMs": 600000
+  },
+  "verify": {
+    "command": "npm test",
+    "timeoutMs": 120000
+  },
+  "runsDir": "runs"
+}
