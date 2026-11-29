@@ -233,3 +233,15 @@ test("verifyH1：冻结后新增 / 修改 / 删除任何测试文件都判 TEST_
     assert.equal(afterRemove.ok, false);
   });
 });
+
+test("hashTestFiles：跳过 __pycache__ / .pytest_cache（跑测试不应触发 TEST_TAMPERED）", async () => {
+  await withRepo(async (repo) => {
+    const before = await hashTestFiles(repo);
+    await mkdir(join(repo, "test", "__pycache__"), { recursive: true });
+    await writeFile(join(repo, "test", "__pycache__", "a.test.cpython.pyc"), "x");
+    await mkdir(join(repo, ".pytest_cache"), { recursive: true });
+    await writeFile(join(repo, ".pytest_cache", "CACHEDIR.TAG"), "x");
+    const after = await hashTestFiles(repo);
+    assert.deepEqual(after, before);
+  });
+});

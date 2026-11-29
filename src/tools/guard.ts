@@ -182,7 +182,16 @@ export type TamperCheck =
   | { ok: true }
   | { ok: false; code: "TEST_TAMPERED"; reason: string; diff: SnapshotDiff };
 
-const SKIP_DIRS = new Set([".git", "node_modules", ".venv", "venv"]);
+const SKIP_DIRS = new Set([
+  ".git",
+  "node_modules",
+  ".venv",
+  "venv",
+  "__pycache__",
+  ".pytest_cache",
+  ".mypy_cache",
+  ".ruff_cache",
+]);
 
 /** 当前工作副本里全部测试文件的 SHA-256（键为仓库相对路径，已排序）。 */
 export async function hashTestFiles(repoRoot: string): Promise<HashSnapshot> {
