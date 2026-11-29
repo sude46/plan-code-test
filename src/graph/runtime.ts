@@ -23,6 +23,7 @@ import {
 } from "../state/state.ts";
 import type { Coder, Planner, Tester } from "../roles/types.ts";
 import { ToolError, writeFileTool, type CreatedFiles } from "../tools/fs.ts";
+import { normalizeRelative } from "../tools/guard.ts";
 import { runScript } from "../tools/script.ts";
 import { resetUsage, usageSnapshot } from "../roles/usage.ts";
 import { costCNY, usageCostCNY } from "../roles/pricing.ts";
@@ -388,13 +389,37 @@ async function codeNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
       }
       const authorizedFiles = [...step.files, ...(ctx.extraAuthorized.get(step.id) ?? [])];
       for (const edit of codeFailure === "OUTPUT_TOO_LARGE" ? [] : result.edits) {
-        await writeFileTool({
-          repoRoot: ctx.workspace.workPath,
-          authorizedFiles,
-          stage: step.kind,
-          edit,
-          tracking: ctx.tracking,
-        });
+        try {
+          await writeFileTool({
+            repoRoot: ctx.workspace.workPath,
+            authorizedFiles,
+            stage: step.kind,
+            edit,
+            tracking: ctx.tracking,
+          });
+        } catch (error) {
+          const path = normalizeRelative(edit.path);
+          const canExpand =
+            error instanceof ToolError &&
+            error.code === "TOOL_DENIED" &&
+            path !== undefined &&
+            ctx.repoFiles.includes(path) &&
+            !isTestFile(path);
+          if (!canExpand) throw error;
+          // 授权跟着探索走：inventory 内的非测试文件，首次写入即批准并审计
+          const extra = ctx.extraAuthorized.get(step.id) ?? [];
+          if (!extra.includes(path)) {
+            ctx.extraAuthorized.set(step.id, [...extra, path]);
+            await ctx.emit("authorize", { stepId: step.id, accepted: [path], rejected: [], auto: true });
+          }
+          await writeFileTool({
+            repoRoot: ctx.workspace.workPath,
+            authorizedFiles: [...authorizedFiles, path],
+            stage: step.kind,
+            edit,
+            tracking: ctx.tracking,
+          });
+        }
         await ctx.emit("edit_applied", {
           stepId: step.id,
           path: edit.path,
