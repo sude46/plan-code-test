@@ -136,10 +136,25 @@ export const editSchema = z
     op: z.enum(["replace", "create", "delete", "append"]),
     oldText: z.string().optional(),
     newText: z.string().optional(),
+    /** 按行替换（1-based，含首尾）；仅 replace 使用。 */
+    lineStart: z.number().int().positive().optional(),
+    lineEnd: z.number().int().positive().optional(),
     reason: z.string().min(1, "reason 不能为空"),
   })
   .superRefine((edit, ctx) => {
-    if (edit.op === "replace" && !edit.oldText) {
+    if ((edit.lineStart === undefined) !== (edit.lineEnd === undefined)) {
+      ctx.addIssue({ code: "custom", message: "lineStart 与 lineEnd 必须同时提供", path: ["lineEnd"] });
+    }
+    if (edit.lineStart !== undefined && edit.lineEnd !== undefined && edit.lineStart > edit.lineEnd) {
+      ctx.addIssue({ code: "custom", message: "lineStart 不能大于 lineEnd", path: ["lineEnd"] });
+    }
+    if (
+      (edit.lineStart !== undefined || edit.lineEnd !== undefined) &&
+      edit.op !== "replace"
+    ) {
+      ctx.addIssue({ code: "custom", message: "只有 replace 支持按行替换", path: ["lineStart"] });
+    }
+    if (edit.op === "replace" && !edit.oldText && edit.lineStart === undefined) {
       ctx.addIssue({
         code: "custom",
         message: "replace 必须提供非空 oldText",

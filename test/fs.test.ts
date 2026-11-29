@@ -268,3 +268,21 @@ test("readFileTool：numbered 输出带行号，默认不带", async () => {
     assert.match(numbered.content, /^ {3}2\| line2/m);
   });
 });
+
+test("writeFileTool：按行替换（lineStart/lineEnd 含首尾）", async () => {
+  await withRepo(async (repo) => {
+    await writeFileTool({
+      repoRoot: repo, authorizedFiles: ["src/a.ts"], stage: "feature",
+      edit: { path: "src/a.ts", op: "replace", lineStart: 2, lineEnd: 2, newText: "LINE2", reason: "按行改" },
+    });
+    assert.equal(await readFile(join(repo, "src", "a.ts"), "utf8"), "line1\nLINE2\nline3\n");
+    await assert.rejects(
+      () =>
+        writeFileTool({
+          repoRoot: repo, authorizedFiles: ["src/a.ts"], stage: "feature",
+          edit: { path: "src/a.ts", op: "replace", lineStart: 9, lineEnd: 10, newText: "x", reason: "越界" },
+        }),
+      (error: unknown) => error instanceof ToolError && error.code === "PATCH_CONFLICT",
+    );
+  });
+});

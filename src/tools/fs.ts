@@ -280,6 +280,26 @@ export async function writeFileTool(input: WriteFileInput): Promise<void> {
     throw new ToolError("TOOL_DENIED", `要修改的文件不存在：${outcome.relPath}`);
   }
 
+  if (edit.lineStart !== undefined && edit.lineEnd !== undefined) {
+    const lines = current.split("\n");
+    const start = edit.lineStart - 1;
+    const end = edit.lineEnd;
+    if (start < 0 || end > lines.length || start >= end) {
+      throw new ToolError("PATCH_CONFLICT", `行范围越界：${edit.lineStart}-${edit.lineEnd}`);
+    }
+    const next = [
+      ...lines.slice(0, start),
+      ...(edit.newText ?? "").split("\n"),
+      ...lines.slice(end),
+    ].join("\n");
+    await writeFile(absPath, next, "utf8");
+    await lintOrRestore(absPath, outcome.relPath, original);
+    if (tracking?.created.has(outcome.relPath)) {
+      tracking.hashes.set(outcome.relPath, sha256(next));
+    }
+    return;
+  }
+
   const oldText = edit.oldText ?? "";
   const candidates = findCandidates(current, oldText);
   if (candidates.length !== 1) {
