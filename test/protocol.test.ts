@@ -1,0 +1,160 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import type { z } from "zod";
+
+import {
+  FAILURE_CODES,
+  codeResultSchema,
+  editSchema,
+  failureCodeSchema,
+  planSchema,
+  verifyResultSchema,
+} from "../src/protocol/schema.ts";
+
+function parses<S extends z.ZodType>(schema: S, value: unknown, message?: string) {
+  const result = schema.safeParse(value);
+  assert.equal(result.success, true, message ?? JSON.stringify(result.error?.issues));
+}
+
+function rejects<S extends z.ZodType>(schema: S, value: unknown, message: string) {
+  const result = schema.safeParse(value);
+  assert.equal(result.success, false, message);
+}
+
+const validStep = {
+  id: "step-1",
+  kind: "feature",
+  title: "给 add 增加溢出检查",
+  files: ["src/math.ts"],
+  intent: "避免整数相加静默溢出",
+};
+
+const validPlan = {
+  steps: [validStep],
+  constraints: ["不改测试文件"],
+  assumptions: ["仓库使用 node:test"],
+};
+
+test("Plan：合法计划通过", () => {
+  parses(planSchema, validPlan);
+});
+
+test("Plan：三个步骤类型都接受", () => {
+  for (const kind of ["bootstrap", "feature", "verify"] as const) {
+    parses(planSchema, { ...validPlan, steps: [{ ...validStep, kind }] });
+  }
+});
+
+test("Plan：strict 拒绝未知字段", () => {
+  rejects(planSchema, { ...validPlan, extra: 1 }, "Plan 顶层未知字段应被拒绝");
+  rejects(planSchema, { ...validPlan, steps: [{ ...validStep, owner: "x" }] }, "PlanStep 未知字段应被拒绝");
+});
+
+test("Plan：kind 只允许三类", () => {
+  rejects(planSchema, { ...validPlan, steps: [{ ...validStep, kind: "refactor" }] }, "未知 kind 应被拒绝");
+});
+
+test("Plan：单步文件数上限 3", () => {
+  parses(planSchema, { ...validPlan, steps: [{ ...validStep, files: ["a.ts", "b.ts", "c.ts"] }] });
+  rejects(
+    planSchema,
+    { ...validPlan, steps: [{ ...validStep, files: ["a.ts", "b.ts", "c.ts", "d.ts"] }] },
+    "4 个文件应被拒绝（§1.2 单步 ≤3）",
+  );
+});
+
+test("Plan：步骤 id 不得重复", () => {
+  rejects(
+    planSchema,
+    { ...validPlan, steps: [validStep, { ...validStep, kind: "verify" }] },
+    "重复 id 应被拒绝",
+  );
+});
+
+test("Plan：空计划被拒绝", () => {
+  rejects(planSchema, { ...validPlan, steps: [] }, "至少要有一步");
+});
+
+test("Edit：replace 必须有 oldText", () => {
+  parses(editSchema, { path: "a.ts", op: "replace", oldText: "x", newText: "y", reason: "修 bug" });
+  rejects(editSchema, { path: "a.ts", op: "replace", newText: "y", reason: "修 bug" }, "replace 缺 oldText");
+  rejects(editSchema, { path: "a.ts", op: "replace", oldText: "", newText: "y", reason: "修 bug" }, "replace 空 oldText");
+});
+
+test("Edit：create / delete 不接受 oldText", () => {
+  parses(editSchema, { path: "a.ts", op: "create", newText: "x", reason: "新文件" });
+  rejects(editSchema, { path: "a.ts", op: "create", oldText: "x", newText: "y", reason: "新文件" }, "create 不该有 oldText");
+
+  parses(editSchema, { path: "a.ts", op: "delete", reason: "删文件" });
+  rejects(editSchema, { path: "a.ts", op: "delete", oldText: "x", reason: "删文件" }, "delete 不该有 oldText");
+  rejects(editSchema, { path: "a.ts", op: "delete", newText: "x", reason: "删文件" }, "delete 不该有 newText");
+});
+
+test("Edit：op 只允许三种", () => {
+  rejects(editSchema, { path: "a.ts", op: "rename", reason: "x" }, "未知 op 应被拒绝");
+});
+
+test("Edit：路径不能为空", () => {
+  rejects(editSchema, { path: "", op: "delete", reason: "x" }, "空路径应被拒绝");
+});
+
+test("CodeResult：无改动但要求补信息是合法输出", () => {
+  parses(codeResultSchema, { edits: [], needMoreInfo: "需要看 src/db.ts" });
+});
+
+test("CodeResult：needMoreInfo 不能是空串", () => {
+  rejects(codeResultSchema, { edits: [], needMoreInfo: "" }, "空串等价于没填，应被拒绝");
+});
+
+test("CodeResult：strict 拒绝未知字段", () => {
+  rejects(codeResultSchema, { edits: [], notes: "x" }, "未知字段应被拒绝");
+});
+
+test("VerifyResult：合法结果通过", () => {
+  parses(verifyResultSchema, {
+    command: "npm test",
+    exitCode: 1,
+    passed: false,
+    failures: [{ test: "add 溢出", message: "expected 0 to be 1" }],
+    durationMs: 1830,
+  });
+});
+
+test("VerifyResult：durationMs 不能为负", () => {
+  rejects(
+    verifyResultSchema,
+    { command: "npm test", exitCode: 0, passed: true, failures: [], durationMs: -1 },
+    "负耗时应被拒绝",
+  );
+});
+
+test("VerifyResult：strict 拒绝未知字段", () => {
+  rejects(
+    verifyResultSchema,
+    { command: "npm test", exitCode: 0, passed: true, failures: [], durationMs: 1, stdout: "..." },
+    "未知字段应被拒绝",
+  );
+});
+
+test("FailureCode：与 §7 的 12 个错误码完全一致", () => {
+  const expected = [
+    "TEST_FAILED",
+    "COMPILE_ERROR",
+    "SCHEMA_VIOLATION",
+    "INFO_INSUFFICIENT",
+    "PATCH_CONFLICT",
+    "TOOL_DENIED",
+    "CONTEXT_OVERFLOW",
+    "NO_PROGRESS",
+    "FLAKY_TEST",
+    "INVALID_TEST",
+    "TEST_TAMPERED",
+    "BUDGET_EXHAUSTED",
+  ];
+  assert.deepEqual([...FAILURE_CODES].sort(), [...expected].sort());
+  for (const code of expected) {
+    parses(failureCodeSchema, code);
+  }
+  rejects(failureCodeSchema, "TEST_TIMEOUT", "未定义错误码应被拒绝");
+  rejects(failureCodeSchema, "test_failed", "错误码大小写敏感");
+});
