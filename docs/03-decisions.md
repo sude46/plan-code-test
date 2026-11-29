@@ -118,3 +118,26 @@ bootstrap 步骤测试通过后：
 
 `report` 直接打印 Markdown 到 stdout（不落文件）；需要存档时重定向。
 `list` 只读 `runs/*/run.jsonl` 的 `run_started` / `run_finished` 两个事件。
+
+## D20. LangGraph 图结构
+
+`src/graph/runtime.ts` 用 `StateGraph` 把六条转移显式化：`plan → code → test`，
+以及 `test → code|plan|done|failed`、`code → test|code|plan|failed`。
+节点闭包持有日志/工作副本/角色，图状态只存可序列化的 `RunState` + `next` + `attemptBase` + `h1` + `stepsRun`。
+`orchestrator.ts` 只是稳定入口，转导出 runtime，避免两套实现。
+
+## D21. bootstrap 的通过标准
+
+bootstrap 步骤**不要求测试通过**（此时代码还没修）。通过标准是：
+
+1. H0 一致（没改已有测试）；
+2. 新增测试文件在**当前工作副本**上失败（否则测试没测到缺口）；
+3. 把新增测试复制到基线 worktree 后仍失败（红）；
+4. 满足后冻结 H1，进入下一步。
+
+bootstrap 之后没有 feature/verify 步骤 → `INVALID_TEST`（测试是红的，不能判 pass）。
+
+## D22. TOOL_DENIED 的预算
+
+`TOOL_DENIED` 不回退 attempts（§7 要求“不计入 attempts”），单独用 `denials` 计数，
+最多纠正一次；第二次越权直接 `failed`。

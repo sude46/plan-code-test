@@ -192,6 +192,11 @@ test("orchestrator：越权改文件 → TOOL_DENIED，不会落盘", async () =
               { path: "test/add.test.ts", op: "replace", oldText: "5", newText: "6", reason: "改判据" },
             ],
           },
+          {
+            edits: [
+              { path: "test/add.test.ts", op: "replace", oldText: "5", newText: "7", reason: "再改判据" },
+            ],
+          },
         ],
       }),
       tester: createCommandTester(),

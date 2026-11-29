@@ -1,0 +1,525 @@
+/**
+ * LangGraph 运行时（docs/02-design.md §3.2、§8）
+ *
+ * 六个转移写成图：plan → code → test，失败按错误码回到 code / plan / failed。
+ * 节点闭包持有 run 上下文（日志、工作副本、角色），图状态只放可序列化的 RunState。
+ */
+import { Annotation, END, START, StateGraph } from "@langchain/langgraph";
+import { dirname } from "node:path";
+
+import type { Config } from "../config.ts";
+import { openRunLog } from "../log/events.ts";
+import type { EventType } from "../log/events.ts";
+import type { FailureCode, VerifyResult, WarningCode } from "../protocol/schema.ts";
+import { classifyVerifyFailure, decideAfterTest } from "./decide.ts";
+import {
+  bumpAttempt,
+  bumpReplan,
+  initialRunState,
+  restartWithPlan,
+  startStep,
+  type Failure,
+  type RunState,
+} from "../state/state.ts";
+import type { Coder, Planner, Tester } from "../roles/types.ts";
+import { ToolError, writeFileTool } from "../tools/fs.ts";
+import {
+  diffSnapshots,
+  hashTestFiles,
+  isTestFile,
+  verifyH0,
+  verifyH1,
+  type HashSnapshot,
+} from "../tools/guard.ts";
+import {
+  commitAll,
+  diffSince,
+  prepareWorkspace,
+  resetHard,
+  type Workspace,
+  type WorkspaceMode,
+} from "./workspace.ts";
+import { inventoryOf, runRedCheck } from "./run-helpers.ts";
+
+export interface RunTaskInput {
+  task: string;
+  repoPath: string;
+  /** eval 一律 isolated（§3.4）。 */
+  mode: WorkspaceMode;
+  config: Config;
+  runsDir?: string;
+  planner: Planner;
+  coder: Coder;
+  tester: Tester;
+  now?: () => Date;
+  onEvent?: (event: import("../log/events.ts").Event) => void;
+  warnings?: readonly WarningCode[];
+}
+
+export interface RunResult {
+  runId: string;
+  verdict: "pass" | "fail";
+  attempts: number;
+  replans: number;
+  terminatedReason?: FailureCode;
+  runPath: string;
+  workPath: string;
+  mode: WorkspaceMode;
+}
+
+type NextAction = "plan" | "code" | "test" | "done" | "failed";
+
+const RunAnnotation = Annotation.Root({
+  run: Annotation<RunState>(),
+  next: Annotation<NextAction>(),
+  codeFailure: Annotation<FailureCode | null>(),
+  attemptBase: Annotation<string>(),
+  h1: Annotation<HashSnapshot>(),
+  stepsRun: Annotation<number>(),
+  /** TOOL_DENIED 不计入 attempts，单独计数（§7）。 */
+  denials: Annotation<number>(),
+});
+
+type GraphState = typeof RunAnnotation.State;
+
+interface Context {
+  input: RunTaskInput;
+  workspace: Workspace;
+  h0: HashSnapshot;
+  runDir: string;
+  limits: { maxAttemptsPerStep: number; maxReplans: number };
+  verifyCommand: string;
+  startedAt: number;
+  emit: (type: EventType, data: Record<string, unknown>) => Promise<void>;
+}
+
+export async function runTask(input: RunTaskInput): Promise<RunResult> {
+  const runsDir = input.runsDir ?? input.config.runsDir;
+  const log = await openRunLog({ runsDir, now: input.now });
+  const workspace = await prepareWorkspace({
+    repoPath: input.repoPath,
+    runsDir,
+    runId: log.runId,
+    mode: input.mode,
+  });
+
+  const warnings = input.warnings ?? [];
+  const emit = async (type: EventType, data: Record<string, unknown>): Promise<void> => {
+    const event = await log.append(type, data);
+    input.onEvent?.(event);
+  };
+
+  const inventory = await inventoryOf(workspace.workPath, input.config.verify.command);
+  await emit("run_started", {
+    task: input.task,
+    repoPath: input.repoPath,
+    workPath: workspace.workPath,
+    mode: workspace.mode,
+    inventory,
+    warnings,
+  });
+  for (const code of warnings) {
+    await emit("warning", { code });
+  }
+
+  const h0 = await hashTestFiles(workspace.workPath);
+  const ctx: Context = {
+    input,
+    workspace,
+    h0,
+    runDir: dirname(log.path),
+    limits: {
+      maxAttemptsPerStep: input.config.limits.maxAttemptsPerStep,
+      maxReplans: input.config.limits.maxReplans,
+    },
+    verifyCommand: input.config.verify.command,
+    startedAt: Date.now(),
+    emit,
+  };
+
+  const graph = buildGraph(ctx);
+  const initial: GraphState = {
+    run: initialRunState({
+      runId: log.runId,
+      task: input.task,
+      repoPath: workspace.workPath,
+    }),
+    next: "plan",
+    codeFailure: null,
+    attemptBase: workspace.baselineSha,
+    h1: h0,
+    stepsRun: 0,
+    denials: 0,
+  };
+
+  const final = (await graph.invoke(initial, { recursionLimit: 500 })) as GraphState;
+  const run = final.run;
+  const verdict = run.status === "done" ? "pass" : "fail";
+
+  await emit("run_finished", {
+    verdict,
+    attempts: run.attempts,
+    replans: run.replans,
+    reason: run.terminatedReason ?? null,
+    warnings,
+  });
+
+  return {
+    runId: log.runId,
+    verdict,
+    attempts: run.attempts,
+    replans: run.replans,
+    terminatedReason: run.terminatedReason,
+    runPath: log.path,
+    workPath: workspace.workPath,
+    mode: workspace.mode,
+  };
+}
+
+function buildGraph(ctx: Context) {
+  return new StateGraph(RunAnnotation)
+    .addNode("plan", (state) => planNode(ctx, state))
+    .addNode("code", (state) => codeNode(ctx, state))
+    .addNode("test", (state) => testNode(ctx, state))
+    .addNode("done", () => ({}))
+    .addNode("failed", () => ({}))
+    .addEdge(START, "plan")
+    .addConditionalEdges("plan", (state) => state.next, {
+      code: "code",
+      failed: "failed",
+    })
+    .addConditionalEdges("code", (state) => state.next, {
+      test: "test",
+      code: "code",
+      plan: "plan",
+      failed: "failed",
+    })
+    .addConditionalEdges("test", (state) => state.next, {
+      code: "code",
+      plan: "plan",
+      done: "done",
+      failed: "failed",
+    })
+    .addEdge("done", END)
+    .addEdge("failed", END)
+    .compile();
+}
+
+async function planNode(ctx: Context, state: GraphState): Promise<Partial<GraphState>> {
+  const replanning = state.run.lastFailure !== undefined && state.run.plan.length > 0;
+  let run = state.run;
+
+  if (replanning) {
+    if (run.replans >= ctx.limits.maxReplans) {
+      return failed(run, run.lastFailure?.code ?? "BUDGET_EXHAUSTED");
+    }
+    run = bumpReplan(run);
+    await resetHard(ctx.workspace.workPath, ctx.workspace.baselineSha);
+    await ctx.emit("replan", {
+      code: run.lastFailure?.code ?? "TEST_FAILED",
+      replans: run.replans,
+    });
+  }
+
+  const plan = await ctx.input.planner.plan({
+    task: ctx.input.task,
+    repoPath: ctx.workspace.workPath,
+    inventory: await inventoryOf(ctx.workspace.workPath, ctx.verifyCommand),
+  });
+  await ctx.emit("plan_proposed", {
+    steps: plan.steps.map((step) => ({ id: step.id, kind: step.kind, files: step.files })),
+    constraints: plan.constraints,
+  });
+
+  if (plan.steps.length === 0 || plan.steps.length > ctx.input.config.limits.maxSteps) {
+    return failed(run, "BUDGET_EXHAUSTED");
+  }
+
+  return {
+    run: restartWithPlan(run, plan.steps),
+    next: "code",
+    codeFailure: null,
+  };
+}
+
+async function codeNode(ctx: Context, state: GraphState): Promise<Partial<GraphState>> {
+  let run = state.run;
+  const stepsRun = state.stepsRun + 1;
+
+  if (stepsRun > ctx.input.config.limits.maxSteps) return failed(run, "BUDGET_EXHAUSTED");
+  if (Date.now() - ctx.startedAt > ctx.input.config.limits.timeoutMs) {
+    return failed(run, "BUDGET_EXHAUSTED");
+  }
+
+  const step = run.plan[run.cursor];
+  if (step === undefined) return failed(run, "BUDGET_EXHAUSTED");
+
+  await ctx.emit("step_started", {
+    stepId: step.id,
+    kind: step.kind,
+    cursor: run.cursor,
+    files: step.files,
+  });
+
+  const attemptBase = await commitAll(ctx.workspace.workPath, `baseline: ${step.id}`);
+  run = bumpAttempt(startStep(run, run.cursor));
+
+  if (step.kind === "verify") {
+    return { run, next: "test", attemptBase, codeFailure: null, stepsRun };
+  }
+
+  let codeFailure: FailureCode | null = null;
+  try {
+    const result = await ctx.input.coder.code({
+      task: ctx.input.task,
+      repoPath: ctx.workspace.workPath,
+      step,
+      constraints: [],
+      attempt: run.attempts,
+      previousFailure: run.lastFailure
+        ? {
+            code: run.lastFailure.code,
+            detail: run.lastFailure.detail,
+            diff: await diffSince(ctx.workspace.workPath, attemptBase),
+          }
+        : undefined,
+    });
+
+    if (result.needMoreInfo !== undefined) {
+      codeFailure = "INFO_INSUFFICIENT";
+    } else {
+      for (const edit of result.edits) {
+        await writeFileTool({
+          repoRoot: ctx.workspace.workPath,
+          authorizedFiles: step.files,
+          stage: step.kind,
+          edit,
+        });
+        await ctx.emit("edit_applied", {
+          stepId: step.id,
+          path: edit.path,
+          op: edit.op,
+          reason: edit.reason,
+        });
+      }
+      await commitAll(ctx.workspace.workPath, `attempt: ${step.id} try-${run.attempts}`);
+    }
+  } catch (error) {
+    codeFailure = error instanceof ToolError ? error.code : "SCHEMA_VIOLATION";
+    if (error instanceof ToolError) {
+      await ctx.emit("schema_violation", {
+        stepId: step.id,
+        code: error.code,
+        message: error.message,
+        details: error.details ?? {},
+      });
+    }
+  }
+
+  if (codeFailure !== null) {
+    await resetHard(ctx.workspace.workPath, attemptBase);
+    let denials = state.denials;
+    if (codeFailure === "TOOL_DENIED") {
+      // §7：越权不计 attempts，最多纠正一次
+      run = { ...run, attempts: Math.max(0, run.attempts - 1), lastFailure: { code: codeFailure } };
+      denials += 1;
+    } else {
+      run = { ...run, lastFailure: { code: codeFailure } };
+    }
+    const next = codeFailure === "TOOL_DENIED"
+      ? (denials <= 1 ? "code" : "failed")
+      : routeFailure(run, codeFailure, ctx.limits);
+    if (next === "code") {
+      await ctx.emit("retry", {
+        stepId: step.id,
+        code: codeFailure,
+        attempt: run.attempts,
+        max: ctx.limits.maxAttemptsPerStep,
+      });
+    }
+    if (next === "failed") return failed(run, codeFailure);
+    return { run, next, codeFailure, attemptBase, stepsRun, denials };
+  }
+
+  return { run, next: "test", attemptBase, codeFailure: null, stepsRun };
+}
+
+async function testNode(ctx: Context, state: GraphState): Promise<Partial<GraphState>> {
+  let run = state.run;
+  const step = run.plan[run.cursor];
+  if (step === undefined) return failed(run, "BUDGET_EXHAUSTED");
+
+  const verifyResult = await ctx.input.tester.verify({
+    repoPath: ctx.workspace.workPath,
+    command: ctx.verifyCommand,
+    allowedCommands: [ctx.verifyCommand],
+    timeoutMs: ctx.input.config.verify.timeoutMs,
+  });
+  await ctx.emit("test_run", {
+    stepId: step.id,
+    command: verifyResult.command,
+    exitCode: verifyResult.exitCode,
+    passed: verifyResult.passed,
+    failures: verifyResult.failures,
+    durationMs: verifyResult.durationMs,
+  });
+
+  const snapshot = await hashTestFiles(ctx.workspace.workPath);
+
+  if (step.kind === "bootstrap") {
+    return testBootstrap(ctx, run, step.id, verifyResult, snapshot, state);
+  }
+
+  const h1Check = verifyH1(state.h1, snapshot);
+  if (!h1Check.ok) {
+    await ctx.emit("verdict", { stepId: step.id, verdict: "fail", code: "TEST_TAMPERED" });
+    return failed(run, "TEST_TAMPERED");
+  }
+
+  const failure: Failure | undefined = verifyResult.passed
+    ? undefined
+    : { code: classifyVerifyFailure(verifyResult), detail: verifyResult };
+  await ctx.emit("verdict", {
+    stepId: step.id,
+    verdict: verifyResult.passed ? "pass" : "fail",
+    code: failure?.code ?? null,
+  });
+
+  const decision = decideAfterTest({ ...run, lastFailure: failure }, ctx.limits);
+
+  if (decision.next === "done") {
+    await commitAll(ctx.workspace.workPath, `done: ${step.id}`);
+    return { run: { ...run, status: "done" }, next: "done" };
+  }
+  if (decision.next === "failed") {
+    await resetHard(ctx.workspace.workPath, state.attemptBase);
+    return failed(run, decision.code);
+  }
+  if (decision.next === "plan") {
+    return { run: { ...run, lastFailure: failure }, next: "plan" };
+  }
+
+  if (failure !== undefined) {
+    await resetHard(ctx.workspace.workPath, state.attemptBase);
+    const next = routeFailure(run, failure.code, ctx.limits);
+    await ctx.emit("retry", {
+      stepId: step.id,
+      code: failure.code,
+      attempt: run.attempts,
+      max: ctx.limits.maxAttemptsPerStep,
+    });
+    if (next === "failed") return failed(run, failure.code);
+    return { run: { ...run, lastFailure: failure }, next };
+  }
+
+  return {
+    run: {
+      ...run,
+      cursor: decision.cursor ?? run.cursor + 1,
+      attempts: 0,
+      lastFailure: undefined,
+      status: "coding",
+    },
+    next: "code",
+  };
+}
+
+async function testBootstrap(
+  ctx: Context,
+  run: RunState,
+  stepId: string,
+  verifyResult: VerifyResult,
+  snapshot: HashSnapshot,
+  state: GraphState,
+): Promise<Partial<GraphState>> {
+  const h0Check = verifyH0(ctx.h0, snapshot);
+  if (!h0Check.ok) {
+    await ctx.emit("verdict", { stepId, verdict: "fail", code: "TEST_TAMPERED" });
+    return failed(run, "TEST_TAMPERED");
+  }
+
+  const addedTests = diffSnapshots(ctx.h0, snapshot).added.filter((path) => isTestFile(path));
+  let bootstrapFailure: Failure | undefined;
+
+  if (addedTests.length === 0) {
+    if (!verifyResult.passed) {
+      bootstrapFailure = { code: classifyVerifyFailure(verifyResult), detail: verifyResult };
+    }
+  } else if (verifyResult.passed) {
+    bootstrapFailure = { code: "INVALID_TEST", detail: verifyResult };
+  } else {
+    const red = await runRedCheck({
+      stepId,
+      workPath: ctx.workspace.workPath,
+      runDir: ctx.runDir,
+      baselineSha: ctx.workspace.baselineSha,
+      addedTests,
+      tester: ctx.input.tester,
+      command: ctx.verifyCommand,
+      timeoutMs: ctx.input.config.verify.timeoutMs,
+      emit: ctx.emit,
+    });
+    if (red.passed) bootstrapFailure = { code: "INVALID_TEST", detail: red };
+  }
+
+  if (bootstrapFailure !== undefined) {
+    await ctx.emit("verdict", { stepId, verdict: "fail", code: bootstrapFailure.code });
+    await resetHard(ctx.workspace.workPath, state.attemptBase);
+    const next = routeFailure(run, bootstrapFailure.code, ctx.limits);
+    if (next === "code") {
+      await ctx.emit("retry", {
+        stepId,
+        code: bootstrapFailure.code,
+        attempt: run.attempts,
+        max: ctx.limits.maxAttemptsPerStep,
+      });
+    }
+    if (next === "failed") return failed(run, bootstrapFailure.code);
+    return { run: { ...run, lastFailure: bootstrapFailure }, next };
+  }
+
+  if (run.cursor + 1 >= run.plan.length) {
+    return failed(run, "INVALID_TEST");
+  }
+
+  await ctx.emit("verdict", {
+    stepId,
+    verdict: "pass",
+    code: null,
+    redGreen: addedTests.length,
+  });
+  return {
+    run: {
+      ...run,
+      cursor: run.cursor + 1,
+      attempts: 0,
+      lastFailure: undefined,
+      status: "coding",
+    },
+    h1: snapshot,
+    next: "code",
+  };
+}
+
+function routeFailure(
+  run: RunState,
+  code: FailureCode,
+  limits: { maxAttemptsPerStep: number; maxReplans: number },
+): NextAction {
+  if (code === "INFO_INSUFFICIENT") {
+    return run.replans < limits.maxReplans ? "plan" : "failed";
+  }
+  if (code === "TOOL_DENIED") {
+    return run.attempts < 1 ? "code" : "failed";
+  }
+  if (run.attempts < limits.maxAttemptsPerStep) return "code";
+  if (run.replans < limits.maxReplans) return "plan";
+  return "failed";
+}
+
+function failed(run: RunState, code: FailureCode): Partial<GraphState> {
+  return {
+    run: { ...run, status: "failed", terminatedReason: code },
+    next: "failed",
+  };
+}

@@ -1,0 +1,26 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+
+import { parseJson, textOf } from "../src/roles/chat.ts";
+
+test("parseJson：纯 JSON 对象", () => {
+  assert.deepEqual(parseJson('{"steps":[]}'), { steps: [] });
+});
+
+test("parseJson：去掉 ```json 围栏", () => {
+  assert.deepEqual(parseJson('```json\n{"edits":[]}\n```'), { edits: [] });
+});
+
+test("parseJson：容忍前后解释文字，只取最外层对象", () => {
+  assert.deepEqual(parseJson('好的，结果如下：\n{"a":1}\n完成。'), { a: 1 });
+});
+
+test("parseJson：没有对象时明确报错，不返回空对象", () => {
+  assert.throws(() => parseJson("我觉得应该改 src/a.ts"), /找不到 JSON 对象/);
+});
+
+test("textOf：兼容字符串与内容块数组", () => {
+  assert.equal(textOf({ content: "abc" }), "abc");
+  assert.equal(textOf({ content: [{ text: "a" }, { text: "b" }] }), "ab");
+  assert.equal(textOf(undefined), "");
+});
