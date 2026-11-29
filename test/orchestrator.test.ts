@@ -288,3 +288,23 @@ test("bootstrap：新测试在坏代码上就通过 → INVALID_TEST", async () 
     assert.equal(result.terminatedReason, "INVALID_TEST");
   });
 });
+
+test("orchestrator：单次输出超 maxEditCharsPerCall → OUTPUT_TOO_LARGE，不落盘", async () => {
+  await withFixture(async ({ repo, root }) => {
+    const config = configFor(root, { maxReplans: 0, maxEditCharsPerCall: 10 });
+    const big = "x".repeat(50);
+    const result = await runTask({
+      task: "写一个大文件",
+      repoPath: repo,
+      mode: "isolated",
+      config,
+      planner: new ScriptedPlanner([{ ...PLAN, steps: [{ ...PLAN.steps[0]!, files: ["src/new.ts"], estNewLines: 100 }] }]),
+      coder: new ScriptedCoder({
+        "step-1": [{ edits: [{ path: "src/new.ts", op: "create", newText: big, reason: "太大" }] }],
+      }),
+      tester: createCommandTester(),
+    });
+    assert.equal(result.verdict, "fail");
+    assert.equal(result.terminatedReason, "OUTPUT_TOO_LARGE");
+  });
+});

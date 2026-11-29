@@ -22,7 +22,7 @@ import {
   type RunState,
 } from "../state/state.ts";
 import type { Coder, Planner, Tester } from "../roles/types.ts";
-import { ToolError, writeFileTool } from "../tools/fs.ts";
+import { ToolError, writeFileTool, type CreatedFiles } from "../tools/fs.ts";
 import { runScript } from "../tools/script.ts";
 import {
   diffSnapshots,
@@ -93,6 +93,7 @@ interface Context {
   limits: { maxAttemptsPerStep: number; maxReplans: number };
   verifyCommand: string;
   startedAt: number;
+  tracking: CreatedFiles;
   emit: (type: EventType, data: Record<string, unknown>) => Promise<void>;
 }
 
@@ -137,6 +138,7 @@ export async function runTask(input: RunTaskInput): Promise<RunResult> {
     },
     verifyCommand: input.config.verify.command,
     startedAt: Date.now(),
+    tracking: { created: new Set(), hashes: new Map() },
     emit,
   };
 
@@ -226,6 +228,8 @@ async function planNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
     }
     run = bumpReplan(run);
     await resetHard(ctx.workspace.workPath, ctx.workspace.baselineSha);
+    ctx.tracking.created.clear();
+    ctx.tracking.hashes.clear();
     await ctx.emit("replan", {
       code: run.lastFailure?.code ?? "TEST_FAILED",
       replans: run.replans,
@@ -273,6 +277,10 @@ async function codeNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
   });
 
   const attemptBase = await commitAll(ctx.workspace.workPath, `baseline: ${step.id}`);
+  const trackingBefore = {
+    created: new Set(ctx.tracking.created),
+    hashes: new Map(ctx.tracking.hashes),
+  };
   run = bumpAttempt(startStep(run, run.cursor));
 
   if (step.kind === "verify") {
@@ -303,12 +311,17 @@ async function codeNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
     if (result.needMoreInfo !== undefined) {
       codeFailure = "INFO_INSUFFICIENT";
     } else {
-      for (const edit of result.edits) {
+      const totalChars = result.edits.reduce((sum, edit) => sum + (edit.newText?.length ?? 0), 0);
+      if (totalChars > ctx.input.config.limits.maxEditCharsPerCall) {
+        codeFailure = "OUTPUT_TOO_LARGE";
+      }
+      for (const edit of codeFailure === "OUTPUT_TOO_LARGE" ? [] : result.edits) {
         await writeFileTool({
           repoRoot: ctx.workspace.workPath,
           authorizedFiles: step.files,
           stage: step.kind,
           edit,
+          tracking: ctx.tracking,
         });
         await ctx.emit("edit_applied", {
           stepId: step.id,
@@ -333,6 +346,15 @@ async function codeNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
 
   if (codeFailure !== null) {
     await resetHard(ctx.workspace.workPath, attemptBase);
+    ctx.tracking.created = trackingBefore.created;
+    ctx.tracking.hashes = trackingBefore.hashes;
+    if (codeFailure === "OUTPUT_TOO_LARGE") {
+      run = { ...run, attempts: Math.max(0, run.attempts - 1), lastFailure: { code: codeFailure } };
+      if (run.replans < ctx.limits.maxReplans) {
+        return { run, next: "plan", codeFailure, attemptBase, stepsRun };
+      }
+      return failed(run, codeFailure);
+    }
     let denials = state.denials;
     if (codeFailure === "TOOL_DENIED") {
       // §7：越权不计 attempts，最多纠正一次

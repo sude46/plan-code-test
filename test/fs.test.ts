@@ -187,3 +187,42 @@ test("writeFileTool：越权 / 测试文件在 feature 阶段被拒绝，且不�
     assert.equal(await readFile(join(repo, "test", "a.test.ts"), "utf8"), "// test a\n");
   });
 });
+
+test("writeFileTool：append 仅限本 run create 的文件，hash 变了就冲突", async () => {
+  await withRepo(async (repo) => {
+    const tracking = { created: new Set<string>(), hashes: new Map<string, string>() };
+    await writeFileTool({
+      repoRoot: repo, authorizedFiles: ["src/new.ts"], stage: "feature", tracking,
+      edit: { path: "src/new.ts", op: "create", newText: "a\n", reason: "骨架" },
+    });
+    await writeFileTool({
+      repoRoot: repo, authorizedFiles: ["src/new.ts"], stage: "feature", tracking,
+      edit: { path: "src/new.ts", op: "append", newText: "b\n", reason: "第二段" },
+    });
+    assert.equal(await readFile(join(repo, "src", "new.ts"), "utf8"), "a\nb\n");
+
+    await writeFile(join(repo, "src", "new.ts"), "tampered\n");
+    await assert.rejects(
+      () =>
+        writeFileTool({
+          repoRoot: repo, authorizedFiles: ["src/new.ts"], stage: "feature", tracking,
+          edit: { path: "src/new.ts", op: "append", newText: "c\n", reason: "第三段" },
+        }),
+      (error: unknown) => error instanceof ToolError && error.code === "PATCH_CONFLICT",
+    );
+  });
+});
+
+test("writeFileTool：append 未 create 过的文件直接拒绝", async () => {
+  await withRepo(async (repo) => {
+    const tracking = { created: new Set<string>(), hashes: new Map<string, string>() };
+    await assert.rejects(
+      () =>
+        writeFileTool({
+          repoRoot: repo, authorizedFiles: ["src/a.ts"], stage: "feature", tracking,
+          edit: { path: "src/a.ts", op: "append", newText: "x", reason: "越权追加" },
+        }),
+      (error: unknown) => error instanceof ToolError && error.code === "PATCH_CONFLICT",
+    );
+  });
+});

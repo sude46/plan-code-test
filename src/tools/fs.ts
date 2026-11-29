@@ -4,7 +4,8 @@
  * 读：不设上限，但路径必须在仓库内。
  * 写：先过 guardWrite 的四道校验；oldText 只认唯一匹配，0 或多 → PATCH_CONFLICT。
  */
-import { appendFile, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
 import { dirname, join, resolve } from "node:path";
 
 import type { Edit, FailureCode, StepKind } from "../protocol/schema.ts";
@@ -155,11 +156,18 @@ export async function grepTool(input: GrepInput): Promise<GrepResult> {
   return { matches, truncated };
 }
 
+/** append 的跨步跟踪：本 run create 过的文件 + 上次写入后的 hash。 */
+export interface CreatedFiles {
+  created: Set<string>;
+  hashes: Map<string, string>;
+}
+
 export interface WriteFileInput {
   repoRoot: string;
   authorizedFiles: readonly string[];
   stage: StepKind;
   edit: Edit;
+  tracking?: CreatedFiles;
 }
 
 export async function writeFileTool(input: WriteFileInput): Promise<void> {
@@ -176,21 +184,36 @@ export async function writeFileTool(input: WriteFileInput): Promise<void> {
   }
 
   const absPath = resolve(input.repoRoot, outcome.relPath);
+  const tracking = input.tracking;
 
   if (edit.op === "create") {
+    const content = edit.newText ?? "";
     await mkdir(dirname(absPath), { recursive: true });
-    await writeFile(absPath, edit.newText ?? "", "utf8");
+    await writeFile(absPath, content, "utf8");
+    tracking?.created.add(outcome.relPath);
+    tracking?.hashes.set(outcome.relPath, sha256(content));
     return;
   }
 
   if (edit.op === "append") {
-    await appendFile(absPath, edit.newText ?? "", "utf8");
+    if (tracking === undefined || !tracking.created.has(outcome.relPath)) {
+      throw new ToolError("PATCH_CONFLICT", `append 只允许本次 run 创建的文件：${outcome.relPath}`);
+    }
+    const current = await readFile(absPath, "utf8").catch(() => undefined);
+    if (current === undefined || sha256(current) !== tracking.hashes.get(outcome.relPath)) {
+      throw new ToolError("PATCH_CONFLICT", `文件在两次写入之间被改动：${outcome.relPath}`);
+    }
+    const next = current + (edit.newText ?? "");
+    await writeFile(absPath, next, "utf8");
+    tracking.hashes.set(outcome.relPath, sha256(next));
     return;
   }
 
   if (edit.op === "delete") {
     try {
       await rm(absPath);
+      tracking?.created.delete(outcome.relPath);
+      tracking?.hashes.delete(outcome.relPath);
     } catch {
       throw new ToolError("TOOL_DENIED", `要删除的文件不存在：${outcome.relPath}`);
     }
@@ -219,6 +242,9 @@ export async function writeFileTool(input: WriteFileInput): Promise<void> {
   const index = candidates[0]?.index ?? 0;
   const next = current.slice(0, index) + (edit.newText ?? "") + current.slice(index + oldText.length);
   await writeFile(absPath, next, "utf8");
+  if (tracking?.created.has(outcome.relPath)) {
+    tracking.hashes.set(outcome.relPath, sha256(next));
+  }
 }
 
 interface PatchCandidate {
@@ -228,6 +254,10 @@ interface PatchCandidate {
   context: string;
   /** 命中在全文中的字符偏移，供内部使用。 */
   index: number;
+}
+
+function sha256(text: string): string {
+  return createHash("sha256").update(text).digest("hex");
 }
 
 function findCandidates(content: string, oldText: string): PatchCandidate[] {
