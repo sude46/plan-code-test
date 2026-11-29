@@ -250,6 +250,7 @@ async function planNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
     await ctx.emit("replan", {
       code: run.lastFailure?.code ?? "TEST_FAILED",
       replans: run.replans,
+      reason: run.lastFailure?.message ?? null,
     });
   }
 
@@ -410,6 +411,7 @@ async function codeNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
         code: codeFailure,
         attempt: run.attempts,
         max: ctx.limits.maxAttemptsPerStep,
+        message: run.lastFailure?.message ?? null,
       });
     }
     if (next === "failed") return failed(run, codeFailure);

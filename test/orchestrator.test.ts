@@ -357,5 +357,6 @@ test("重规划保留已完成的 bootstrap 与 H1，不回到仓库起点", asy
     assert.ok(events.some((event) => event.type === "replan"), "应发生重规划");
     const replanEvent = events.find((event) => event.type === "replan");
     assert.equal(replanEvent?.data.replans, 1);
+    assert.match(String(replanEvent?.data.reason ?? ""), /需要更多信息/);
   });
 });
