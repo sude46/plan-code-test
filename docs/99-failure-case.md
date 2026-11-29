@@ -177,3 +177,21 @@
 **进步**：replace 解析、中间步跳过全量、红-绿都生效，前两步能通过。
 
 **残留缺口**：`needMoreInfo` 正文仍未写入 `retry`/`replan` 事件（只进了内部状态），所以这次仍无法回答“它到底缺什么”。按约定不再加机制，记录为真实边界。
+
+## 案例 10（T2 最接近成功的一次）：测试断言正确，实现没接上
+
+**Run**：`runs/20261129-195623-a8d3fd`
+**结果**：`COMPILE_ERROR`（实际是测试失败，Maven 失败行未被解析）、`attempts=3`、61,617 tokens
+
+真实输出（已从 `test_run.output` 取出）：
+
+```
+[ERROR] FollowNotificationThrottleIntegrationTest.repeatedFollowWithinTenMinutesDoesNotNotifyAgain:80
+        10 分钟内取关后再关注不应重复通知 ==> expected: <1> but was: <2>
+```
+
+**结论**：agent 自己写的测试是正确的，失败原因是节流没有接到实际调用链（新建了 service，但 `FollowService` 仍走原通知路径）。它拿到了断言消息，但 3 次都没改到调用点。
+
+**两个自身缺陷**：
+1. Maven 失败行没解析 → 归成 `COMPILE_ERROR`、`failures=[]`（已修，`9e92f63`）；
+2. 自检只跑 `compile`，语义失败要等 90 秒全量测试才发现，3 次 attempts 不够迭代。
