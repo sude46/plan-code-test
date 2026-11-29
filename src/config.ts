@@ -39,13 +39,6 @@ const modelSchema = z
     tools: z.boolean().optional(),
   })
   .superRefine((model, ctx) => {
-    if (model.apiKeyEnv !== undefined && model.apiKeyFile !== undefined) {
-      ctx.addIssue({
-        code: "custom",
-        message: "apiKeyEnv 与 apiKeyFile 只能二选一",
-        path: ["apiKeyFile"],
-      });
-    }
     if (model.tools === true && model.model === null) {
       ctx.addIssue({ code: "custom", message: "model 为 null 时不能开 tools", path: ["tools"] });
     }
@@ -152,6 +145,15 @@ export async function loadConfig(options: LoadConfigOptions = {}): Promise<Confi
   const envConfig = envOverrides(env);
   const cliConfig = cliOverrides(options.models);
 
+  for (const [label, layer] of [
+    ["config", fileConfig],
+    ["local config", localConfig],
+    ["环境变量", envConfig],
+    ["CLI", cliConfig],
+  ] as const) {
+    assertKeySourceExclusive(layer, label);
+  }
+
   const merged = deepMerge(
     deepMerge(deepMerge(deepMerge(DEFAULTS, fileConfig), localConfig), envConfig),
     cliConfig,
@@ -161,6 +163,7 @@ export async function loadConfig(options: LoadConfigOptions = {}): Promise<Confi
   if (!parsed.success) {
     throw new ConfigError(formatIssues(parsed.error));
   }
+  preferKeyFile(parsed.data);
   await validateKeyFiles(parsed.data);
   return parsed.data;
 }
@@ -231,6 +234,26 @@ export async function hasApiKey(
     }
   }
   return false;
+}
+
+/** 同一层里同时出现 apiKeyEnv 与 apiKeyFile 视为配置错误；跨层覆盖时文件优先（D4）。 */
+function assertKeySourceExclusive(layer: unknown, label: string): void {
+  if (!isPlainObject(layer) || !isPlainObject(layer.models)) return;
+  for (const role of ROLES) {
+    const model = layer.models[role];
+    if (isPlainObject(model) && model.apiKeyEnv !== undefined && model.apiKeyFile !== undefined) {
+      throw new ConfigError(`${label}: models.${role} 的 apiKeyEnv 与 apiKeyFile 只能二选一`);
+    }
+  }
+}
+
+function preferKeyFile(config: Config): void {
+  for (const role of ROLES) {
+    const model = config.models[role];
+    if (model.apiKeyFile !== undefined) {
+      delete model.apiKeyEnv;
+    }
+  }
 }
 
 async function validateKeyFiles(config: Config): Promise<void> {

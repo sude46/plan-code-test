@@ -5,14 +5,9 @@
  * 所以单测不需要 API key。
  */
 import type { CodeResult, FailureCode, Plan, PlanStep, VerifyResult } from "../protocol/schema.ts";
+import type { Inventory } from "../context/inventory.ts";
 
-export interface RepoInventory {
-  hasTests: boolean;
-  hasVerifyCommand: boolean;
-  verifyCommand?: string;
-  fileCount: number;
-  testFileCount: number;
-}
+export type RepoInventory = Inventory;
 
 export interface PlannerInput {
   task: string;

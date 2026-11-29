@@ -1,0 +1,332 @@
+#!/usr/bin/env node
+/**
+ * CLI 入口（docs/02-design.md §10）
+ *
+ *   run    --repo <path> --task "<描述>" [--mode branch|isolated] [--step] [--dry-run] [--config <file>] [--model role=id]
+ *   replay <runId>
+ *   report <runId>
+ *   list
+ */
+import { readdir } from "node:fs/promises";
+import { isAbsolute, join, resolve } from "node:path";
+
+import {
+  ConfigError,
+  describeConfig,
+  loadConfig,
+  parseModelFlag,
+  type Role,
+} from "./config.ts";
+import { buildInventory } from "./context/inventory.ts";
+import { runTask, type RunResult } from "./graph/orchestrator.ts";
+import { formatEvent, readEvents, type Event } from "./log/events.ts";
+import { createChatRoles } from "./roles/chat.ts";
+import { runSelfCheck } from "./roles/selfcheck.ts";
+import { createCommandTester } from "./roles/tester.ts";
+import type { WarningCode } from "./protocol/schema.ts";
+
+interface Flags {
+  positionals: string[];
+  values: Map<string, string>;
+  switches: Set<string>;
+}
+
+function parseArgs(argv: readonly string[]): Flags {
+  const positionals: string[] = [];
+  const values = new Map<string, string>();
+  const switches = new Set<string>();
+
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === undefined) continue;
+    if (!arg.startsWith("--")) {
+      positionals.push(arg);
+      continue;
+    }
+    const eq = arg.indexOf("=");
+    if (eq !== -1) {
+      values.set(arg.slice(2, eq), arg.slice(eq + 1));
+      continue;
+    }
+    const name = arg.slice(2);
+    const next = argv[i + 1];
+    if (next !== undefined && !next.startsWith("--")) {
+      values.set(name, next);
+      i += 1;
+    } else {
+      switches.add(name);
+    }
+  }
+  return { positionals, values, switches };
+}
+
+async function main(argv: readonly string[]): Promise<number> {
+  const [command, ...rest] = argv;
+  const flags = parseArgs(rest);
+
+  switch (command) {
+    case "run":
+      return commandRun(flags);
+    case "replay":
+      return commandReplay(flags);
+    case "report":
+      return commandReport(flags);
+    case "list":
+      return commandList(flags);
+    case undefined:
+    case "--help":
+    case "help":
+      printHelp();
+      return 0;
+    default:
+      console.error(`未知命令：${command}`);
+      printHelp();
+      return 2;
+  }
+}
+
+async function commandRun(flags: Flags): Promise<number> {
+  const repo = flags.values.get("repo");
+  const task = flags.values.get("task");
+  if (repo === undefined || task === undefined) {
+    console.error("run 需要 --repo <path> 与 --task \"<描述>\"");
+    return 2;
+  }
+
+  const modelOverrides: Partial<Record<Role, string>> = {};
+  for (const value of collectRepeated(flags, "model")) {
+    Object.assign(modelOverrides, parseModelFlag(value));
+  }
+
+  const config = await loadConfig({
+    cwd: process.cwd(),
+    configPath: flags.values.get("config"),
+    models: modelOverrides,
+  });
+
+  const quiet = flags.switches.has("quiet");
+  const dryRun = flags.switches.has("dry-run");
+  const mode = flags.values.get("mode") === "isolated" ? "isolated" : "branch";
+
+  if (!quiet) {
+    console.error(`[config] ${describeConfig(config)}`);
+  }
+
+  if (dryRun) {
+    const inventory = await buildInventory(repo);
+    const roles = await createChatRoles(config, process.env);
+    const plan = await roles.planner.plan({ task, repoPath: resolve(repo), inventory });
+    console.log(JSON.stringify(plan, null, 2));
+    return 0;
+  }
+
+  const selfCheck = await runSelfCheck(config, process.env);
+  const warnings: WarningCode[] = selfCheck.warnings;
+  if (!quiet) {
+    for (const note of selfCheck.notes) console.error(`[selfcheck] ${note}`);
+  }
+
+  const roles = await createChatRoles(config, process.env);
+  const result = await runTask({
+    task,
+    repoPath: repo,
+    mode,
+    config,
+    planner: roles.planner,
+    coder: roles.coder,
+    tester: createCommandTester(),
+    warnings,
+    onEvent: quiet ? undefined : printEvent,
+  });
+
+  printResult(result);
+  return result.verdict === "pass" ? 0 : 1;
+}
+
+async function commandReplay(flags: Flags): Promise<number> {
+  const runId = flags.positionals[0];
+  if (runId === undefined) {
+    console.error("replay 需要 <runId>");
+    return 2;
+  }
+  const path = await resolveRunFile(runId);
+  if (path === undefined) return 2;
+  for (const event of await readEvents(path)) {
+    console.log(formatEvent(event));
+  }
+  return 0;
+}
+
+async function commandReport(flags: Flags): Promise<number> {
+  const runId = flags.positionals[0];
+  if (runId === undefined) {
+    console.error("report 需要 <runId>");
+    return 2;
+  }
+  const path = await resolveRunFile(runId);
+  if (path === undefined) return 2;
+  console.log(renderReport(await readEvents(path)));
+  return 0;
+}
+
+async function commandList(flags: Flags): Promise<number> {
+  const runsDir = flags.values.get("runs-dir") ?? "runs";
+  let entries: string[];
+  try {
+    entries = await readdir(runsDir);
+  } catch {
+    console.log("（还没有 run）");
+    return 0;
+  }
+
+  const rows: string[] = [];
+  for (const runId of entries.sort().reverse()) {
+    try {
+      const events = await readEvents(join(runsDir, runId, "run.jsonl"));
+      const finished = events.find((event) => event.type === "run_finished");
+      const started = events.find((event) => event.type === "run_started");
+      const verdict = String(finished?.data.verdict ?? "?");
+      const attempts = String(finished?.data.attempts ?? "?");
+      const task = String(started?.data.task ?? "").slice(0, 50);
+      rows.push(`${runId}  ${verdict.padEnd(5)} attempts=${attempts}  ${task}`);
+    } catch {
+      rows.push(`${runId}  (无法读取)`);
+    }
+  }
+  console.log(rows.join("\n"));
+  return 0;
+}
+
+async function resolveRunFile(runId: string): Promise<string | undefined> {
+  const direct = isAbsolute(runId) ? runId : join("runs", runId, "run.jsonl");
+  try {
+    await readEvents(direct);
+    return direct;
+  } catch {
+    console.error(`找不到可读的 run 日志：${direct}`);
+    return undefined;
+  }
+}
+
+function printEvent(event: Event): void {
+  const data = event.data;
+  switch (event.type) {
+    case "run_started":
+      console.error(`[run] ${event.runId}  task=${String(data.task ?? "")}`);
+      break;
+    case "plan_proposed": {
+      const steps = Array.isArray(data.steps) ? data.steps.length : 0;
+      console.error(`[plan] ${steps} steps`);
+      break;
+    }
+    case "step_started":
+      console.error(`[code] ${String(data.stepId ?? "")} (${String(data.kind ?? "")})`);
+      break;
+    case "edit_applied":
+      console.error(`[edit] ${String(data.path ?? "")} ${String(data.op ?? "")}`);
+      break;
+    case "test_run":
+      console.error(
+        `[test] ${String(data.command ?? "")} → ${data.passed === true ? "PASS" : "FAIL"} (${String(data.exitCode ?? "?")})`,
+      );
+      break;
+    case "retry":
+      console.error(`[retry] ${String(data.code ?? "")} attempt ${String(data.attempt ?? "")}/${String(data.max ?? "")}`);
+      break;
+    case "replan":
+      console.error(`[replan] ${String(data.code ?? "")}`);
+      break;
+    case "warning":
+      console.error(`[warn] ${String(data.code ?? "")}`);
+      break;
+    case "run_finished":
+      console.error(`[done] ${String(data.verdict ?? "")} attempts=${String(data.attempts ?? "")}`);
+      break;
+    default:
+      break;
+  }
+}
+
+function printResult(result: RunResult): void {
+  console.log(
+    JSON.stringify(
+      {
+        runId: result.runId,
+        verdict: result.verdict,
+        attempts: result.attempts,
+        replans: result.replans,
+        terminatedReason: result.terminatedReason ?? null,
+        runLog: result.runPath,
+        workPath: result.workPath,
+      },
+      null,
+      2,
+    ),
+  );
+}
+
+function renderReport(events: readonly Event[]): string {
+  const started = events.find((event) => event.type === "run_started");
+  const finished = events.find((event) => event.type === "run_finished");
+  const steps = events.filter((event) => event.type === "step_started").length;
+  const tests = events.filter((event) => event.type === "test_run");
+  const retries = events.filter((event) => event.type === "retry").length;
+  const warnings = events.filter((event) => event.type === "warning");
+
+  const lines: string[] = [
+    `# Run ${String(started?.data.task ?? "")}`,
+    "",
+    `- verdict: **${String(finished?.data.verdict ?? "?")}**`,
+    `- attempts: ${String(finished?.data.attempts ?? "?")} / replans: ${String(finished?.data.replans ?? "?")}`,
+    `- steps: ${steps}, retries: ${retries}`,
+    `- terminated_reason: ${String(finished?.data.reason ?? "-")}`,
+  ];
+  if (warnings.length > 0) {
+    lines.push(`- warnings: ${warnings.map((event) => String(event.data.code)).join(", ")}`);
+  }
+
+  lines.push("", "## 测试", "");
+  if (tests.length === 0) lines.push("（没有测试记录）");
+  for (const test of tests) {
+    const failures = Array.isArray(test.data.failures) ? test.data.failures.length : 0;
+    lines.push(
+      `- ${test.data.passed === true ? "PASS" : "FAIL"} \`${String(test.data.command ?? "")}\`` +
+        ` exit=${String(test.data.exitCode ?? "?")} failures=${failures}`,
+    );
+  }
+
+  lines.push("", "## 时间线", "");
+  for (const event of events) {
+    lines.push(`- \`#${event.seq}\` ${event.type} ${JSON.stringify(event.data).slice(0, 300)}`);
+  }
+  return lines.join("\n");
+}
+
+function collectRepeated(flags: Flags, name: string): string[] {
+  const value = flags.values.get(name);
+  return value === undefined ? [] : [value];
+}
+
+function printHelp(): void {
+  console.log(
+    [
+      "用法：",
+      '  run    --repo <path> --task "<描述>" [--mode branch|isolated] [--dry-run] [--config <file>] [--model coder=<id>]',
+      "  replay <runId>",
+      "  report <runId>",
+      "  list   [--runs-dir runs]",
+    ].join("\n"),
+  );
+}
+
+main(process.argv.slice(2))
+  .then((code) => process.exit(code))
+  .catch((error: unknown) => {
+    if (error instanceof ConfigError) {
+      console.error(`配置错误（${error.code}）：${error.message}`);
+      for (const issue of error.issues) console.error(`  - ${issue}`);
+    } else {
+      console.error(error instanceof Error ? error.stack ?? error.message : String(error));
+    }
+    process.exit(2);
+  });

@@ -1,0 +1,323 @@
+/**
+ * 真实模型适配器（docs/02-design.md §9.3，决策见 03-decisions.md）
+ *
+ * - planner：thinking + jsonMode，无工具
+ * - coder：两段式。阶段 1 只读工具（non-thinking），阶段 2 不带工具、jsonMode 出 edits
+ * - tester：不调模型
+ */
+import { ChatOpenAI } from "@langchain/openai";
+import { createReactAgent } from "@langchain/langgraph/prebuilt";
+import { HumanMessage, SystemMessage } from "@langchain/core/messages";
+import { tool } from "@langchain/core/tools";
+
+import { resolveApiKey, type Config, type ModelConfig } from "../config.ts";
+import type { CodeResult, Plan, PlanStep } from "../protocol/schema.ts";
+import { codeResultSchema, planSchema } from "../protocol/schema.ts";
+import { listFilesTool, readFileTool, grepTool } from "../tools/fs.ts";
+import type { Coder, CoderInput, Planner, PlannerInput } from "./types.ts";
+
+const MAX_STRUCTURED_RETRIES = 2;
+
+export interface ChatRoles {
+  planner: Planner;
+  coder: Coder;
+}
+
+export async function createChatRoles(config: Config, env: NodeJS.ProcessEnv): Promise<ChatRoles> {
+  const plannerModel = requireModel(config, "planner");
+  const coderModel = requireModel(config, "coder");
+  const plannerKey = await resolveApiKey(config, "planner", env);
+  const coderKey = await resolveApiKey(config, "coder", env);
+
+  return {
+    planner: createPlanner(plannerModel, plannerKey),
+    coder: createCoder(coderModel, coderKey),
+  };
+}
+
+function createPlanner(model: ModelConfig, apiKey: string | undefined): Planner {
+  return {
+    async plan(input: PlannerInput): Promise<Plan> {
+      const chat = makeChat(model, apiKey, true);
+      const system = [
+        "你是规划器。只输出一个 JSON 对象，不要解释，不要 Markdown。",
+        `JSON 结构：{"steps":[{"id":"step-1","kind":"bootstrap|feature|verify","title":"...","files":["相对路径"],"intent":"...","verify":["命令"]}],"constraints":["..."],"assumptions":["..."]}`,
+        "规则：单步最多 3 个文件；文件必须来自 inventory 的文件清单；没有测试时先排 bootstrap 步骤补测试；最后一步用 verify 跑验收命令。",
+      ].join("\n");
+      const user = buildPlannerPrompt(input);
+      return invokeStructured(chat, system, user, planSchema);
+    },
+  };
+}
+
+function createCoder(model: ModelConfig, apiKey: string | undefined): Coder {
+  return {
+    async code(input: CoderInput): Promise<CodeResult> {
+      const readPhase = await runReadPhase(model, apiKey, input);
+      const chat = makeChat(model, apiKey, true);
+      const system = [
+        "你是编码器。只输出一个 JSON 对象，不要解释，不要 Markdown。",
+        `JSON 结构：{"edits":[{"path":"相对路径","op":"replace|create|delete","oldText":"...","newText":"...","reason":"..."}],"needMoreInfo":"可选"}`,
+        "replace 的 oldText 必须与目标文件当前内容逐字符唯一匹配；不要改测试文件；只改授权文件。",
+        "信息不足时输出 needMoreInfo，不要猜。",
+      ].join("\n");
+      const user = await buildCoderPrompt(input, readPhase);
+      return invokeStructured(chat, system, user, codeResultSchema);
+    },
+  };
+}
+
+interface ReadPhaseResult {
+  summary: string;
+  files: Array<{ path: string; content: string }>;
+}
+
+async function runReadPhase(
+  model: ModelConfig,
+  apiKey: string | undefined,
+  input: CoderInput,
+): Promise<ReadPhaseResult> {
+  if (model.tools !== true) return { summary: "（未启用读工具）", files: [] };
+
+  const reads: string[] = [];
+  const readsByTool = {
+    read_file: async (path: string): Promise<string> => {
+      if (reads.length >= 5) return "读取次数已达上限（5），请直接给 edits";
+      const result = await readFileTool({ repoRoot: input.repoPath, path });
+      reads.push(path);
+      return result.content;
+    },
+  };
+
+  let toolCalls = 0;
+  const guard = <T>(fn: () => Promise<T>): Promise<T | string> => {
+    if (toolCalls >= 6) return Promise.resolve("工具调用次数已达上限（6）");
+    toolCalls += 1;
+    return fn();
+  };
+
+  const readFile = tool(
+    async (args: { path: string }) => guard(() => readsByTool.read_file(args.path)),
+    {
+      name: "read_file",
+      description: "读取仓库内一个文件的全文",
+      schema: {
+        type: "object",
+        properties: { path: { type: "string" } },
+        required: ["path"],
+      },
+    },
+  );
+
+  const listFiles = tool(async () => guard(async () => {
+    const result = await listFilesTool({ repoRoot: input.repoPath });
+    return result.files.slice(0, 500).join("\n");
+  }), {
+    name: "list_files",
+    description: "列出仓库内文件（相对路径）",
+    schema: { type: "object", properties: {} },
+  });
+
+  const grep = tool(
+    async (args: { pattern: string }) => guard(async () => {
+      const result = await grepTool({ repoRoot: input.repoPath, pattern: args.pattern, maxMatches: 50 });
+      return result.matches.map((match) => `${match.path}:${match.line}: ${match.text}`).join("\n");
+    }),
+    {
+      name: "grep",
+      description: "按正则搜索仓库内容，返回 路径:行号: 内容",
+      schema: {
+        type: "object",
+        properties: { pattern: { type: "string" } },
+        required: ["pattern"],
+      },
+    },
+  );
+
+  const chat = makeChat(model, apiKey, false);
+  const agent = createReactAgent({ llm: chat, tools: [readFile, listFiles, grep] });
+  const result = await agent.invoke({
+    messages: [
+      new SystemMessage("你可以用只读工具查看仓库。最多 6 次工具调用；不要修改任何文件。"),
+      new HumanMessage(buildReadPrompt(input)),
+    ],
+  });
+
+  const messages = (result as { messages?: unknown[] }).messages ?? [];
+  const last = messages.at(-1);
+  const summary = textOf(last).slice(0, 4000);
+
+  const files: Array<{ path: string; content: string }> = [];
+  for (const path of [...new Set(reads)]) {
+    try {
+      const content = await readFileTool({ repoRoot: input.repoPath, path });
+      files.push({ path, content: content.content });
+    } catch {
+      // 读失败不影响阶段 2：要么模型换文件，要么返回 needMoreInfo
+    }
+  }
+  return { summary: summary === "" ? "（无文本输出）" : summary, files };
+}
+
+function buildReadPrompt(input: CoderInput): string {
+  return [
+    `任务：${input.task}`,
+    `当前步骤（${input.step.kind}）：${input.step.title}`,
+    `意图：${input.step.intent}`,
+    `授权文件：${input.step.files.join(", ") || "（无）"}`,
+    input.previousFailure
+      ? `上一次失败（${input.previousFailure.code}）：\n${input.previousFailure.diff ?? ""}`
+      : "",
+    "先读相关文件，确认要改的位置与当前内容。",
+  ]
+    .filter((line) => line !== "")
+    .join("\n");
+}
+
+function renderFileList(inventory: PlannerInput["inventory"]): string {
+  const lines = inventory.files.slice(0, 200).map((file) => {
+    const symbols = file.symbols.slice(0, 8).join(", ");
+    return symbols === ""
+      ? `${file.path} | ${file.lines === 0 ? "?" : file.lines} | -`
+      : `${file.path} | ${file.lines} | ${symbols}`;
+  });
+  return truncate(lines.join("\n"), 8000);
+}
+
+function buildPlannerPrompt(input: PlannerInput): string {
+  return [
+    `任务：${input.task}`,
+    "",
+    "inventory（唯一事实来源，不要假设仓库里有这里没写的东西）：",
+    `- 文件数：${input.inventory.totals.files}，测试文件数：${input.inventory.testFileCount}，有测试：${input.inventory.hasTests}`,
+    `- verify 候选：${input.inventory.verifyCandidates.join(" | ") || "（无）"}`,
+    `- 测试文件：${input.inventory.testFiles.slice(0, 20).join(", ") || "（无）"}`,
+    `- 文件清单（路径 | 行数 | 顶层符号）：\n${renderFileList(input.inventory)}`,
+    `- 构建配置：${input.inventory.buildConfigs.map((config) => config.path).join(", ") || "（无）"}`,
+    ...input.inventory.buildConfigs
+      .filter((config) => config.path === "package.json")
+      .map((config) => `- package.json 关键段：\n${truncate(config.excerpt, 1500)}`),
+  ].join("\n");
+}
+
+async function buildCoderPrompt(input: CoderInput, readPhase: ReadPhaseResult): Promise<string> {
+  const parts = [
+    `任务：${input.task}`,
+    `步骤：${input.step.title}（${input.step.kind}）`,
+    `意图：${input.step.intent}`,
+    `授权文件（只能改这些）：${input.step.files.join(", ") || "（无）"}`,
+  ];
+
+  if (input.constraints.length > 0) {
+    parts.push(`约束：${input.constraints.join("；")}`);
+  }
+  if (input.previousFailure) {
+    parts.push(`上一次失败：${input.previousFailure.code}`);
+    if (input.previousFailure.diff) {
+      parts.push(`上一次 diff：\n${input.previousFailure.diff.slice(0, 4000)}`);
+    }
+    if (input.previousFailure.detail) {
+      parts.push(
+        `失败用例：${input.previousFailure.detail.failures.map((f) => f.test).join(", ") || "（未解析出用例）"}`,
+      );
+    }
+  }
+
+  for (const file of readPhase.files.slice(0, 3)) {
+    parts.push(`文件 ${file.path} 当前内容：\n${truncate(file.content, 6000)}`);
+  }
+  parts.push(`阶段 1 的观察：\n${truncate(readPhase.summary, 3000)}`);
+  return parts.join("\n\n");
+}
+
+async function invokeStructured<T>(
+  chat: ChatOpenAI,
+  system: string,
+  user: string,
+  schema: { parse: (value: unknown) => T },
+): Promise<T> {
+  let lastError = "";
+  let lastText = "";
+  for (let attempt = 0; attempt <= MAX_STRUCTURED_RETRIES; attempt += 1) {
+    const prompt =
+      attempt === 0
+        ? user
+        : `${user}\n\n上一次输出不合 schema：${lastError}\n请重新输出完整 JSON。`;
+    const response = await chat.invoke([new SystemMessage(system), new HumanMessage(prompt)]);
+    lastText = textOf(response);
+    try {
+      return schema.parse(parseJson(lastText));
+    } catch (error) {
+      lastError = error instanceof Error ? error.message : String(error);
+    }
+  }
+  throw new Error(`结构化输出连续 ${MAX_STRUCTURED_RETRIES + 1} 次不合法：${lastError}\n输出片段：${lastText.slice(0, 400)}`);
+}
+
+/** 模型偶尔包 ```json 围栏；只接受单个 JSON 对象。 */
+export function parseJson(text: string): unknown {
+  const trimmed = text.trim();
+  const fenced = /^```(?:json)?\s*([\s\S]*?)```$/m.exec(trimmed);
+  const body = fenced?.[1]?.trim() ?? trimmed;
+  const start = body.indexOf("{");
+  const end = body.lastIndexOf("}");
+  if (start === -1 || end === -1 || end <= start) {
+    throw new Error(`输出里找不到 JSON 对象：${body.slice(0, 200)}`);
+  }
+  return JSON.parse(body.slice(start, end + 1)) as unknown;
+}
+
+function makeChat(model: ModelConfig, apiKey: string | undefined, jsonMode: boolean): ChatOpenAI {
+  const modelKwargs: Record<string, unknown> = {};
+  if (model.thinking !== undefined) {
+    modelKwargs.thinking = { type: model.thinking ? "enabled" : "disabled" };
+  }
+  if (model.reasoningEffort !== undefined) {
+    modelKwargs.reasoning_effort = model.reasoningEffort;
+  }
+  if (jsonMode) {
+    modelKwargs.response_format = { type: "json_object" };
+  }
+  return new ChatOpenAI({
+    model: model.model ?? "deepseek-flash",
+    apiKey: apiKey ?? "missing-key",
+    temperature: model.temperature,
+    configuration: model.baseURL === undefined ? undefined : { baseURL: model.baseURL },
+    modelKwargs,
+  });
+}
+
+function requireModel(config: Config, role: "planner" | "coder"): ModelConfig {
+  const model = config.models[role];
+  if (model.model === null) {
+    throw new Error(`${role} 没有配置模型（model: null）`);
+  }
+  return model;
+}
+
+export function textOf(message: unknown): string {
+  if (message === null || message === undefined) return "";
+  const content = (message as { content?: unknown }).content;
+  if (typeof content === "string") return content;
+  if (Array.isArray(content)) {
+    return content
+      .map((block) => {
+        if (typeof block === "string") return block;
+        if (typeof block === "object" && block !== null && "text" in block) {
+          return String((block as { text?: unknown }).text ?? "");
+        }
+        return "";
+      })
+      .join("");
+  }
+  return content === undefined ? "" : String(content);
+}
+
+function truncate(text: string, max: number): string {
+  return text.length <= max ? text : `${text.slice(0, max)}\n…（已截断）`;
+}
+
+/** planner 选中的文件太多时只给前 5 个，避免上下文爆炸（§1.2）。 */
+export function allowedStepFiles(step: PlanStep): string[] {
+  return step.files.slice(0, 3);
+}

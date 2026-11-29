@@ -19,10 +19,10 @@ import {
 import type { FailureCode, PlanStep } from "../protocol/schema.ts";
 import { openRunLog, type RunLog } from "../log/events.ts";
 import { runCommandTool } from "../tools/exec.ts";
-import { ToolError, listFilesTool, writeFileTool } from "../tools/fs.ts";
+import { ToolError, writeFileTool } from "../tools/fs.ts";
+import { buildInventory } from "../context/inventory.ts";
 import {
   hashTestFiles,
-  isTestFile,
   verifyH0,
   verifyH1,
   type HashSnapshot,
@@ -48,6 +48,10 @@ export interface RunTaskInput {
   coder: Coder;
   tester: Tester;
   now?: () => Date;
+  /** 流式输出钩子（CLI 用）；不影响事件日志。 */
+  onEvent?: (event: import("../log/events.ts").Event) => void;
+  /** 启动自检产生的告警（§7 WarningCode）。 */
+  warnings?: readonly import("../protocol/schema.ts").WarningCode[];
 }
 
 export interface RunResult {
@@ -71,14 +75,27 @@ export async function runTask(input: RunTaskInput): Promise<RunResult> {
     mode: input.mode,
   });
 
+  const warnings = input.warnings ?? [];
+  const emit = async (
+    type: import("../log/events.ts").EventType,
+    data: Record<string, unknown>,
+  ): Promise<void> => {
+    const event = await log.append(type, data);
+    input.onEvent?.(event);
+  };
+
   const inventory = await inventoryOf(workspace.workPath, input.config.verify.command);
-  await log.append("run_started", {
+  await emit("run_started", {
     task: input.task,
     repoPath: input.repoPath,
     workPath: workspace.workPath,
     mode: workspace.mode,
     inventory,
+    warnings,
   });
+  for (const code of warnings) {
+    await emit("warning", { code });
+  }
 
   const h0 = await hashTestFiles(workspace.workPath);
   let h1: HashSnapshot = h0;
@@ -103,11 +120,12 @@ export async function runTask(input: RunTaskInput): Promise<RunResult> {
     stateAtEnd: RunState = state,
   ): Promise<RunResult> => {
     state = { ...stateAtEnd, status: verdict === "pass" ? "done" : "failed", terminatedReason: reason };
-    await log.append("run_finished", {
+    await emit("run_finished", {
       verdict,
       attempts: state.attempts,
       replans: state.replans,
       reason: reason ?? null,
+      warnings,
     });
     return {
       runId: log.runId,
@@ -132,7 +150,7 @@ export async function runTask(input: RunTaskInput): Promise<RunResult> {
       repoPath: workspace.workPath,
       inventory,
     });
-    await log.append("replan", { code, replans: state.replans, steps: plan.steps.length });
+    await emit("replan", { code, replans: state.replans, steps: plan.steps.length });
     if (plan.steps.length > input.config.limits.maxSteps) {
       await fail("BUDGET_EXHAUSTED");
       return true;
@@ -148,7 +166,7 @@ export async function runTask(input: RunTaskInput): Promise<RunResult> {
       repoPath: workspace.workPath,
       inventory,
     });
-    await log.append("plan_proposed", {
+    await emit("plan_proposed", {
       steps: plan.steps.map((step) => ({ id: step.id, kind: step.kind, files: step.files })),
       constraints: plan.constraints,
     });
@@ -170,7 +188,7 @@ export async function runTask(input: RunTaskInput): Promise<RunResult> {
     const step = state.plan[state.cursor];
     if (step === undefined) return fail("BUDGET_EXHAUSTED");
 
-    await log.append("step_started", {
+    await emit("step_started", {
       stepId: step.id,
       kind: step.kind,
       cursor: state.cursor,
@@ -209,7 +227,7 @@ export async function runTask(input: RunTaskInput): Promise<RunResult> {
               stage: step.kind,
               edit,
             });
-            await log.append("edit_applied", {
+            await emit("edit_applied", {
               stepId: step.id,
               path: edit.path,
               op: edit.op,
@@ -225,7 +243,7 @@ export async function runTask(input: RunTaskInput): Promise<RunResult> {
         codeFailure =
           error instanceof ToolError ? error.code : "SCHEMA_VIOLATION";
         if (error instanceof ToolError) {
-          await log.append("schema_violation", {
+          await emit("schema_violation", {
             stepId: step.id,
             code: error.code,
             message: error.message,
@@ -245,7 +263,7 @@ export async function runTask(input: RunTaskInput): Promise<RunResult> {
       }
 
       if (state.attempts < limits.maxAttemptsPerStep) {
-        await log.append("retry", {
+        await emit("retry", {
           stepId: step.id,
           code: codeFailure,
           attempt: state.attempts,
@@ -266,7 +284,7 @@ export async function runTask(input: RunTaskInput): Promise<RunResult> {
       allowedCommands: [verifyCommand],
       timeoutMs: input.config.verify.timeoutMs,
     });
-    await log.append("test_run", {
+    await emit("test_run", {
       stepId: step.id,
       command: verifyResult.command,
       exitCode: verifyResult.exitCode,
@@ -278,7 +296,7 @@ export async function runTask(input: RunTaskInput): Promise<RunResult> {
     const snapshot = await hashTestFiles(workspace.workPath);
     const h0Check = step.kind === "bootstrap" && verifyResult.passed ? verifyH0(h0, snapshot) : { ok: true } as const;
     if (!h0Check.ok) {
-      await log.append("verdict", { stepId: step.id, verdict: "fail", code: "TEST_TAMPERED" });
+      await emit("verdict", { stepId: step.id, verdict: "fail", code: "TEST_TAMPERED" });
       return fail("TEST_TAMPERED");
     }
     if (step.kind === "bootstrap" && verifyResult.passed) {
@@ -286,7 +304,7 @@ export async function runTask(input: RunTaskInput): Promise<RunResult> {
     } else if (step.kind !== "bootstrap") {
       const h1Check = verifyH1(h1, snapshot);
       if (!h1Check.ok) {
-        await log.append("verdict", { stepId: step.id, verdict: "fail", code: "TEST_TAMPERED" });
+        await emit("verdict", { stepId: step.id, verdict: "fail", code: "TEST_TAMPERED" });
         return fail("TEST_TAMPERED");
       }
     }
@@ -294,7 +312,7 @@ export async function runTask(input: RunTaskInput): Promise<RunResult> {
     const failure: Failure | undefined = verifyResult.passed
       ? undefined
       : { code: classifyVerifyFailure(verifyResult), detail: verifyResult };
-    await log.append("verdict", {
+    await emit("verdict", {
       stepId: step.id,
       verdict: verifyResult.passed ? "pass" : "fail",
       code: failure?.code ?? null,
@@ -318,7 +336,7 @@ export async function runTask(input: RunTaskInput): Promise<RunResult> {
     if (failure !== undefined) {
       await resetHard(workspace.workPath, attemptBase);
       state = { ...state, lastFailure: failure };
-      await log.append("retry", {
+      await emit("retry", {
         stepId: step.id,
         code: failure.code,
         attempt: state.attempts,
@@ -338,15 +356,11 @@ export async function runTask(input: RunTaskInput): Promise<RunResult> {
 }
 
 export async function inventoryOf(repoPath: string, verifyCommand: string): Promise<RepoInventory> {
-  const { files } = await listFilesTool({ repoRoot: repoPath });
-  const testFileCount = files.filter((file) => isTestFile(file)).length;
-  return {
-    hasTests: testFileCount > 0,
-    hasVerifyCommand: verifyCommand.trim() !== "",
-    verifyCommand,
-    fileCount: files.length,
-    testFileCount,
-  };
+  const inventory = await buildInventory(repoPath);
+  const candidates = inventory.verifyCandidates.includes(verifyCommand)
+    ? inventory.verifyCandidates
+    : [verifyCommand, ...inventory.verifyCandidates];
+  return { ...inventory, verifyCandidates: candidates };
 }
 
 /** 供测试/CLI 直接读取日志路径，不额外建目录。 */

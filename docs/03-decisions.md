@@ -90,3 +90,31 @@ bootstrap 步骤测试通过后：
 ## D14. 目录结构
 
 工作区逻辑放 `src/graph/workspace.ts`，不新建 `src/workspace/`，遵守 AGENTS 的目录约定。
+
+## D15. LangChain 入口（不加依赖）
+
+`create_agent` 在 `langchain` 元包里，而该包不在依赖白名单。v1 用
+`@langchain/langgraph/prebuilt` 的 `createReactAgent({ llm, tools })` 作为等价实现；
+它标注 deprecated，但接口稳定。后续若允许加 `langchain`，只换这一处 import。
+
+## D16. 结构化输出的实现
+
+不依赖 `withStructuredOutput` 的 function-calling 默认路径（thinking 模式会 400）。
+统一做法：`ChatOpenAI` + `modelKwargs.response_format = {type:"json_object"}`，
+自己 `JSON.parse` + zod，失败重发（最多 2 次）。modelKwargs 里同时映射
+`thinking: {type: enabled|disabled}` 与 `reasoning_effort`。
+
+## D17. CLI 的退出码
+
+`run`：pass=0、fail=1、参数/配置错=2。`--dry-run` 只调 planner 并打印计划，不建工作副本、不写日志。
+`--mode` 默认 `branch`（设计 §3.4），评测与陌生仓库显式传 `--mode isolated`。
+
+## D18. 自检成本
+
+自检每个启用角色各发 2 个请求（`/models` + 1 次 jsonMode），可被 `selfCheck:false`
+或 `PCT_SELF_CHECK=false` 关闭。自检失败只写 `warning` 事件，不阻断。
+
+## D19. report 的输出
+
+`report` 直接打印 Markdown 到 stdout（不落文件）；需要存档时重定向。
+`list` 只读 `runs/*/run.jsonl` 的 `run_started` / `run_finished` 两个事件。

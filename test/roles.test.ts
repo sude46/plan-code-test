@@ -15,11 +15,14 @@ const plan: Plan = {
 };
 
 const inventory = {
-  hasTests: true,
-  hasVerifyCommand: true,
-  verifyCommand: "npm test",
-  fileCount: 3,
+  files: [{ path: "src/a.ts", lines: 1, symbols: ["a"] }],
+  truncated: false,
+  testFiles: ["test/a.test.ts"],
   testFileCount: 1,
+  hasTests: true,
+  buildConfigs: [],
+  verifyCandidates: ["npm test"],
+  totals: { files: 1, scanned: 1, tokensEstimate: 0 },
 };
 
 test("ScriptedPlanner：按队列顺序返回，并校验 schema", async () => {
