@@ -46,6 +46,7 @@ function createPlanner(model: ModelConfig, apiKey: string | undefined): Planner 
         "重要：feature/verify 阶段测试文件只读，files 里不要放测试文件（test/、*.test.*、__tests__/、spec/）；需要补测试时只能排 bootstrap 步骤。",
         "bootstrap 步骤只能“新建”测试文件（路径必须尚不存在），不能修改已有测试；如果已有测试已经覆盖目标行为，就不要排 bootstrap。",
         "每个步骤必须填 estNewLines（预估新增行数）：≤60 时 files 最多 3 个；>60 时 files 最多 1 个且必须拆步（骨架 → 函数 → 错误处理 → 主流程）。",
+        "新建文件必须拆成：skeleton 步骤（≤30 行：imports + 函数签名 + pass）+ 每个函数/分支一个 append 步骤（≤40 行）。",
         "generate 步骤：command 是 argv 数组（不走 shell），outputs 是允许变化的路径；优先用项目已有命令（Makefile target / package script / scripts/*.py），确实没有才排新脚本。network 默认 false。",
       ].join("\n");
       const user = buildPlannerPrompt(input);

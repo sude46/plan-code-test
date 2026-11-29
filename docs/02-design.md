@@ -306,6 +306,10 @@ planner 排 `generate` 时必须优先选已有命令；`trustedRepo` 不在 Pla
 
 运行时仍由 `maxEditCharsPerCall` 兜底，计划期判据不能替代它。
 
+**新建文件的拆法（写死）**：`skeleton` 步骤（≤30 行：imports + 函数签名 + `pass`）+ 每个函数/分支一个 `append` 步骤（≤40 行）。
+
+**append 步骤的上下文**：只给文件骨架 + 目标函数签名 + 已完成部分的一行摘要，**不塞整个文件**（否则失败原因不变）。
+
 默认 `deepseek-v4-pro` 在 thinking 下才有推理能力；`deepseek-flash` 便宜快，用于 coder。
 
 ## 10. CLI
