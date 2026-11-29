@@ -20,6 +20,7 @@ export const FAILURE_CODES = [
   "TEST_TAMPERED",
   "STRUCTURED_OUTPUT_UNSUPPORTED",
   "SCRIPT_FAILED",
+  "OUTPUT_TOO_LARGE",
   "BUDGET_EXHAUSTED",
 ] as const;
 
@@ -56,6 +57,8 @@ export const planStepSchema = z.strictObject({
     .array(z.string().min(1, "文件路径不能为空"))
     .max(MAX_FILES_PER_STEP, `单个 step 最多 ${MAX_FILES_PER_STEP} 个文件`),
   intent: z.string().min(1, "intent 不能为空"),
+  /** 计划期预估新增行数；≤60 允许 ≤3 文件，>60 必须 ≤1 且拆步。 */
+  estNewLines: z.number().int("estNewLines 必须是整数").positive("estNewLines 必须 > 0"),
   verify: z.array(z.string().min(1, "verify 命令不能为空")).optional(),
   /** 仅 generate：argv 数组，不走 shell。 */
   command: z.array(z.string().min(1)).min(1, "command 不能为空数组").optional(),
@@ -108,6 +111,14 @@ export const planSchema = z
         });
       }
       seen.add(step.id);
+      const limit = step.estNewLines > 60 ? 1 : MAX_FILES_PER_STEP;
+      if (step.files.length > limit) {
+        ctx.addIssue({
+          code: "custom",
+          message: `estNewLines=${step.estNewLines} 时最多 ${limit} 个文件，请拆步`,
+          path: ["steps", index, "files"],
+        });
+      }
     });
   });
 
@@ -122,7 +133,7 @@ export type Plan = z.infer<typeof planSchema>;
 export const editSchema = z
   .strictObject({
     path: z.string().min(1, "path 不能为空"),
-    op: z.enum(["replace", "create", "delete"]),
+    op: z.enum(["replace", "create", "delete", "append"]),
     oldText: z.string().optional(),
     newText: z.string().optional(),
     reason: z.string().min(1, "reason 不能为空"),
@@ -141,6 +152,9 @@ export const editSchema = z
         message: `${edit.op} 不接受 oldText`,
         path: ["oldText"],
       });
+    }
+    if (edit.op === "append" && edit.newText === undefined) {
+      ctx.addIssue({ code: "custom", message: "append 必须提供 newText", path: ["newText"] });
     }
     if (edit.op === "delete" && edit.newText !== undefined) {
       ctx.addIssue({

@@ -38,6 +38,7 @@ export const FAILURE_POLICY = {
     terminal: true,
   },
   SCRIPT_FAILED: { route: "harness", countsAttempt: true, retryLimit: 1 },
+  OUTPUT_TOO_LARGE: { route: "planner", countsAttempt: false, retryLimit: 1, countsReplan: true },
   BUDGET_EXHAUSTED: { route: "harness", countsAttempt: false, retryLimit: 0, terminal: true },
 } as const satisfies Record<FailureCode, FailurePolicy>;
 

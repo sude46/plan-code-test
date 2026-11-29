@@ -77,6 +77,7 @@ function configFor(
       budgetTokens: 32000,
       maxSteps: 8,
       timeoutMs: 60000,
+      maxEditCharsPerCall: 8000,
       ...overrides,
     },
     verify: { command: verifyCommand, timeoutMs: 30000 },
@@ -87,7 +88,7 @@ function configFor(
 
 const PLAN: Plan = {
   steps: [
-    { id: "step-1", kind: "feature", title: "修复 add", files: ["src/math.ts"], intent: "让 add 返回和" },
+    { id: "step-1", kind: "feature", title: "修复 add", files: ["src/math.ts"], intent: "让 add 返回和", estNewLines: 10 },
   ],
   constraints: [],
   assumptions: [],
@@ -210,9 +211,9 @@ test("orchestrator：越权改文件 → TOOL_DENIED，不会落盘", async () =
 
 const BOOTSTRAP_PLAN: Plan = {
   steps: [
-    { id: "boot", kind: "bootstrap", title: "补测试", files: ["test/math.test.ts"], intent: "补一个能暴露缺陷的测试" },
-    { id: "fix", kind: "feature", title: "修 add", files: ["src/math.ts"], intent: "让测试通过" },
-    { id: "verify", kind: "verify", title: "验收", files: [], intent: "跑测试" },
+    { id: "boot", kind: "bootstrap", title: "补测试", files: ["test/math.test.ts"], intent: "补一个能暴露缺陷的测试", estNewLines: 10 },
+    { id: "fix", kind: "feature", title: "修 add", files: ["src/math.ts"], intent: "让测试通过", estNewLines: 10 },
+    { id: "verify", kind: "verify", title: "验收", files: [], intent: "跑测试", estNewLines: 10 },
   ],
   constraints: [],
   assumptions: [],

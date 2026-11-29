@@ -29,7 +29,7 @@ const validStep = {
   kind: "feature",
   title: "给 add 增加溢出检查",
   files: ["src/math.ts"],
-  intent: "避免整数相加静默溢出",
+  intent: "避免整数相加静默溢出", estNewLines: 10,
 };
 
 const validPlan = {
@@ -161,7 +161,7 @@ test("VerifyResult：strict 拒绝未知字段", () => {
   );
 });
 
-test("FailureCode：与 §7 的 14 个错误码完全一致", () => {
+test("FailureCode：与 §7 的 15 个错误码完全一致", () => {
   const expected = [
     "TEST_FAILED",
     "COMPILE_ERROR",
@@ -176,6 +176,7 @@ test("FailureCode：与 §7 的 14 个错误码完全一致", () => {
     "TEST_TAMPERED",
     "STRUCTURED_OUTPUT_UNSUPPORTED",
     "SCRIPT_FAILED",
+    "OUTPUT_TOO_LARGE",
     "BUDGET_EXHAUSTED",
   ];
   assert.deepEqual([...FAILURE_CODES].sort(), [...expected].sort());
@@ -201,4 +202,25 @@ test("WarningCode：与 §7 完全一致，且不得混入 FailureCode", () => {
       `${code} 不得出现在 FailureCode 里`,
     );
   }
+});
+
+test("Plan：estNewLines 必填，且决定单步文件数上限", () => {
+  const { estNewLines, ...withoutEst } = validStep;
+  rejects(planSchema, { ...validPlan, steps: [withoutEst] }, "缺 estNewLines 应拒绝");
+  parses(planSchema, { ...validPlan, steps: [{ ...validStep, estNewLines: 60, files: ["a.ts", "b.ts"] }] });
+  rejects(
+    planSchema,
+    { ...validPlan, steps: [{ ...validStep, estNewLines: 61, files: ["a.ts", "b.ts"] }] },
+    ">60 行时只能 1 个文件",
+  );
+});
+
+test("Edit：append 只能追加（无 oldText，必须有 newText）", () => {
+  parses(editSchema, { path: "a.ts", op: "append", newText: "下一段", reason: "分步写" });
+  rejects(editSchema, { path: "a.ts", op: "append", reason: "缺 newText" }, "append 缺 newText");
+  rejects(
+    editSchema,
+    { path: "a.ts", op: "append", oldText: "x", newText: "y", reason: "带 oldText" },
+    "append 不得带 oldText",
+  );
 });

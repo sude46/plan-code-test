@@ -56,6 +56,7 @@ const limitsSchema = z.strictObject({
   budgetTokens: z.number().int().positive(),
   maxSteps: z.number().int().positive(),
   timeoutMs: z.number().int().positive(),
+  maxEditCharsPerCall: z.number().int().positive(),
 });
 
 const verifySchema = z.strictObject({
@@ -101,6 +102,7 @@ const DEFAULTS: Record<string, unknown> = {
     budgetTokens: 32000,
     maxSteps: 8,
     timeoutMs: 600000,
+    maxEditCharsPerCall: 8000,
   },
   verify: { timeoutMs: 120000 },
   runsDir: "runs",
@@ -411,6 +413,11 @@ function envOverrides(env: NodeJS.ProcessEnv): unknown {
   assignNumber(limits, "budgetTokens", readNumberEnv(env, "PCT_BUDGET_TOKENS", "int"));
   assignNumber(limits, "maxSteps", readNumberEnv(env, "PCT_MAX_STEPS", "int"));
   assignNumber(limits, "timeoutMs", readNumberEnv(env, "PCT_TIMEOUT_MS", "int"));
+  assignNumber(
+    limits,
+    "maxEditCharsPerCall",
+    readNumberEnv(env, "PCT_MAX_EDIT_CHARS_PER_CALL", "int"),
+  );
   if (Object.keys(limits).length > 0) overrides.limits = limits;
 
   const verify: Record<string, unknown> = {};

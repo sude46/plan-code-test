@@ -10,7 +10,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 import type { StepKind } from "../protocol/schema.ts";
 
-export type WriteOp = "replace" | "create" | "delete";
+export type WriteOp = "replace" | "create" | "delete" | "append";
 
 export interface GuardInput {
   repoRoot: string;

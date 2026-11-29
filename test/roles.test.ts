@@ -9,7 +9,7 @@ import { ScriptedCoder, ScriptedPlanner } from "../src/roles/scripted.ts";
 import { createCommandTester } from "../src/roles/tester.ts";
 
 const plan: Plan = {
-  steps: [{ id: "step-1", kind: "feature", title: "修", files: ["src/a.ts"], intent: "修" }],
+  steps: [{ id: "step-1", kind: "feature", title: "修", files: ["src/a.ts"], intent: "修", estNewLines: 10 }],
   constraints: [],
   assumptions: [],
 };

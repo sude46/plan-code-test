@@ -4,7 +4,7 @@
  * 读：不设上限，但路径必须在仓库内。
  * 写：先过 guardWrite 的四道校验；oldText 只认唯一匹配，0 或多 → PATCH_CONFLICT。
  */
-import { mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 
 import type { Edit, FailureCode, StepKind } from "../protocol/schema.ts";
@@ -180,6 +180,11 @@ export async function writeFileTool(input: WriteFileInput): Promise<void> {
   if (edit.op === "create") {
     await mkdir(dirname(absPath), { recursive: true });
     await writeFile(absPath, edit.newText ?? "", "utf8");
+    return;
+  }
+
+  if (edit.op === "append") {
+    await appendFile(absPath, edit.newText ?? "", "utf8");
     return;
   }
 

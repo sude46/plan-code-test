@@ -25,8 +25,8 @@ function stateWith(overrides: Partial<RunState>): RunState {
     task: "修复 off-by-one",
     repoPath: "fixtures/off-by-one",
     plan: [
-      { id: "step-1", kind: "feature", title: "修", files: ["src/a.ts"], intent: "修" },
-      { id: "step-2", kind: "verify", title: "验证", files: [], intent: "跑测试" },
+      { id: "step-1", kind: "feature", title: "修", files: ["src/a.ts"], intent: "修", estNewLines: 10 },
+      { id: "step-2", kind: "verify", title: "验证", files: [], intent: "跑测试", estNewLines: 10 },
     ],
   });
   return { ...base, ...overrides };
@@ -38,7 +38,7 @@ function failedWith(code: FailureCode): Partial<RunState> {
   };
 }
 
-test("FAILURE_POLICY：14 个错误码全覆盖，且路由与 §7 表一致", () => {
+test("FAILURE_POLICY：15 个错误码全覆盖，且路由与 §7 表一致", () => {
   assert.deepEqual(Object.keys(FAILURE_POLICY).sort(), [...FAILURE_CODES].sort());
 
   assert.deepEqual(FAILURE_POLICY.TEST_FAILED, { route: "coder", countsAttempt: true, retryLimit: 2 });
@@ -68,6 +68,12 @@ test("FAILURE_POLICY：14 个错误码全覆盖，且路由与 §7 表一致", (
 
   assert.deepEqual(FAILURE_POLICY.TOOL_DENIED, { route: "coder", countsAttempt: false, retryLimit: 1 });
   assert.deepEqual(FAILURE_POLICY.FLAKY_TEST, { route: "tester", countsAttempt: false, retryLimit: 0 });
+  assert.deepEqual(FAILURE_POLICY.OUTPUT_TOO_LARGE, {
+    route: "planner",
+    countsAttempt: false,
+    retryLimit: 1,
+    countsReplan: true,
+  });
   assert.deepEqual(FAILURE_POLICY.SCRIPT_FAILED, {
     route: "harness",
     countsAttempt: true,
@@ -149,7 +155,7 @@ test("计数器只增不减，且 replan 会重置当前步 attempts（保证终
   assert.equal(bumpReplan(start).attempts, 2);
 
   const replanned = restartWithPlan(start, [
-    { id: "step-9", kind: "feature", title: "重试", files: ["src/a.ts"], intent: "重试" },
+    { id: "step-9", kind: "feature", title: "重试", files: ["src/a.ts"], intent: "重试", estNewLines: 10 },
   ]);
   assert.equal(replanned.cursor, 0);
   assert.equal(replanned.attempts, 0);
