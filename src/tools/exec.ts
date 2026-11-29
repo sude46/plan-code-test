@@ -126,7 +126,17 @@ function killTree(child: ReturnType<typeof spawn>): void {
     const line = rawLine.trimEnd();
     const nodeTest = /^\s*✖\s+(.+?)(?:\s+\(\d+(?:\.\d+)?m?s\))?\s*$/u.exec(line);
     const tap = /^not ok\s+\d+\s+-\s+(.+)$/.exec(line);
+    const pytest = /^FAILED\s+([^\s]+)/.exec(line);
+    const pytestError = /^E\s{2,}(.+)$/.exec(line);
     const name = nodeTest?.[1] ?? tap?.[1];
+    if (pytest?.[1] !== undefined) {
+      const test = pytest[1];
+      if (!seen.has(test)) {
+        seen.add(test);
+        failures.push({ test, message: pytestError?.[1]?.slice(0, 200) ?? "" });
+      }
+      continue;
+    }
     if (name === undefined || seen.has(name)) continue;
     seen.add(name);
     failures.push({ test: name, message: "" });

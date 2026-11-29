@@ -254,10 +254,10 @@ async function buildCoderPrompt(input: CoderInput, readPhase: ReadPhaseResult): 
 
   for (const file of readPhase.files.slice(0, 3)) {
     if (input.isContinuation === true) {
-      const lines = file.content.split("\n");
-      const head = lines.slice(0, 30).join("\n");
+      const lines = file.content.split("\n").filter((line) => line !== "");
+      const tail = lines.slice(-20);
       parts.push(
-        `文件 ${file.path} 已存在（共 ${lines.length} 行）。这是续写步骤：只给骨架前 30 行，用 op=append 追加新内容，不要重复已有部分。\n${head}`,
+        `文件 ${file.path} 已存在（共 ${lines.length} 行）。这是续写步骤：用 op=append 追加到文件末尾，不要重复已有部分。下面是文件最后 20 行，必须保证追加后能接上：\n${tail.map((line, index) => `${lines.length - tail.length + index + 1}| ${line}`).join("\n")}`,
       );
     } else {
       parts.push(`文件 ${file.path} 当前内容：\n${truncate(file.content, 6000)}`);

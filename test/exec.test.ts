@@ -89,3 +89,14 @@ test("exec：解析 node:test 的失败用例名", async () => {
     assert.equal(result.passed, false);
   });
 });
+
+test("exec：解析 pytest 的 FAILED 行", async () => {
+  const { parseFailures } = await import("../src/tools/exec.ts");
+  const out = [
+    "FAILED tests/test_x.py::test_parse - AssertionError: assert 1 == 2",
+    "E   assert 1 == 2",
+  ].join("\n");
+  const failures = parseFailures(out);
+  assert.equal(failures[0]?.test, "tests/test_x.py::test_parse");
+  assert.match(failures[0]?.message ?? "", /assert 1 == 2/);
+});
