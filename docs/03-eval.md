@@ -101,13 +101,15 @@ python -m pytest -q tests/test_new_heroes.py
 node src/cli.ts eval --task wzry-new-heroes
 ```
 
-结果（加入 generate 后重跑）：**fail**，`INFO_INSUFFICIENT`，run `runs/20261129-133319-8a6aa6`，成功率 0/1。
+结果（加入 generate + append + OUTPUT_TOO_LARGE 后重跑）：**fail**，`INFO_INSUFFICIENT`，run `runs/20261129-135212-00b1b8`，成功率 0/1。
 
 过程：
 1. 第一次（`runs/20261129-130211-0d4a2e`）planner 直接排 feature 改 `docs.jsonl`，coder 返回 `needMoreInfo`，暴露“缺少生成型步骤”。
 2. 加入 `generate` 后重跑（`runs/20261129-133319-8a6aa6`）：planner 正确排出 `feature(写解析器) → generate → generate → verify`；但 feature 步骤连续两次 `SCHEMA_VIOLATION`（coder 无法在一次结构化输出里写出完整解析器），重规划后返回 `needMoreInfo` 终止。
 
-**结论**：`generate` 链路已通（`script_run` 有记录），当前瓶颈是 **coder 结构化输出写大文件的能力**，不是执行权限。当前不写入成功率。
+过程补充：bootstrap 步骤成功（新建 10 条测试并通过红线检验），随后 feature 写 `ingest/parse_details.py` 仍然失败——append 没有改变“第一个 create 块都写不出来”的事实。
+
+**结论**：`generate` 链路已通，append/OUTPUT_TOO_LARGE 已就位；当前瓶颈是 **coder 连首块大文件都产不出来**（不是后续追加）。这属于模型输出能力，不是协议漏洞。当前不写入成功率。
 
 ## 4. 已知局限
 

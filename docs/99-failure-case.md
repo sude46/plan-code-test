@@ -96,6 +96,23 @@
 
 **设计含义**：`generate` 解决了“缺一类任务”，但没有解决“大文件生成”。下一步要么给 coder 分块写入能力（多步 create + append），要么把文件生成也交给 generate 脚本模板。属于能力边界，先记录，不擅自改契约。
 
+## 案例 6（真实模型，append 已就绪）：首块 create 仍产不出来
+
+**Run**：`runs/20261129-135212-00b1b8`（`--allow-unisolated`）
+**终止原因**：`INFO_INSUFFICIENT`，`attempts=1`、`replans=1`
+
+| seq | 事件 | 关键数据 |
+| --- | --- | --- |
+| 2 | `plan_proposed` | bootstrap 写测试 → feature 写解析器 → generate → verify |
+| 4 | `edit_applied` | bootstrap 新建 `tests/test_parse_details.py` |
+| 7 | `verdict` | bootstrap pass，`redGreen=10` |
+| 10 | `plan_proposed`（重规划） | 计划结构不变 |
+| 12 | `run_finished` | `reason=INFO_INSUFFICIENT` |
+
+**根因**：append 解决了“后续追加”，但第一个 `create` 块仍然要求一次性输出解析器主体；coder 两次结构化输出失败后选择 `needMoreInfo`。`OUTPUT_TOO_LARGE` 没有触发，因为模型根本没交出一个完整的 `CodeResult`。
+
+**含义**：大文件生成需要“更小的首块 + 明确的骨架模板”，仅靠 `append` 不够；这属于下一轮设计，不擅自改。
+
 ## 结论
 
 - 三次失败都不是“模型乱来”，而是**授权边界**与**测试只读**碰撞；守卫与错误码分类按设计生效。
