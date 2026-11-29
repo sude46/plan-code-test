@@ -18,6 +18,7 @@ import {
   type Role,
 } from "./config.ts";
 import { buildInventory } from "./context/inventory.ts";
+import { detectVerifyCommand } from "./context/verify.ts";
 import { runTask, type RunResult } from "./graph/orchestrator.ts";
 import { formatEvalTable, runEval } from "./graph/eval.ts";
 import { formatEvent, readEvents, type Event } from "./log/events.ts";
@@ -101,8 +102,27 @@ async function commandRun(flags: Flags): Promise<number> {
     Object.assign(modelOverrides, parseModelFlag(value));
   }
 
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  const verifyOverride = flags.values.get("verify");
+  if (verifyOverride !== undefined) env.PCT_VERIFY_COMMAND = verifyOverride;
+  if (env.PCT_VERIFY_COMMAND === undefined) {
+    const detected = await detectVerifyCommand(repo);
+    if (detected !== undefined) env.PCT_VERIFY_COMMAND = detected;
+  }
+  const keyFile = flags.values.get("api-key-file");
+  if (keyFile !== undefined) {
+    env.PCT_API_KEY_FILE_PLANNER = keyFile;
+    env.PCT_API_KEY_FILE_CODER = keyFile;
+  }
+  const keyEnv = flags.values.get("api-key-env");
+  if (keyEnv !== undefined) {
+    env.PCT_API_KEY_ENV_PLANNER = keyEnv;
+    env.PCT_API_KEY_ENV_CODER = keyEnv;
+  }
+
   const config = await loadConfig({
     cwd: process.cwd(),
+    env,
     configPath: flags.values.get("config"),
     models: modelOverrides,
   });
@@ -346,6 +366,7 @@ function printHelp(): void {
     [
       "用法：",
       '  run    --repo <path> --task "<描述>" [--mode branch|isolated] [--dry-run] [--config <file>] [--model coder=<id>]',
+      '         [--verify "<命令>"] [--api-key-file <path>] [--api-key-env <NAME>]',
       "  replay <runId>",
       "  report <runId>",
       "  list   [--runs-dir runs]",

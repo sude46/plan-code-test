@@ -298,7 +298,7 @@ async function readJsonIfPresent(
   try {
     text = await readFile(path, "utf8");
   } catch (error) {
-    if (isNotFound(error) && mode === "optional") return undefined;
+    if (isNotFound(error) && (mode === "optional" || mode === "default")) return undefined;
     throw new ConfigError(
       mode === "required"
         ? `找不到配置文件：${path}（用 --config 或 PCT_CONFIG 指定的路径不存在）`

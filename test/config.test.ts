@@ -249,13 +249,23 @@ test("配置：apiKeyEnv 必须是合法的环境变量名", async () => {
   });
 });
 
-test("配置：缺失配置文件时报错并给出查找过的路径", async () => {
+test("配置：默认配置缺失时走零配置（只需要 verify.command）", async () => {
   await withTmp(async (dir) => {
     await assert.rejects(
       () => loadConfig({ cwd: dir, env: {} }),
-      (err: unknown) =>
-        err instanceof ConfigError && /plan-code-test\.config\.json/.test(err.message),
-      "找不到配置必须说清楚找过哪里",
+      (err: unknown) => err instanceof ConfigError && /verify\.command/.test(err.message),
+      "没有配置时落到默认值，但验收命令必须显式或自动探测",
+    );
+    const config = await loadConfig({ cwd: dir, env: { PCT_VERIFY_COMMAND: "npm test" } });
+    assert.equal(config.verify.command, "npm test");
+  });
+});
+
+test("配置：显式 --config 指向的文件不存在时报错", async () => {
+  await withTmp(async (dir) => {
+    await assert.rejects(
+      () => loadConfig({ cwd: dir, env: {}, configPath: "nope.json" }),
+      (err: unknown) => err instanceof ConfigError && /找不到配置文件/.test(err.message),
     );
   });
 });
