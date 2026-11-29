@@ -218,3 +218,12 @@ FollowNotificationThrottleTest.java:[57,45] cannot find symbol
 - bootstrap 的 verify 若出现编译错误（`COMPILATION ERROR` / `cannot find symbol`），判 `INVALID_TEST`，不能算红；
 - bootstrap 允许修改**本次 run 新建**的测试（tracking.created）；
 - 自检用 `test-compile`，覆盖测试代码。
+
+## 案例 12（T2 修复后）：bootstrap 可修了，但 coder 输出连续不合 schema
+
+**Run**：`runs/20261129-203602-5c1f33`
+**结果**：`SCHEMA_VIOLATION`，`attempts=3`、`replans=1`、65,543 tokens
+
+计划 3 步，窗口固定 10 分钟；第一次重规划的原因是测试用 H2 `DATEADD` 模拟时间、实现打算用内存时间戳，二者不一致。之后 coder 连续 3 次输出不合法（没有产出可应用的 edits），终止。
+
+**含义**：协议自锁（授权、bootstrap 坏测试、测试只读）已修；当前失败回到“模型输出稳定性”——同一任务的结构化输出连续失败。这属于能力边界，不再加机制。
