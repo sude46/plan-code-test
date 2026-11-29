@@ -117,7 +117,7 @@ function checkStagePolicy(
   if (op !== "create" && !createdByRun) {
     return `bootstrap 阶段不允许 ${op} 已有测试文件：${relPath}`;
   }
-  if (exists) {
+  if (exists && !createdByRun) {
     return `bootstrap 阶段不允许覆盖已有测试文件：${relPath}`;
   }
   return undefined;
