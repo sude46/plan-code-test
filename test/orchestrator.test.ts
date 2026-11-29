@@ -179,8 +179,8 @@ test("orchestrator：两次都失败且 replans=0 → 判 TEST_FAILED，工作�
 
     assert.equal(result.verdict, "fail");
     assert.equal(result.terminatedReason, "TEST_FAILED");
-    // 增量修复：失败后保留最后一次改动，不再 reset 回基线
-    assert.equal(await readFile(join(result.workPath, "src", "math.ts"), "utf8"), "export const add = (a: number, b: number): number => a / b;\n");
+    // 增量修复：重试不回到最初基线；最终失败时回到本次尝试基线（第一次错误改动仍保留）
+    assert.equal(await readFile(join(result.workPath, "src", "math.ts"), "utf8"), "export const add = (a: number, b: number): number => a * b;\n");
   });
 });
 
