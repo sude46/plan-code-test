@@ -10,7 +10,8 @@
           "from": "evals/off-by-one/clamp.hidden.test.ts",
           "to": "test/clamp.hidden.test.ts"
         }
-      ]
+      ],
+      "difficulty": "simple"
     },
     {
       "id": "async-config",
@@ -22,7 +23,8 @@
           "from": "evals/async-config/config.hidden.test.ts",
           "to": "test/config.hidden.test.ts"
         }
-      ]
+      ],
+      "difficulty": "simple"
     },
     {
       "id": "wzry-new-heroes",
@@ -48,7 +50,8 @@
           "from": "evals/wzry/test_new_heroes.py",
           "to": "tests/test_new_heroes.py"
         }
-      ]
+      ],
+      "difficulty": "hard"
     }
   ]
 }

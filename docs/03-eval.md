@@ -8,7 +8,7 @@
 | :--- | :--- | :--- |
 | T1 | creator：竖屏浏览缺评论入口 | 基线不可自动化（前端无测试，`npm run build` 只证明能编译） |
 | T2 | creator：新增关注用户 | 基线已确认绿（`mvn test`），缺验收断言 |
-| T3 | wzry-rag：16 个未收录新英雄补技能知识 | **已接入**（基线绿、隐藏断言在基线为红），尚未跑完整 agent |
+| T3 | wzry-rag：16 个未收录新英雄补技能知识 | **已接入**，多轮重跑均失败（见 3.3） |
 | T4 | 玩具：off-by-one（clamp 边界） | **已接入并跑通** |
 | T5 | 玩具：同步改异步（loadConfig） | **已接入并跑通** |
 
@@ -44,6 +44,16 @@ PATH="$HOME/.local/node/24/bin:$PATH" node src/cli.ts eval
 | async-config | pass | `runs/20261129-120459-2e15ab` |
 
 成功率 2/2。命令退出码 0。
+
+按难度分层（2026-11-29）：
+
+| 层级 | 结果 |
+| :--- | :--- |
+| 简单（T4/T5） | 2/2 |
+| 中等（T1） | 未纳入（前端无测试，判据不成立） |
+| 困难（T3） | 0/1（见 3.3） |
+
+评测输出已按 `difficulty` 字段分层统计，不再只给总数。
 
 ### T4 off-by-one
 
@@ -95,13 +105,28 @@ python -m pytest -q tests/test_new_heroes.py
 
 这满足「红-绿」前提：基线绿、隐藏断言红。
 
-### 3.3 T3 首跑结果（2026-11-29）
+### 3.3 T3 最终结果（2026-11-29，maxSteps=12 实验）
 
 ```bash
 node src/cli.ts eval --task wzry-new-heroes
 ```
 
-结果（加入 generate + append + OUTPUT_TOO_LARGE 后重跑）：**fail**，`INFO_INSUFFICIENT`，run `runs/20261129-135212-00b1b8`，成功率 0/1。
+最终跑（`maxSteps=12`、`maxReplans=2`、默认 coder）：
+
+```
+[eval] wzry-new-heroes: agent run fail (INFO_INSUFFICIENT)
+run: runs/20261129-140611-5d4ad7
+```
+
+**关键观察：首次计划确实拆出了 skeleton。** 首个 `plan_proposed` 共 9 步：
+
+- 3 个 bootstrap（测试拆成三步）
+- **3 个 feature（`ingest/parse_details.py` 拆成三步）**
+- 2 个 generate + 1 个 verify
+
+也就是说，提示词生效了，不是“没拆”。但执行到后续步骤仍然 `INFO_INSUFFICIENT`（`attempts=1`、`replans=2`）。
+
+**结论**：`skeleton + append` 拆分有效，但单文件 >80 行的生成，当前模型 + 协议仍做不到。默认 `maxSteps` **不改**（实验未通过）。
 
 过程：
 1. 第一次（`runs/20261129-130211-0d4a2e`）planner 直接排 feature 改 `docs.jsonl`，coder 返回 `needMoreInfo`，暴露“缺少生成型步骤”。

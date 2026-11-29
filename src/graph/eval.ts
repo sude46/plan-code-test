@@ -28,6 +28,7 @@ const evalTaskSchema = z.strictObject({
   repo: z.string().min(1),
   task: z.string().min(1),
   verify: z.string().min(1),
+  difficulty: z.enum(["simple", "medium", "hard"]).optional(),
   hidden: z.array(hiddenFileSchema).optional(),
   /** 复制任务仓库时排除的目录（相对仓库根）。 */
   exclude: z.array(z.string()).optional(),
@@ -41,6 +42,7 @@ export type EvalTask = z.infer<typeof evalTaskSchema>;
 
 export interface EvalOutcome {
   id: string;
+  difficulty?: "simple" | "medium" | "hard";
   verdict: "pass" | "fail";
   reason: string;
   runId?: string;
@@ -105,6 +107,7 @@ export async function runEval(options: RunEvalOptions): Promise<EvalOutcome[]> {
     if (!baseline.passed) {
       outcomes.push({
         id: task.id,
+        difficulty: task.difficulty,
         verdict: "fail",
         reason: "基线不绿，任务不收（01-criteria §5）",
       });
@@ -132,6 +135,7 @@ export async function runEval(options: RunEvalOptions): Promise<EvalOutcome[]> {
     if (result.verdict !== "pass") {
       outcomes.push({
         id: task.id,
+        difficulty: task.difficulty,
         verdict: "fail",
         reason: `agent run 未通过（${result.terminatedReason ?? "unknown"}）`,
         runId: result.runId,
@@ -157,6 +161,7 @@ export async function runEval(options: RunEvalOptions): Promise<EvalOutcome[]> {
 
     outcomes.push({
       id: task.id,
+      difficulty: task.difficulty,
       verdict: hiddenResult.passed ? "pass" : "fail",
       reason: hiddenResult.passed ? "验收通过" : "agent 改动未通过隐藏断言",
       runId: result.runId,
@@ -190,6 +195,14 @@ async function gitInit(dir: string): Promise<void> {
 
 export function formatEvalTable(outcomes: readonly EvalOutcome[]): string {
   const passed = outcomes.filter((outcome) => outcome.verdict === "pass").length;
+  const byDifficulty = new Map<string, { pass: number; total: number }>();
+  for (const outcome of outcomes) {
+    const layer = outcome.difficulty ?? "unrated";
+    const entry = byDifficulty.get(layer) ?? { pass: 0, total: 0 };
+    entry.total += 1;
+    if (outcome.verdict === "pass") entry.pass += 1;
+    byDifficulty.set(layer, entry);
+  }
   const lines = [
     "| 任务 | 结果 | 说明 | run |",
     "| :--- | :--- | :--- | :--- |",
@@ -198,7 +211,10 @@ export function formatEvalTable(outcomes: readonly EvalOutcome[]): string {
         `| ${outcome.id} | ${outcome.verdict} | ${outcome.reason} | ${outcome.runId ?? "-"} |`,
     ),
     "",
-    `成功率：${passed}/${outcomes.length}`,
+    `成功率（总）：${passed}/${outcomes.length}`,
+    ...[...byDifficulty.entries()].map(
+      ([layer, entry]) => `成功率（${layer}）：${entry.pass}/${entry.total}`,
+    ),
   ];
   return lines.join("\n");
 }

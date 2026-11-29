@@ -126,6 +126,22 @@
 
 **结论**：模型档位不是瓶颈；skeleton+append 的拆法会让步数超过默认预算。按约定不继续加机制，下一步只做“调大 maxSteps”的实验，仍失败就如实记录边界。
 
+## 案例 8（终局）：拆出了 skeleton，仍然产不完
+
+**Run**：`runs/20261129-140611-5d4ad7`（`maxSteps=12`、`maxReplans=2`、`--allow-unisolated`）
+**终止原因**：`INFO_INSUFFICIENT`，`attempts=1`、`replans=2`
+
+| seq | 事件 | 关键数据 |
+| --- | --- | --- |
+| 2 | `plan_proposed` | **9 步**：3 bootstrap + 3 feature（同一文件拆 3 段）+ 2 generate + verify |
+| 10 | `verdict` | bootstrap pass，`redGreen=10` |
+| 14 | `verdict` | step-2 feature pass |
+| 24 | `run_finished` | `reason=INFO_INSUFFICIENT` |
+
+**结论**：拆分提示词有效（首计划就拆出 3 段），但模型仍无法完成后续 `append` 段落。按约定停止加机制，判定为“**单文件 >80 行生成，当前模型 + 协议做不到**”。
+
+这一条就是边界本身，不再用新机制去绕。
+
 ## 结论
 
 - 三次失败都不是“模型乱来”，而是**授权边界**与**测试只读**碰撞；守卫与错误码分类按设计生效。
