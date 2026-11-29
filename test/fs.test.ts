@@ -286,3 +286,13 @@ test("writeFileTool：按行替换（lineStart/lineEnd 含首尾）", async () =
     );
   });
 });
+
+test("writeFileTool：合法 Python 新文件通过 lint", async () => {
+  await withRepo(async (repo) => {
+    await writeFileTool({
+      repoRoot: repo, authorizedFiles: ["src/good.py"], stage: "feature",
+      edit: { path: "src/good.py", op: "create", newText: "def f():\n    return 1\n", reason: "合法" },
+    });
+    assert.match(await readFile(join(repo, "src", "good.py"), "utf8"), /return 1/);
+  });
+});

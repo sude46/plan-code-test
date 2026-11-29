@@ -191,7 +191,7 @@ async function lintOrRestore(
   const command = lintCommand(relPath);
   if (command === undefined) return;
   try {
-    await exec(command[0] as string, command.slice(1), { timeout: 10_000, maxBuffer: 1_000_000 });
+    await exec(command[0] as string, [...command.slice(1), absPath], { timeout: 10_000, maxBuffer: 1_000_000 });
   } catch (error) {
     if (original === undefined) {
       await rm(absPath, { force: true });

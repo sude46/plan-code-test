@@ -58,7 +58,7 @@ export const planStepSchema = z.strictObject({
     .max(MAX_FILES_PER_STEP, `单个 step 最多 ${MAX_FILES_PER_STEP} 个文件`),
   intent: z.string().min(1, "intent 不能为空"),
   /** 计划期预估新增行数；≤60 允许 ≤3 文件，>60 必须 ≤1 且拆步。 */
-  estNewLines: z.number().int("estNewLines 必须是整数").positive("estNewLines 必须 > 0"),
+  estNewLines: z.number().int("estNewLines 必须是整数").nonnegative("estNewLines 不能为负"),
   verify: z.array(z.string().min(1, "verify 命令不能为空")).optional(),
   /** 仅 generate：argv 数组，不走 shell。 */
   command: z.array(z.string().min(1)).min(1, "command 不能为空数组").optional(),
