@@ -98,6 +98,8 @@ interface Context {
   repoFiles: readonly string[];
   /** planner 给的全局约束，重试时必须原样带给 coder。 */
   constraints: string[];
+  completed: string[];
+  lastGoodSha: string;
   emit: (type: EventType, data: Record<string, unknown>) => Promise<void>;
 }
 
@@ -146,6 +148,8 @@ export async function runTask(input: RunTaskInput): Promise<RunResult> {
     tracking: { created: new Set(), hashes: new Map() },
     repoFiles: inventory.files.map((file) => file.path),
     constraints: [],
+    completed: [],
+    lastGoodSha: workspace.baselineSha,
     emit,
   };
 
@@ -236,9 +240,6 @@ async function planNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
       return failed(run, run.lastFailure?.code ?? "BUDGET_EXHAUSTED");
     }
     run = bumpReplan(run);
-    await resetHard(ctx.workspace.workPath, ctx.workspace.baselineSha);
-    ctx.tracking.created.clear();
-    ctx.tracking.hashes.clear();
     await ctx.emit("replan", {
       code: run.lastFailure?.code ?? "TEST_FAILED",
       replans: run.replans,
@@ -485,12 +486,28 @@ async function testNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
     };
   }
 
-  const verifyResult = await ctx.input.tester.verify({
-    repoPath: ctx.workspace.workPath,
-    command: ctx.verifyCommand,
-    allowedCommands: [ctx.verifyCommand],
-    timeoutMs: ctx.input.config.verify.timeoutMs,
-  });
+  const acceptance =
+    step.kind === "bootstrap" || step.kind === "verify" || isFinal
+      ? [ctx.verifyCommand]
+      : stepVerify;
+  const results = [];
+  for (const command of acceptance) {
+    results.push(
+      await ctx.input.tester.verify({
+        repoPath: ctx.workspace.workPath,
+        command,
+        allowedCommands: [command],
+        timeoutMs: ctx.input.config.verify.timeoutMs,
+      }),
+    );
+  }
+  const verifyResult = {
+    command: acceptance.join(" && "),
+    exitCode: results.find((item) => !item.passed)?.exitCode ?? 0,
+    passed: results.every((item) => item.passed),
+    failures: results.flatMap((item) => item.failures),
+    durationMs: results.reduce((sum, item) => sum + item.durationMs, 0),
+  };
   await ctx.emit("test_run", {
     stepId: step.id,
     command: verifyResult.command,
@@ -521,28 +538,8 @@ async function testNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
     code: failure?.code ?? null,
   });
 
-  const decision = decideAfterTest({ ...run, lastFailure: failure }, ctx.limits);
-
-  if (decision.next === "done") {
-    await commitAll(ctx.workspace.workPath, `done: ${step.id}`);
-    return { run: { ...run, status: "done" }, next: "done" };
-  }
-  if (decision.next === "failed") {
-    await resetHard(ctx.workspace.workPath, state.attemptBase);
-    return failed(run, decision.code);
-  }
-  if (decision.next === "plan") {
-    return { run: { ...run, lastFailure: failure }, next: "plan" };
-  }
-
   if (failure !== undefined) {
-    // 增量修复：TEST_FAILED/COMPILE_ERROR 保留已写文件，不 reset 回基线
-    if (failure.code !== "TEST_FAILED" && failure.code !== "COMPILE_ERROR") {
-      await resetHard(ctx.workspace.workPath, state.attemptBase);
-    }
-    const next = failure.code === "TEST_FAILED" || failure.code === "COMPILE_ERROR"
-      ? (run.attempts < ctx.limits.maxAttemptsPerStep ? "code" : "failed")
-      : routeFailure(run, failure.code, ctx.limits);
+    const next = routeFailure(run, failure.code, ctx.limits);
     await ctx.emit("retry", {
       stepId: step.id,
       code: failure.code,
@@ -553,10 +550,20 @@ async function testNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
     return { run: { ...run, lastFailure: failure }, next };
   }
 
+  ctx.lastGoodSha = await commitAll(ctx.workspace.workPath, `step: ${step.id}`);
+  ctx.completed.push(`${step.id}: ${step.title}`);
+
+  const decision = decideAfterTest({ ...run, lastFailure: undefined }, ctx.limits);
+
+  if (decision.next === "done") {
+    await commitAll(ctx.workspace.workPath, `done: ${step.id}`);
+    return { run: { ...run, status: "done" }, next: "done" };
+  }
+
   return {
     run: {
       ...run,
-      cursor: decision.cursor ?? run.cursor + 1,
+      cursor: decision.next === "code" ? (decision.cursor ?? run.cursor + 1) : run.cursor + 1,
       attempts: 0,
       lastFailure: undefined,
       status: "coding",
@@ -647,15 +654,14 @@ function routeFailure(
   code: FailureCode,
   limits: { maxAttemptsPerStep: number; maxReplans: number },
 ): NextAction {
-  if (code === "INFO_INSUFFICIENT") {
+  // 唯一失败入口：只有结构性失败才回 planner；测试/编译失败用尽 attempts 直接终止
+  if (code === "INFO_INSUFFICIENT" || code === "NO_PROGRESS" || code === "CONTEXT_OVERFLOW") {
     return run.replans < limits.maxReplans ? "plan" : "failed";
   }
-  if (code === "TOOL_DENIED") {
-    return run.attempts < 1 ? "code" : "failed";
+  if (code === "TOOL_DENIED" || code === "SCRIPT_FAILED") {
+    return run.attempts < limits.maxAttemptsPerStep ? "code" : "failed";
   }
-  if (run.attempts < limits.maxAttemptsPerStep) return "code";
-  if (run.replans < limits.maxReplans) return "plan";
-  return "failed";
+  return run.attempts < limits.maxAttemptsPerStep ? "code" : "failed";
 }
 
 function failed(run: RunState, code: FailureCode): Partial<GraphState> {

@@ -13,6 +13,8 @@ export interface PlannerInput {
   task: string;
   repoPath: string;
   inventory: RepoInventory;
+  /** 已完成步骤（冻结，重规划时不得重排）。 */
+  completed?: readonly string[];
 }
 
 export interface Planner {
