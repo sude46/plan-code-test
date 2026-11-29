@@ -157,9 +157,14 @@ test("orchestrator：第一次改错 → 测试失败 → 回滚重试 → 第�
 test("orchestrator：两次都失败且 replans=0 → 判 TEST_FAILED，工作副本被回滚", async () => {
   await withFixture(async ({ repo, root }) => {
     const config = configFor(root, { maxReplans: 0 });
-    const bad = {
+    const bad1 = {
       edits: [
         { path: "src/math.ts", op: "replace", oldText: "a - b", newText: "a * b", reason: "改错" },
+      ],
+    };
+    const bad2 = {
+      edits: [
+        { path: "src/math.ts", op: "replace", oldText: "a * b", newText: "a / b", reason: "还错" },
       ],
     };
     const result = await runTask({
@@ -168,14 +173,14 @@ test("orchestrator：两次都失败且 replans=0 → 判 TEST_FAILED，工作�
       mode: "isolated",
       config,
       planner: new ScriptedPlanner([PLAN]),
-      coder: new ScriptedCoder({ "step-1": [bad, bad] }),
+      coder: new ScriptedCoder({ "step-1": [bad1, bad2] }),
       tester: createCommandTester(),
     });
 
     assert.equal(result.verdict, "fail");
     assert.equal(result.terminatedReason, "TEST_FAILED");
     // 增量修复：失败后保留最后一次改动，不再 reset 回基线
-    assert.equal(await readFile(join(result.workPath, "src", "math.ts"), "utf8"), "export const add = (a: number, b: number): number => a * b;\n");
+    assert.equal(await readFile(join(result.workPath, "src", "math.ts"), "utf8"), "export const add = (a: number, b: number): number => a / b;\n");
   });
 });
 
