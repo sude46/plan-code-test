@@ -96,6 +96,8 @@ interface Context {
   startedAt: number;
   tracking: CreatedFiles;
   repoFiles: readonly string[];
+  /** planner 给的全局约束，重试时必须原样带给 coder。 */
+  constraints: string[];
   emit: (type: EventType, data: Record<string, unknown>) => Promise<void>;
 }
 
@@ -143,6 +145,7 @@ export async function runTask(input: RunTaskInput): Promise<RunResult> {
     startedAt: Date.now(),
     tracking: { created: new Set(), hashes: new Map() },
     repoFiles: inventory.files.map((file) => file.path),
+    constraints: [],
     emit,
   };
 
@@ -265,6 +268,7 @@ async function planNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
     return failed(run, "BUDGET_EXHAUSTED");
   }
 
+  ctx.constraints = [...plan.constraints];
   return {
     run: restartWithPlan(run, plan.steps),
     next: "code",
@@ -315,7 +319,7 @@ async function codeNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
       task: ctx.input.task,
       repoPath: ctx.workspace.workPath,
       step,
-      constraints: [],
+      constraints: ctx.constraints,
       attempt: run.attempts,
       repoFiles: ctx.repoFiles,
       isContinuation: run.plan
@@ -463,6 +467,23 @@ async function testNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
   let run = state.run;
   const step = run.plan[run.cursor];
   if (step === undefined) return failed(run, "BUDGET_EXHAUSTED");
+
+  // 中间 feature 步不跑全量验收：只有 verify 步、最后一步、或自带 verify 的步才跑。
+  const isFinal = run.cursor === run.plan.length - 1;
+  const stepVerify = step.verify ?? [];
+  if (step.kind === "feature" && !isFinal && stepVerify.length === 0) {
+    await ctx.emit("verdict", { stepId: step.id, verdict: "pass", skippedAcceptance: true });
+    return {
+      run: {
+        ...run,
+        cursor: run.cursor + 1,
+        attempts: 0,
+        lastFailure: undefined,
+        status: "coding",
+      },
+      next: "code",
+    };
+  }
 
   const verifyResult = await ctx.input.tester.verify({
     repoPath: ctx.workspace.workPath,
