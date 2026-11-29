@@ -6,9 +6,9 @@
 
 | 编号 | 来源 | 状态 |
 | :--- | :--- | :--- |
-| T1 | creator：竖屏浏览缺评论入口 | 待 human 确认验收命令 |
-| T2 | creator：新增关注用户 | 待 human 确认验收命令 |
-| T3 | wzry-rag：新增最新数据 | 待 human 确认验收命令（`pytest -q` 需先确认基线绿） |
+| T1 | creator：竖屏浏览缺评论入口 | 基线不可自动化（前端无测试，`npm run build` 只证明能编译） |
+| T2 | creator：新增关注用户 | 基线已确认绿（`mvn test`），缺验收断言 |
+| T3 | wzry-rag：新增最新数据 | 基线已确认绿（`pytest -q`，23 项），缺验收断言 |
 | T4 | 玩具：off-by-one（clamp 边界） | **已接入并跑通** |
 | T5 | 玩具：同步改异步（loadConfig） | **已接入并跑通** |
 
@@ -67,6 +67,16 @@ PATH="$HOME/.local/node/24/bin:$PATH" node src/cli.ts eval
 - agent run 未 pass → 任务失败（记录 `runId` 与 `terminatedReason`）。
 - agent run pass 后，把隐藏断言复制进工作副本再跑验收命令；通过才算成功。
 - 逐任务结果见 `runs/*/run.jsonl`，可用 `node src/cli.ts replay <runId>` 回放。
+
+## 3.1 T1–T3 基线实测（2026-11-29）
+
+| 任务 | 命令 | 结果 |
+| :--- | :--- | :--- |
+| T2 | `cd backend && mvn -q -s maven-settings.xml test`（在 `/tmp` 副本里跑） | 退出码 0，约 70s，Spring Boot 3.5 + H2 |
+| T3 | `cd ~/wzry-rag && .venv/bin/python -m pytest -q -p no:cacheprovider` | 退出码 0，23 项通过，pytest 9.1.1 |
+| T1 | 无测试；前端 `npm run build` 需先 `npm ci`，且构建通过不代表 UI 行为正确 | 不纳入自动评测 |
+
+T2/T3 目前**不能**接入自动评测：仓库现有测试不覆盖“新增关注用户”“新增最新数据”，没有隐藏断言就无法区分“真的做了”和“什么都没做”（01-criteria 的防自证要求）。
 
 ## 4. 已知局限
 
