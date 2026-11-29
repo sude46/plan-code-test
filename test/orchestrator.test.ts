@@ -361,3 +361,34 @@ test("重规划保留已完成的 bootstrap 与 H1，不回到仓库起点", asy
     assert.match(String(replanEvent?.data.reason ?? ""), /需要更多信息/);
   });
 });
+
+test("authorize：先申请、批准后再写（两段式）", async () => {
+  await withFixture(async ({ repo, root }) => {
+    await writeFile(join(repo, "src", "extra.ts"), "export const e = 0;\n");
+    await git(repo, "add", "-A");
+    await git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "extra");
+    const config = configFor(root, {}, "node -e \"process.exit(0)\"");
+    const result = await runTask({
+      task: "写 src/b.ts",
+      repoPath: repo,
+      mode: "isolated",
+      config,
+      planner: new ScriptedPlanner([{
+        steps: [{ id: "s1", kind: "feature", title: "写", files: ["src/math.ts"], intent: "写", estNewLines: 10 }],
+        constraints: [],
+        assumptions: [],
+      }]),
+      coder: new ScriptedCoder({
+        s1: [
+          { edits: [], authorize: ["src/extra.ts"] },
+          { edits: [{ path: "src/extra.ts", op: "replace", oldText: "0", newText: "1", reason: "写" }] },
+        ],
+      }),
+      tester: createCommandTester(),
+    });
+    assert.equal(result.verdict, "pass");
+    assert.equal(await readFile(join(result.workPath, "src", "extra.ts"), "utf8"), "export const e = 1;\n");
+    const events = await readEvents(result.runPath);
+    assert.ok(events.some((event) => event.type === "authorize" && (event.data.accepted as unknown[] | undefined)?.length === 1));
+  });
+});

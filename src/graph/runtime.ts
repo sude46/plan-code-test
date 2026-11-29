@@ -330,7 +330,7 @@ async function codeNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
 
   let codeFailure: FailureCode | null = null;
   try {
-    const result = await ctx.input.coder.code({
+    let result = await ctx.input.coder.code({
       task: ctx.input.task,
       repoPath: ctx.workspace.workPath,
       step,
@@ -371,6 +371,20 @@ async function codeNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
           accepted: decision.accepted,
           rejected: decision.rejected,
         });
+        // 两段式：只申请、没写代码 → 批准后立即再问一次
+        if (result.edits.length === 0 && decision.accepted.length > 0) {
+          result = await ctx.input.coder.code({
+            task: ctx.input.task,
+            repoPath: ctx.workspace.workPath,
+            step,
+            constraints: [...ctx.constraints, `已授权：${decision.accepted.join(", ")}；请直接输出 edits`],
+            attempt: run.attempts,
+            repoFiles: ctx.repoFiles,
+            isContinuation: run.plan
+              .slice(0, run.cursor)
+              .some((previous) => previous.files.some((file) => step.files.includes(file))),
+          });
+        }
       }
       const authorizedFiles = [...step.files, ...(ctx.extraAuthorized.get(step.id) ?? [])];
       for (const edit of codeFailure === "OUTPUT_TOO_LARGE" ? [] : result.edits) {
