@@ -6,6 +6,10 @@
  */
 import { mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+
+const exec = promisify(execFile);
 import { dirname, join, resolve } from "node:path";
 
 import type { Edit, FailureCode, StepKind } from "../protocol/schema.ts";
@@ -170,6 +174,43 @@ export interface WriteFileInput {
   tracking?: CreatedFiles;
 }
 
+/** 写入后立刻语法检查；失败则回滚（SWE-agent 的 lint guardrail）。 */
+async function lintOrRestore(
+  absPath: string,
+  relPath: string,
+  original: string | undefined,
+): Promise<void> {
+  const command = lintCommand(relPath);
+  if (command === undefined) return;
+  try {
+    await exec(command[0] as string, command.slice(1), { timeout: 10_000, maxBuffer: 1_000_000 });
+  } catch (error) {
+    if (original === undefined) {
+      await rm(absPath, { force: true });
+      throw new ToolError("COMPILE_ERROR", `语法检查失败，已删除新文件 ${relPath}：${lintMessage(error)}`);
+    }
+    await writeFile(absPath, original, "utf8");
+    throw new ToolError("COMPILE_ERROR", `语法检查失败，已回滚 ${relPath}：${lintMessage(error)}`);
+  }
+}
+
+function lintCommand(relPath: string): string[] | undefined {
+  if (relPath.endsWith(".py")) {
+    return [
+      "python3",
+      "-c",
+      "import sys;compile(open(sys.argv[1], encoding='utf-8').read(), sys.argv[1], 'exec')",
+    ];
+  }
+  if (/\.(cjs|mjs|js)$/.test(relPath)) return ["node", "--check"];
+  return undefined;
+}
+
+function lintMessage(error: unknown): string {
+  const err = error as { stderr?: string; message?: string };
+  return (err.stderr ?? err.message ?? "").trim().slice(0, 800);
+}
+
 export async function writeFileTool(input: WriteFileInput): Promise<void> {
   const { edit } = input;
   const outcome = await guardWrite({
@@ -186,10 +227,13 @@ export async function writeFileTool(input: WriteFileInput): Promise<void> {
   const absPath = resolve(input.repoRoot, outcome.relPath);
   const tracking = input.tracking;
 
+  const original = edit.op === "create" ? undefined : await readFile(absPath, "utf8").catch(() => undefined);
+
   if (edit.op === "create") {
     const content = edit.newText ?? "";
     await mkdir(dirname(absPath), { recursive: true });
     await writeFile(absPath, content, "utf8");
+    await lintOrRestore(absPath, outcome.relPath, original);
     tracking?.created.add(outcome.relPath);
     tracking?.hashes.set(outcome.relPath, sha256(content));
     return;
@@ -205,6 +249,7 @@ export async function writeFileTool(input: WriteFileInput): Promise<void> {
     }
     const next = current + (edit.newText ?? "");
     await writeFile(absPath, next, "utf8");
+    await lintOrRestore(absPath, outcome.relPath, original);
     tracking.hashes.set(outcome.relPath, sha256(next));
     return;
   }
@@ -242,6 +287,7 @@ export async function writeFileTool(input: WriteFileInput): Promise<void> {
   const index = candidates[0]?.index ?? 0;
   const next = current.slice(0, index) + (edit.newText ?? "") + current.slice(index + oldText.length);
   await writeFile(absPath, next, "utf8");
+  await lintOrRestore(absPath, outcome.relPath, original);
   if (tracking?.created.has(outcome.relPath)) {
     tracking.hashes.set(outcome.relPath, sha256(next));
   }

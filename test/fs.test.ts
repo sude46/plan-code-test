@@ -226,3 +226,35 @@ test("writeFileTool：append 未 create 过的文件直接拒绝", async () => {
     );
   });
 });
+
+test("writeFileTool：Python 语法错误 → COMPILE_ERROR 并删除新文件", async () => {
+  await withRepo(async (repo) => {
+    await assert.rejects(
+      () =>
+        writeFileTool({
+          repoRoot: repo, authorizedFiles: ["src/bad.py"], stage: "feature",
+          edit: { path: "src/bad.py", op: "create", newText: "def f(:\n", reason: "坏语法" },
+        }),
+      (error: unknown) => error instanceof ToolError && error.code === "COMPILE_ERROR",
+    );
+    await assert.rejects(() => readFile(join(repo, "src", "bad.py"), "utf8"));
+  });
+});
+
+test("writeFileTool：改坏已有 Python 文件 → 回滚原文", async () => {
+  await withRepo(async (repo) => {
+    await writeFile(join(repo, "src", "ok.py"), "def f():\n    return 1\n");
+    await assert.rejects(
+      () =>
+        writeFileTool({
+          repoRoot: repo, authorizedFiles: ["src/ok.py"], stage: "feature",
+          edit: {
+            path: "src/ok.py", op: "replace",
+            oldText: "return 1", newText: "return (", reason: "改坏",
+          },
+        }),
+      (error: unknown) => error instanceof ToolError && error.code === "COMPILE_ERROR",
+    );
+    assert.equal(await readFile(join(repo, "src", "ok.py"), "utf8"), "def f():\n    return 1\n");
+  });
+});
