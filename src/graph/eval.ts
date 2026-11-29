@@ -15,6 +15,7 @@ import { z } from "zod";
 
 import type { Config } from "../config.ts";
 import { runTask } from "./runtime.ts";
+import { detectSelfCheckCommand } from "../context/verify.ts";
 import { runCommandTool } from "../tools/exec.ts";
 import type { Coder, Planner, Tester } from "../roles/types.ts";
 
@@ -130,6 +131,11 @@ export async function runEval(options: RunEvalOptions): Promise<EvalOutcome[]> {
     const taskConfig: Config = {
       ...options.config,
       verify: { ...options.config.verify, command: task.verify },
+      limits: {
+        ...options.config.limits,
+        selfCheckCommand:
+          options.config.limits.selfCheckCommand ?? (await detectSelfCheckCommand(source)),
+      },
       runsDir,
     };
 

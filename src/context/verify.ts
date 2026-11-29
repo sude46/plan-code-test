@@ -18,6 +18,23 @@ export async function detectVerifyCommand(repoPath: string): Promise<string | un
   return undefined;
 }
 
+/** 自检命令：比全量验收便宜，用于“改完先看一眼”。 */
+export async function detectSelfCheckCommand(repoPath: string): Promise<string | undefined> {
+  if ((await read(join(repoPath, "backend", "pom.xml"))) !== undefined) {
+    return "mvn -q -o -f backend/pom.xml compile";
+  }
+  if ((await read(join(repoPath, "pom.xml"))) !== undefined) {
+    return "mvn -q -o compile";
+  }
+  if ((await read(join(repoPath, "tsconfig.json"))) !== undefined) {
+    return "npx tsc --noEmit";
+  }
+  if ((await read(join(repoPath, "pyproject.toml"))) !== undefined) {
+    return "python3 -m compileall -q agent ingest scripts api";
+  }
+  return undefined;
+}
+
 async function read(path: string): Promise<string | undefined> {
   try {
     return await readFile(path, "utf8");

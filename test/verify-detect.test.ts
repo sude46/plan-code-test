@@ -4,7 +4,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { detectVerifyCommand } from "../src/context/verify.ts";
+import { detectSelfCheckCommand, detectVerifyCommand } from "../src/context/verify.ts";
 
 async function withDir(fn: (dir: string) => Promise<void>): Promise<void> {
   const dir = await mkdtemp(join(tmpdir(), "pct-verify-"));
@@ -43,5 +43,20 @@ test("detectVerifyCommand：pom.xml 与 pyproject", async () => {
 test("detectVerifyCommand：都没有时返回 undefined", async () => {
   await withDir(async (dir) => {
     assert.equal(await detectVerifyCommand(dir), undefined);
+  });
+});
+
+test("detectSelfCheckCommand：Java / TS / Python", async () => {
+  await withDir(async (dir) => {
+    await writeFile(join(dir, "pom.xml"), "<project/>");
+    assert.equal(await detectSelfCheckCommand(dir), "mvn -q -o compile");
+  });
+  await withDir(async (dir) => {
+    await writeFile(join(dir, "tsconfig.json"), "{}");
+    assert.equal(await detectSelfCheckCommand(dir), "npx tsc --noEmit");
+  });
+  await withDir(async (dir) => {
+    await writeFile(join(dir, "pyproject.toml"), "[project]");
+    assert.match((await detectSelfCheckCommand(dir)) ?? "", /compileall/);
   });
 });
