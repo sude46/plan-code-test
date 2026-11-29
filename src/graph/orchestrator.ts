@@ -6,7 +6,7 @@
 import { join } from "node:path";
 
 import type { Config } from "../config.ts";
-import { classifyVerifyFailure, decideAfterTest, FAILURE_POLICY } from "./decide.ts";
+import { classifyVerifyFailure, decideAfterTest } from "./decide.ts";
 import {
   bumpAttempt,
   bumpReplan,
@@ -244,7 +244,6 @@ export async function runTask(input: RunTaskInput): Promise<RunResult> {
         return fail(codeFailure);
       }
 
-      const policy = FAILURE_POLICY[codeFailure];
       if (state.attempts < limits.maxAttemptsPerStep) {
         await log.append("retry", {
           stepId: step.id,
@@ -254,7 +253,7 @@ export async function runTask(input: RunTaskInput): Promise<RunResult> {
         });
         continue;
       }
-      if (policy.countsReplan !== false && state.replans < limits.maxReplans) {
+      if (state.replans < limits.maxReplans) {
         if (await replan(codeFailure)) continue;
       }
       return fail(codeFailure);

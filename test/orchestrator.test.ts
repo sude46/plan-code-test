@@ -1,0 +1,199 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { promisify } from "node:util";
+
+import type { Config } from "../src/config.ts";
+import { runTask } from "../src/graph/orchestrator.ts";
+import { readEvents } from "../src/log/events.ts";
+import { ScriptedCoder, ScriptedPlanner } from "../src/roles/scripted.ts";
+import { createCommandTester } from "../src/roles/tester.ts";
+import type { Plan } from "../src/protocol/schema.ts";
+
+const exec = promisify(execFile);
+
+const gitEnv = {
+  GIT_AUTHOR_NAME: "tester",
+  GIT_AUTHOR_EMAIL: "t@example.test",
+  GIT_COMMITTER_NAME: "tester",
+  GIT_COMMITTER_EMAIL: "t@example.test",
+  GIT_CONFIG_NOSYSTEM: "1",
+  HOME: "/tmp",
+};
+
+async function git(cwd: string, ...args: string[]): Promise<void> {
+  await exec("git", args, { cwd, env: { ...process.env, ...gitEnv } });
+}
+
+const BUGGY_MATH = "export const add = (a: number, b: number): number => a - b;\n";
+const GOOD_MATH = "export const add = (a: number, b: number): number => a + b;\n";
+const MATH_TEST = [
+  'import test from "node:test";',
+  'import assert from "node:assert/strict";',
+  'import { add } from "../src/math.ts";',
+  "",
+  'test("add 2 + 3", () => {',
+  "  assert.equal(add(2, 3), 5);",
+  "});",
+  "",
+].join("\n");
+
+async function withFixture(
+  fn: (paths: { repo: string; root: string }) => Promise<void>,
+): Promise<void> {
+  const root = await mkdtemp(join(tmpdir(), "pct-orch-"));
+  const repo = join(root, "repo");
+  try {
+    await mkdir(join(repo, "src"), { recursive: true });
+    await mkdir(join(repo, "test"), { recursive: true });
+    await writeFile(join(repo, "src", "math.ts"), BUGGY_MATH);
+    await writeFile(join(repo, "test", "add.test.ts"), MATH_TEST);
+    await git(repo, "init", "-b", "main");
+    await git(repo, "add", "-A");
+    await git(repo, "commit", "-m", "baseline");
+    await fn({ repo, root });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+}
+
+function configFor(root: string, overrides: Partial<Config["limits"]> = {}): Config {
+  return {
+    models: {
+      planner: { baseURL: "https://example.test/v1", model: "fake", apiKeyEnv: "FAKE_KEY" },
+      coder: { baseURL: "https://example.test/v1", model: "fake", apiKeyEnv: "FAKE_KEY" },
+      tester: { model: null },
+    },
+    limits: {
+      maxAttemptsPerStep: 2,
+      maxReplans: 1,
+      budgetTokens: 32000,
+      maxSteps: 8,
+      timeoutMs: 60000,
+      ...overrides,
+    },
+    verify: { command: "node --test test/add.test.ts", timeoutMs: 30000 },
+    runsDir: join(root, "runs"),
+  };
+}
+
+const PLAN: Plan = {
+  steps: [
+    { id: "step-1", kind: "feature", title: "修复 add", files: ["src/math.ts"], intent: "让 add 返回和" },
+  ],
+  constraints: [],
+  assumptions: [],
+};
+
+test("orchestrator：第一次改错 → 测试失败 → 回滚重试 → 第二次通过", async () => {
+  await withFixture(async ({ repo, root }) => {
+    const config = configFor(root);
+    const coder = new ScriptedCoder({
+      "step-1": [
+        {
+          edits: [
+            {
+              path: "src/math.ts",
+              op: "replace",
+              oldText: "a - b",
+              newText: "a * b",
+              reason: "第一次改错",
+            },
+          ],
+        },
+        {
+          edits: [
+            {
+              path: "src/math.ts",
+              op: "replace",
+              oldText: "a - b",
+              newText: "a + b",
+              reason: "第二次改对",
+            },
+          ],
+        },
+      ],
+    });
+
+    const result = await runTask({
+      task: "add 2 + 3 应该等于 5",
+      repoPath: repo,
+      mode: "isolated",
+      config,
+      planner: new ScriptedPlanner([PLAN]),
+      coder,
+      tester: createCommandTester(),
+    });
+
+    assert.equal(result.verdict, "pass");
+    assert.equal(result.attempts, 2);
+    assert.equal(await readFile(join(result.workPath, "src", "math.ts"), "utf8"), GOOD_MATH);
+    // 原仓库不受影响
+    assert.equal(await readFile(join(repo, "src", "math.ts"), "utf8"), BUGGY_MATH);
+
+    const events = await readEvents(result.runPath);
+    const types = events.map((event) => event.type);
+    assert.ok(types.includes("retry"), "应记录 retry 事件");
+    const testRuns = events.filter((event) => event.type === "test_run");
+    assert.equal(testRuns.length, 2);
+    assert.equal(testRuns[0]?.data.passed, false);
+    assert.equal(testRuns[1]?.data.passed, true);
+    const finished = events.at(-1);
+    assert.equal(finished?.type, "run_finished");
+    assert.equal(finished?.data.verdict, "pass");
+  });
+});
+
+test("orchestrator：两次都失败且 replans=0 → 判 TEST_FAILED，工作副本被回滚", async () => {
+  await withFixture(async ({ repo, root }) => {
+    const config = configFor(root, { maxReplans: 0 });
+    const bad = {
+      edits: [
+        { path: "src/math.ts", op: "replace", oldText: "a - b", newText: "a * b", reason: "改错" },
+      ],
+    };
+    const result = await runTask({
+      task: "add 2 + 3 应该等于 5",
+      repoPath: repo,
+      mode: "isolated",
+      config,
+      planner: new ScriptedPlanner([PLAN]),
+      coder: new ScriptedCoder({ "step-1": [bad, bad] }),
+      tester: createCommandTester(),
+    });
+
+    assert.equal(result.verdict, "fail");
+    assert.equal(result.terminatedReason, "TEST_FAILED");
+    assert.equal(await readFile(join(result.workPath, "src", "math.ts"), "utf8"), BUGGY_MATH);
+  });
+});
+
+test("orchestrator：越权改文件 → TOOL_DENIED，不会落盘", async () => {
+  await withFixture(async ({ repo, root }) => {
+    const config = configFor(root, { maxReplans: 0, maxAttemptsPerStep: 1 });
+    const result = await runTask({
+      task: "改 math",
+      repoPath: repo,
+      mode: "isolated",
+      config,
+      planner: new ScriptedPlanner([PLAN]),
+      coder: new ScriptedCoder({
+        "step-1": [
+          {
+            edits: [
+              { path: "test/add.test.ts", op: "replace", oldText: "5", newText: "6", reason: "改判据" },
+            ],
+          },
+        ],
+      }),
+      tester: createCommandTester(),
+    });
+
+    assert.equal(result.verdict, "fail");
+    assert.equal(result.terminatedReason, "TOOL_DENIED");
+    assert.equal(await readFile(join(result.workPath, "test", "add.test.ts"), "utf8"), MATH_TEST);
+  });
+});

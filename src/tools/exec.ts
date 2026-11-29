@@ -63,7 +63,9 @@ function spawnCollect(
     const child = spawn(command, {
       cwd,
       shell: true,
-      env: { ...process.env, ...env },
+      // 清掉自身测试运行器的标记：否则嵌套的 `node --test` 会继承 NODE_TEST_CONTEXT，
+      // 以“测试子进程”身份启动，退出码不可信。
+      env: cleanEnv(env),
       stdio: ["ignore", "pipe", "pipe"],
       // 单独进程组：超时时要杀掉 shell 拉起的整个子进程树，否则孙进程会继续跑
       detached: process.platform !== "win32",
@@ -95,6 +97,14 @@ function spawnCollect(
       resolvePromise({ stdout, stderr, exitCode: code, timedOut });
     });
   });
+}
+
+/** 子进程环境：去掉会让验证命令“以为自己是测试子进程”的变量。 */
+function cleanEnv(extra: NodeJS.ProcessEnv | undefined): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env, ...extra };
+  delete env.NODE_TEST_CONTEXT;
+  delete env.NODE_V8_COVERAGE;
+  return env;
 }
 
 /** 超时终止整棵进程树：shell 模式下只 kill shell 会留下孙进程。 */
