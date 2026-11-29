@@ -100,7 +100,8 @@ export async function runScript(input: RunScriptInput): Promise<ScriptResult> {
   await mkdir(join(sandbox, "home"), { recursive: true });
   await mkdir(join(sandbox, "tmp"), { recursive: true });
 
-  const argv = input.network || unisolated ? [...input.command] : ["unshare", "-n", "--", ...input.command];
+  const resolved = await resolveInterpreter(input.command);
+  const argv = input.network || unisolated ? resolved : ["unshare", "-n", "--", ...resolved];
   const started = Date.now();
   const spawned = await spawnCollect(argv, input.repoRoot, input.timeoutMs, {
     ...cleanEnv(input.env),
@@ -153,6 +154,18 @@ export async function runScript(input: RunScriptInput): Promise<ScriptResult> {
     network: input.network,
     unisolated,
   };
+}
+
+/** 有些机器没有 `python`，只有 `python3`；按 argv[0] 做一次别名解析。 */
+async function resolveInterpreter(command: readonly string[]): Promise<string[]> {
+  const first = command[0];
+  if (first === undefined || basename(first) !== "python") return [...command];
+  try {
+    await exec("python3", ["--version"], { timeout: 5000 });
+    return ["python3", ...command.slice(1)];
+  } catch {
+    return [...command];
+  }
 }
 
 function validate(input: RunScriptInput): string | undefined {
