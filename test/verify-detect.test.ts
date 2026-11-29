@@ -49,7 +49,7 @@ test("detectVerifyCommand：都没有时返回 undefined", async () => {
 test("detectSelfCheckCommand：Java / TS / Python", async () => {
   await withDir(async (dir) => {
     await writeFile(join(dir, "pom.xml"), "<project/>");
-    assert.equal(await detectSelfCheckCommand(dir), "mvn -q compile");
+    assert.equal(await detectSelfCheckCommand(dir), "mvn -q test-compile");
   });
   await withDir(async (dir) => {
     await writeFile(join(dir, "tsconfig.json"), "{}");

@@ -20,6 +20,8 @@ export interface GuardInput {
   /** 仓库相对路径；不接受绝对路径。 */
   path: string;
   op: WriteOp;
+  /** 该路径是否由本次 run 新建（bootstrap 可修改/删除自己刚建的测试）。 */
+  createdByRun?: boolean;
 }
 
 export type GuardOutcome =
@@ -68,7 +70,13 @@ export async function guardWrite(input: GuardInput): Promise<GuardOutcome> {
 
   const absPath = resolve(input.repoRoot, normalized);
   const exists = await pathExists(absPath);
-  const policy = checkStagePolicy(input.stage, normalized, input.op, exists);
+  const policy = checkStagePolicy(
+    input.stage,
+    normalized,
+    input.op,
+    exists,
+    input.createdByRun === true,
+  );
   if (policy !== undefined) {
     return deny(policy);
   }
@@ -82,6 +90,7 @@ function checkStagePolicy(
   relPath: string,
   op: WriteOp,
   exists: boolean,
+  createdByRun: boolean,
 ): string | undefined {
   const segments = toSegments(relPath);
   const name = segments.at(-1) ?? "";
@@ -104,8 +113,8 @@ function checkStagePolicy(
   if (stage !== "bootstrap") {
     return `${stage} 阶段测试文件只读：${relPath}`;
   }
-  // bootstrap：只能新建，不能改/删已有测试文件
-  if (op !== "create") {
+  // bootstrap：只能改/删本次 run 自己新建的测试，其他已有测试仍只读
+  if (op !== "create" && !createdByRun) {
     return `bootstrap 阶段不允许 ${op} 已有测试文件：${relPath}`;
   }
   if (exists) {

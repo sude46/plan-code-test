@@ -21,10 +21,10 @@ export async function detectVerifyCommand(repoPath: string): Promise<string | un
 /** 自检命令：比全量验收便宜，用于“改完先看一眼”。 */
 export async function detectSelfCheckCommand(repoPath: string): Promise<string | undefined> {
   if ((await read(join(repoPath, "backend", "pom.xml"))) !== undefined) {
-    return "mvn -q -f backend/pom.xml compile";
+    return "mvn -q -f backend/pom.xml test-compile";
   }
   if ((await read(join(repoPath, "pom.xml"))) !== undefined) {
-    return "mvn -q compile";
+    return "mvn -q test-compile";
   }
   if ((await read(join(repoPath, "tsconfig.json"))) !== undefined) {
     return "npx tsc --noEmit";

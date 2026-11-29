@@ -693,7 +693,13 @@ async function testBootstrap(
   const addedTests = diffSnapshots(ctx.h0, snapshot).added.filter((path) => isTestFile(path));
   let bootstrapFailure: Failure | undefined;
 
-  if (addedTests.length === 0) {
+  const compileBroken =
+    verifyResult.output !== undefined &&
+    /COMPILATION ERROR|cannot find symbol/i.test(verifyResult.output);
+
+  if (addedTests.length > 0 && compileBroken) {
+    bootstrapFailure = { code: "INVALID_TEST", detail: verifyResult };
+  } else if (addedTests.length === 0) {
     if (!verifyResult.passed) {
       bootstrapFailure = { code: classifyVerifyFailure(verifyResult), detail: verifyResult };
     }

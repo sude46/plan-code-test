@@ -227,6 +227,7 @@ export async function writeFileTool(input: WriteFileInput): Promise<void> {
     stage: input.stage,
     path: edit.path,
     op: edit.op,
+    createdByRun: input.tracking?.created.has(normalizeRelative(edit.path) ?? ""),
   });
   if (!outcome.ok) {
     throw new ToolError(outcome.code, outcome.reason, { path: edit.path, op: edit.op });

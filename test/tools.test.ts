@@ -245,3 +245,18 @@ test("hashTestFiles：跳过 __pycache__ / .pytest_cache（跑测试不应触发
     assert.deepEqual(after, before);
   });
 });
+
+test("guardWrite：bootstrap 可修改本次 run 自己新建的测试", async () => {
+  await withRepo(async (repo) => {
+    const allowed = await guardWrite({
+      repoRoot: repo, authorizedFiles: ["test/a.test.ts"], stage: "bootstrap",
+      path: "test/a.test.ts", op: "replace", createdByRun: true,
+    });
+    assert.equal(allowed.ok, true);
+    const denied = await guardWrite({
+      repoRoot: repo, authorizedFiles: ["test/a.test.ts"], stage: "bootstrap",
+      path: "test/a.test.ts", op: "replace", createdByRun: false,
+    });
+    assert.equal(denied.ok, false);
+  });
+});
