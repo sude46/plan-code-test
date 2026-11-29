@@ -193,6 +193,12 @@ export function sanitizePlan(value: unknown): unknown {
     const record = step as Record<string, unknown>;
     if (Array.isArray(record.command) && record.command.length === 0) delete record.command;
     if (Array.isArray(record.outputs) && record.outputs.length === 0) delete record.outputs;
+    if (record.kind !== "generate") {
+      delete record.command;
+      delete record.outputs;
+      delete record.network;
+      delete record.timeoutMs;
+    }
   }
   return value;
 }

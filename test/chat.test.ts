@@ -31,4 +31,7 @@ test("sanitizePlan：清掉非 generate 步骤里的空 command/outputs", async 
   const clean = sanitizePlan(raw) as { steps: Array<Record<string, unknown>> };
   assert.equal("command" in clean.steps[0]!, false);
   assert.equal("outputs" in clean.steps[0]!, false);
+  const withCommand = { steps: [{ id: "s", kind: "feature", command: ["python", "x.py"], files: [], title: "t", intent: "i", estNewLines: 1 }] };
+  const cleaned = sanitizePlan(withCommand) as { steps: Array<Record<string, unknown>> };
+  assert.equal("command" in cleaned.steps[0]!, false);
 });
