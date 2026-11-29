@@ -35,6 +35,7 @@ test("事件类型与设计 §5 一致", () => {
     "schema_violation",
     "warning",
     "script_run",
+    "self_check",
     "run_finished",
   ]);
 });

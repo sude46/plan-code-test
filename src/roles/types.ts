@@ -48,6 +48,18 @@ export interface Coder {
   code(input: CoderInput): Promise<CodeResult>;
 }
 
+/** 自检循环的单轮结果（G1）：写一批 edits，然后由 harness 跑窄检查。 */
+export interface CoderTurn {
+  edits: CodeResult["edits"];
+  done: boolean;
+  needMoreInfo?: string;
+}
+
+export interface CoderSession {
+  /** observation 是上一轮窄检查的 stdout 摘要；首轮为 undefined。 */
+  next(input: CoderInput, observation?: string): Promise<CoderTurn>;
+}
+
 export interface TesterInput {
   repoPath: string;
   command: string;
