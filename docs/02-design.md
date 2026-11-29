@@ -154,11 +154,14 @@ generate → failed      无 replan 额度
 
 **两级的顺序写死：先跑项目已有命令（Makefile target / package script），确实需要时才跑本次 run 新建的脚本。**
 
+**“已有”只解决规划质量，不构成安全边界**：feature 步骤可以修改已有脚本，所以 generate 执行的一定是“本 run 视角下的代码”。真正的安全来自 trustedRepo + 清密钥 + 断网 + diff 白名单 + 超时。
+
 - 判定“已有”按**基线时命令是否存在**，不按脚本内容是否被本 run 修改过。
 - 新脚本必须先由 harness 落盘并 commit；`argv` 数组直达，**不走 shell**。
 - 执行前把脚本快照存 `runs/<id>/scripts/`。
 - 执行前后 `git status --porcelain`：变化路径必须 ⊆ `outputs`；碰到测试文件或越界 → `SCRIPT_FAILED`（`output_denied`），回滚。
 - 子进程环境清空 `*_API_KEY` / `*TOKEN*` / `*SECRET*`；超时 120s（可配）。
+- 子进程 `HOME` / `TMPDIR` 指向 `runs/<id>/sandbox/`，避免污染真实 home（不做文件系统级隔离，脚本仍可能写仓库外路径，报告里必须标注这条残留风险）。
 - 网络：`network` 默认 `false`，此时必须 `unshare -n`；不可用则 `SCRIPT_FAILED: network_isolation_unavailable`。
   只有人工 `--allow-unisolated` 可降级，且报告顶部标注“未断网运行”；agent 无权开启。
 - 信任边界：`generate` 只允许在**人声明**的 `trustedRepo` 上执行（配置文件或 CLI）。
@@ -228,7 +231,7 @@ type WarningCode = 'MODEL_DOWNGRADED' | 'SELFCHECK_UNSUPPORTED'
 | `INVALID_TEST` | 自造测试未过红-绿 | 拒绝该测试，判该 step 失败 | ≤2 |
 | `TEST_TAMPERED` | H1 冻结后测试被改 | 回滚并判失败 | — |
 | `STRUCTURED_OUTPUT_UNSUPPORTED` | 端点不支持该方式 | 切 jsonMode，切不了终止 | ≤1 |
-| `SCRIPT_FAILED` | 非 0 / 超时 / 越界输出 / 脚本缺失 / 断网失败 | 重跑 ≤1，再回 planner | ≤1 |
+| `SCRIPT_FAILED` | 见下方分流 | logic 重跑 ≤1，infra 直接终止 | ≤1 |
 | `BUDGET_EXHAUSTED` | 步数 / 尝试 / 时间超限 | 终止，记 `terminated_reason` | — |
 
 ## 8. 为什么 TypeScript + LangGraph

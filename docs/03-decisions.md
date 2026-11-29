@@ -164,3 +164,9 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - 网络：`network` 默认 false，必须 `unshare -n`；不可用 → `SCRIPT_FAILED(network_isolation_unavailable)`；只有人工 `--allow-unisolated` 可降级并在报告顶部标注；agent 无权开启。
 - 信任：`trustedRepo` 只由人声明（配置/CLI）；isolated 允许 generate；未 trusted 一律拒绝；planner 输出出现 `trustedRepo` → `TOOL_DENIED`（在 strict 解析前拦截）。
 - 事件 `script_run`；错误码 `SCRIPT_FAILED`；警告 `NETWORK_ISOLATION_UNAVAILABLE`；图边 `code → generate → test`，失败 ≤1 次后回 planner。
+
+## D26. generate 的补充约束（人工确认）
+
+- “已有命令”只算规划质量，**不是安全边界**；安全依赖 trustedRepo + 清钥 + 断网 + diff 白名单 + 超时。
+- `HOME`/`TMPDIR` 指到 `runs/<id>/sandbox/`；不做文件系统级隔离，报告须标注残留风险。
+- `SCRIPT_FAILED` 分 infra（直接 failed）与 logic（重试 ≤1，无新 diff 不重跑，再回 planner）。
