@@ -48,7 +48,7 @@ import {
   type WorkspaceMode,
 } from "./workspace.ts";
 import { addedTestObserved, inventoryOf, runRedCheck } from "./run-helpers.ts";
-import { looksLikeSetupFailure } from "./test-quality.ts";
+import { formatCheckObservation, looksLikeSetupFailure } from "./test-quality.ts";
 import { renderArtifactIndex } from "../context/artifacts.ts";
 import { rankInventoryFromRepo } from "../context/relevance.ts";
 import { renderSchemaIndex } from "../context/schema.ts";
@@ -818,13 +818,14 @@ async function codeNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
           command: selfCheckCommand,
           exitCode: check.exitCode,
           passed: check.passed,
+          failures: check.failures.slice(0, 20),
           output: check.output?.slice(-1500) ?? "",
           turn,
         });
         if (check.passed) break;
 
         if (session !== undefined && turn < ctx.input.config.limits.maxSelfChecks) {
-          const observation = check.output?.slice(-1500) ?? "";
+          const observation = formatCheckObservation(check);
           await ctx.emit("self_check_continue", {
             stepId: step.id,
             turn,

@@ -1,3 +1,20 @@
+import type { VerifyResult } from "../protocol/schema.ts";
+
+/**
+ * step 内自检的 observation：先列失败用例，再放输出尾部。
+ * pytest 的长 warning 经常把真正的 FAILED 行挤出 tail，不能让 coder 盲修。
+ */
+export function formatCheckObservation(
+  result: VerifyResult,
+  maxOutputChars = 1200,
+): string {
+  const failures = result.failures
+    .slice(0, 12)
+    .map((failure) => `- ${failure.test}${failure.message ? `：${failure.message}` : ""}`);
+  const output = (result.output ?? "").slice(-maxOutputChars);
+  return [...failures, output].filter((line) => line !== "").join("\n");
+}
+
 /**
  * bootstrap 红-绿的“测试质量”判断。
  *

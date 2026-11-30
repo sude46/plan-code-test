@@ -534,3 +534,11 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - 迭代：固定账号冲突（D70）→ bootstrap 改生产代码（D71）→ 隐藏测试字符串比较过严 → 最终 run `20261130-190512-c3c6c9` pass。
 - 最终：attempts=1、replans=0、cost=0.2359、51 passed（45 原有 +4 bootstrap +2 hidden）。
 - 三次任务验证（defect、medium、stranger data）均无“跑到一半预算耗尽”，resume 继续暂缓。
+
+## D73. step 内自检 observation 必须优先展示失败用例
+
+- 跨模块 run `20261130-191828-49b57f` 失败 `COMPILE_ERROR`（cost 1.1529、124 calls）：pytest 输出里 warning 很长，step 内 observation 只 `slice(-1500)`，真正的 FAILED 行被挤掉；agent 看不到失败原因，反复盲改。
+- 新增 `formatCheckObservation`：先列 `failures[].test/message`，再附输出尾部；`self_check` 事件也记录 failures。
+- 新增单测：2000 行 warning + 1 条失败，observation 仍包含失败用例且 <2000 字符。
+- 248 tests pass、tsc clean。
+- 复跑跨模块任务验证。
