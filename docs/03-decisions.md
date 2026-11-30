@@ -323,3 +323,11 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - 如果本轮已经 `apply_edit`，模型再返回 `needMoreInfo` 不再终止本步；按 done 交给 harness 验收/重试。
 - 只有本轮没有落盘时，`needMoreInfo` 才作为业务信息缺失处理。
 - coinwise held-out 诊断：coder 已实现 schema/repo/service/API，最后因“本步无需改动”的 needMoreInfo 被误判 INFO_INSUFFICIENT；该修复是通用的工具循环语义。
+
+## D48. bootstrap 红-绿的通用判据
+
+- 红-绿定义为“新测试在 baseline 失败、当前/最终通过”，不再要求“当前代码上必须失败”。
+- `testBootstrap` 对新增测试始终跑 baseline worktree；baseline 通过才判 INVALID_TEST；当前通过但 baseline 失败是有效的“先实现后写测试”。
+- 当前代码的 compile/setup 失败仍判 INVALID_TEST（测试本身坏了）；H1 冻结不变。
+- 不强制 planner 顺序，不误杀 Java skeleton/stub；新增 scripted 测试覆盖 feature-first 场景。
+- 未改 `src/protocol/schema.ts`。

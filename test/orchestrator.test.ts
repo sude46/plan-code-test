@@ -1442,6 +1442,39 @@ test("bootstrap：新测试在坏代码上失败 → 基线红-绿通过 → 冻
   });
 });
 
+test("bootstrap：先实现后写测试，当前通过但 baseline 失败 → 有效", async () => {
+  await withUntestedFixture(async ({ repo, root }) => {
+    const result = await runTask({
+      task: "add 结果不对",
+      repoPath: repo,
+      mode: "isolated",
+      config: configFor(root, { maxReplans: 0 }, "node --test test/probe.test.ts"),
+      planner: new ScriptedPlanner([{
+        steps: [
+          { id: "fix", kind: "feature", title: "修", files: ["src/math.ts"], intent: "修", estNewLines: 10 },
+          { id: "boot", kind: "bootstrap", title: "补测试", files: ["test/probe.test.ts"], intent: "补测试", estNewLines: 10 },
+          { id: "check", kind: "verify", title: "验收", files: [], intent: "跑", estNewLines: 0 },
+        ],
+        constraints: [],
+        assumptions: [],
+      }]),
+      coder: new ScriptedCoder({
+        fix: [{ edits: [{ path: "src/math.ts", op: "replace", oldText: "a - b", newText: "a + b", reason: "修" }] }],
+        boot: [{ edits: [{ path: "test/probe.test.ts", op: "create", newText: MATH_TEST, reason: "补测试" }] }],
+      }),
+      tester: createCommandTester(),
+    });
+
+    assert.equal(result.verdict, "pass");
+    const events = await readEvents(result.runPath);
+    const baseline = events.find(
+      (event) => event.type === "test_run" && event.data.phase === "baseline-red",
+    );
+    assert.ok(baseline, "必须真的在 baseline 上跑过新测试");
+    assert.equal(baseline?.data.passed, false);
+  });
+});
+
 test("bootstrap：新测试在坏代码上就通过 → INVALID_TEST", async () => {
   await withUntestedFixture(async ({ repo, root }) => {
     const config = configFor(root, { maxReplans: 0, maxAttemptsPerStep: 1 }, "node --test test/math.test.ts");

@@ -1044,9 +1044,9 @@ async function testBootstrap(
     if (!verifyResult.passed) {
       bootstrapFailure = { code: classifyVerifyFailure(verifyResult), detail: verifyResult };
     }
-  } else if (verifyResult.passed) {
-    bootstrapFailure = { code: "INVALID_TEST", detail: verifyResult };
   } else {
+    // 红-绿的定义是“baseline 失败、当前/最终通过”，不是“当前必须失败”。
+    // 这样先实现后写测试也能被正确验证，不需要强制 planner 顺序。
     const red = await runRedCheck({
       stepId,
       workPath: ctx.workspace.workPath,
