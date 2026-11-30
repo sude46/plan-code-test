@@ -512,3 +512,25 @@ attempts=0, replans=0
 - 这不是 resume 问题：run 是在预算/重试内结束，不是被中断
 
 **结论**：3-task 验证集（defect/medium/stranger data）通过，但跨模块任务失败。**不能声称跨模块已支持**；下一步应先做 RepoNotes/自适应探索或计划 DAG，而不是继续重跑这个任务。
+
+### 3.15 RepoNotes 单变量实验（2026-11-30）
+
+在 D76（RepoNotes + 重复整文件读取只回笔记）后，跨模块任务再跑一次：
+
+```
+run 20261130-202217-b94db9
+COMPILE_ERROR
+attempts=2, replans=0
+125 model calls, 14.56 min, cost 1.2085
+```
+
+对比 D74 后那次：
+
+| 指标 | D74 后 | D76 后 |
+| :--- | ---: | ---: |
+| read_file | 79 | 62 |
+| grep | 14 | 20 |
+| apply_edit | 26 | 24 |
+| 结果 | COMPILE_ERROR | COMPILE_ERROR |
+
+结论：RepoNotes 让重复整文件读取下降约 22%，部分转成 grep；但模型调用没有明显下降（123→125），仍然在 2 attempts 内修不好跨模块实现。**RepoNotes 是成本优化，不是这次失败的解药。**

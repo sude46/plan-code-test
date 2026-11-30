@@ -565,3 +565,9 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - 写文件/回滚时清空 readCache 与 readCounts；apply_edit 仍失效对应路径。
 - 新增 repeatedReadNotice 单测、prompt 断言；249 tests pass、tsc clean。
 - 跨模块复跑用于测量：read_file 是否下降、是否释放出编辑预算。
+
+## D77. RepoNotes 单变量实验：成本略降，未解决跨模块
+
+- D76 后跨模块 run `20261130-202217-b94db9`：125 calls、14.56 分钟、cost 1.2085，仍 COMPILE_ERROR。
+- read_file 79→62，grep 14→20；apply_edit 26→24；模型调用 123→125。重复读下降约 22%，但没有把预算转成成功。
+- 结论：RepoNotes 是成本优化，不是跨模块失败的解药。下一步应做 hard-task 模型路由/attempt 预算或计划 DAG，而不是继续堆笔记。

@@ -373,3 +373,9 @@ cp evals/wzry/test_new_heroes.py tests/test_new_heroes.py
 第 1 次后修了 D73（失败用例优先）；第 2 次后修了 D74（PATCH_CONFLICT 回传文件内容），仍未通过。
 
 **结论**：这是当前能力边界：defect/medium/stranger data 能过，跨模块（导入→账户→月报→幂等）在 5 步/2 attempts/120 调用内不能收敛。下一步应做 RepoNotes/自适应探索或计划 DAG，不应继续靠重跑。
+
+### Cross-module 第 4 次：RepoNotes 后仍失败
+
+- run `20261130-202217-b94db9`：`COMPILE_ERROR`，125 calls、14.56 分钟、cost 1.2085。
+- read_file 79→62，grep 14→20；重复读下降，但调用数和结果没改善。
+- 结论：失败主因不是“记忆不够”，而是跨模块实现/重试预算/模型能力；不要继续只加笔记。
