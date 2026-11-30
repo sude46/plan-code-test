@@ -50,7 +50,27 @@ node src/cli.ts eval \
 - 铭文：`.sugg-u1` 的 `data-ming`
 - 技能文档：`hero_<id>_skill_<n>`，`subject` 用 `heroes.json` 的 `cname`，text ≥30 字
 
-## 已记录 pass
+## Stranger 变体（不给 selector）
+
+`evals/heldout-wzry-stranger.json` 使用同一隐藏测试，但 task 文本不写 `.skill-name/.skill-desc` 等 selector，用来验证工件画像是否足够。
+
+```bash
+node src/cli.ts eval \
+  --tasks evals/heldout-wzry-stranger.json \
+  --task wzry-16-heroes-stranger \
+  --allow-unisolated
+```
+
+已记录 pass：
+
+```text
+run 20261130-161137-aea497
+attempts=1, replans=1
+5.38 min, costCNY=7.9424
+129 条新文档, docs 1280, 隐藏测试 24 项全过
+```
+
+## 已记录 pass（明确 selector 契约）
 
 ```text
 run 20261130-155243-fd14f0
