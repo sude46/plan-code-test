@@ -385,8 +385,8 @@ const GHOST_PLAN: Plan = {
       id: "ghost",
       kind: "feature",
       title: "猜错文件",
-      files: ["src/ghost.ts"],
-      intent: "写一个 inventory 里没有的文件",
+      files: ["ghost/ghost.ts"],
+      intent: "写一个 inventory 里没有、父目录也不存在的文件",
       estNewLines: 10,
     },
   ],
@@ -434,7 +434,7 @@ test("B：feature 文件不在 inventory → 进入 code 前立即 replan", asyn
     assert.deepEqual(calls, ["step-1"], "坏计划不能进入 coder");
     assert.match(
       String(plannerInputs[1]?.failure?.summary ?? ""),
-      /src\/ghost\.ts/,
+      /ghost\/ghost\.ts/,
       "重规划必须收到坏计划原因",
     );
 
@@ -586,6 +586,40 @@ test("needMoreInfo：终止原因写入 run_finished.message", async () => {
     const finished = events.at(-1);
     assert.equal(finished?.type, "run_finished");
     assert.match(String(finished?.data.message ?? ""), /缺少业务表结构说明/);
+  });
+});
+
+const NEW_FILE_PLAN: Plan = {
+  steps: [
+    {
+      id: "new",
+      kind: "feature",
+      title: "新增源码",
+      files: ["src/new.ts"],
+      intent: "在已有 src 包下新建文件",
+      estNewLines: 10,
+    },
+  ],
+  constraints: [],
+  assumptions: [],
+};
+
+test("plan_guard：feature 可在已有包下新建源码并落盘", async () => {
+  await withFixture(async ({ repo, root }) => {
+    const result = await runTask({
+      task: "新增 src/new.ts",
+      repoPath: repo,
+      mode: "isolated",
+      config: configFor(root, {}, 'node -e "process.exit(0)"'),
+      planner: new ScriptedPlanner([NEW_FILE_PLAN]),
+      coder: new ScriptedCoder({
+        new: [{ edits: [{ path: "src/new.ts", op: "create", newText: "export const x = 1;\n", reason: "新建" }] }],
+      }),
+      tester: createCommandTester(),
+    });
+
+    assert.equal(result.verdict, "pass");
+    assert.equal(await readFile(join(result.workPath, "src", "new.ts"), "utf8"), "export const x = 1;\n");
   });
 });
 

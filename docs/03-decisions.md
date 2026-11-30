@@ -271,3 +271,10 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - 新增 `tool_call` 事件（`CoderTools.trace`）：记录 name/target/ok/index，预算耗尽也记录；`EVENT_TYPES` 同步。
 - 提示词明确 step.files 已授权，bootstrap 目标测试直接 create，不要浪费 authorize；read_file 优先用 grep/find_symbol，避免重复读整文件。
 - `src/protocol/schema.ts` 未改。
+
+## D40. plan_guard 支持新功能文件与新测试包
+
+- `feature` 允许在已有包/目录下新建非测试源码、mapper、migration；用 `hasExistingAncestor` 判断祖先目录已有 inventory 文件。
+- `bootstrap` 允许在已有测试根下新建包（例如 `com/creator/message`），只要某个祖先目录已有测试文件；仍拒绝与仓库无关的路径。
+- 测试文件在 feature/verify 阶段仍只读；父目录完全不存在的新文件仍拒绝。
+- 这是 creator-dm held-out 诊断暴露的通用缺口：T2 只改已有文件，新功能任务必须能新建文件。
