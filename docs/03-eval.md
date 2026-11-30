@@ -400,3 +400,32 @@ agent 自己写的 bootstrap 测试覆盖了真实契约，不是永真断言：
 - generate 落盘 bug（`gitStatus` 前缀）已修，并有“修改已跟踪文件”的单测与 orchestrator 回归。
 - T3 最终 run `20261130-155243-fd14f0` **pass**：65 条技能、docs 1280 条、chunks 重建、隐藏测试 24 项全过。
 - 早前的 `spawn python ENOENT` 已修；当前 T3 不再复跑。
+
+### 3.11 预算硬闸验证（2026-11-30）
+
+用低预算跑 T3 contract，确认 tool loop/planner 内部也会停，而不是等 step 结束：
+
+```bash
+PCT_MAX_COST_PER_RUN=1 \
+PCT_TIMEOUT_MS=1800000 \
+node src/cli.ts eval \
+  --tasks evals/heldout-wzry-contract.json \
+  --task wzry-16-heroes-contract \
+  --allow-unisolated
+```
+
+结果：
+
+```
+[eval] wzry-16-heroes-contract: fail (run 20261130-170624-994b11)
+reason = BUDGET_EXHAUSTED
+message = 成本 1.1298/1 元
+attempts=0, replans=0
+```
+
+- 2.09 分钟
+- `calls=5`，`costCNY=1.1298`
+- 停在 `plan_proposed` 之后、step-1 之前
+- 单次在途模型调用仍可能让成本略超上限（这里 1.1298 > 1），但不会继续进入下一步；这是“硬停”而不是“精确不超一厘”
+
+这次也验证了 B0：planner 在计划里排了 bootstrap（`tests/test_hero_details.py`），只是预算先耗尽，未执行。

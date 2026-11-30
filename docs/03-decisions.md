@@ -478,3 +478,10 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - 已落盘后超限：tool loop 返回 done 交给 harness 验收，不丢已有改动。
 - 新增 budget/retry/单元测试与 orchestrator“预算立即终止”测试；241 tests pass、tsc clean。
 - 未改失败码枚举；429/5xx 重试耗尽后仍按现有 catch 归类，后续单独做基础设施错误分类。
+
+## D66. 低预算真实 run：预算硬闸在 step 前停止
+
+- `PCT_MAX_COST_PER_RUN=1` 跑 T3 contract，run `20261130-170624-994b11`：`BUDGET_EXHAUSTED`，message `成本 1.1298/1 元`，attempts=0、replans=0、2.09 分钟。
+- 停在 plan_proposed 之后、step-1 之前；没有继续执行 coder/generate。
+- 单次在途模型调用可能让成本略超上限（1.1298 > 1），但之后立即终止；这是可接受的硬停语义。
+- 计划里已有 bootstrap（B0 生效），只是预算未执行到。
