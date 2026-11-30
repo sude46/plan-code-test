@@ -152,6 +152,7 @@ test("coder tool loop 提示：带 schema、模板、observation 和工具说明
   assert.match(text, /同一 pattern 不要重复 grep/);
   assert.match(text, /现有测试全绿只证明没回归/u);
   assert.match(text, /必须让覆盖该行为的测试变绿/u);
+  assert.match(text, /新建文件必须用 op=create/u);
 });
 
 test("repeatedReadNotice：第二次整文件读取不再回传全文", async () => {

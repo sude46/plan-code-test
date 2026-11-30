@@ -253,6 +253,7 @@ export function buildToolCoderPrompt(input: CoderInput, observation?: string): s
     "同一 pattern 不要重复 grep；无匹配就换关键词或直接编辑，不要机械重试。",
     "现有测试全绿只证明没回归；新增/修改行为必须让覆盖该行为的测试变绿，不能只跑旧测试就宣布完成。",
     "单次 newText 不超过 6000 字符；本次 run 新建的大文件可用 append 分段，已存在文件必须用 replace（oldText 精确匹配）或 create 新文件，不要对已存在文件用 append。",
+    "新建文件必须用 op=create；replace 只能用于已存在文件，oldText 必须非空且精确匹配；不确定时用 create/append，不要输出空 oldText 的 replace。",
     "step.files 里的文件已经授权；bootstrap 目标测试直接用 apply_edit create，不需要 authorize。authorize 只用于 step.files 之外、inventory 内的非测试文件。",
     "新增引用 user_account 的外键时，考虑 ON DELETE CASCADE 或现有测试 cleanup 顺序，避免 DELETE FROM user_account 失败。",
     "不要修改未授权文件或测试文件。",
@@ -289,6 +290,7 @@ function createCoder(model: ModelConfig, apiKey: string | undefined): Coder {
         "文件未授权只能用 {\"authorize\":[\"路径\"]}（repo map 内、≤3、非测试文件）；禁止用 needMoreInfo 表达授权问题。",
         "API/方法签名/表结构/测试脚手架可以用 find_symbol/read_file/grep 查到，不要用 needMoreInfo 表达；needMoreInfo 只用于业务规则/产品契约缺失。",
         "单次 newText 不超过 6000 字符；本次 run 新建的大文件可用 append 分段，已存在文件必须用 replace（oldText 精确匹配）或 create 新文件，不要对已存在文件用 append。",
+        "新建文件必须用 op=create；replace 只能用于已存在文件，oldText 必须非空且精确匹配；不确定时用 create/append，不要输出空 oldText 的 replace。",
       ].join("\n");
       const user = await buildCoderPrompt(input, readPhase);
       const withObservation = observation === undefined
@@ -584,7 +586,7 @@ function createCoder(model: ModelConfig, apiKey: string | undefined): Coder {
           {
             messages: [
               new SystemMessage(
-                "你是编码器。用工具读、查、改、跑目标测试；不要修改未授权文件或测试文件。最多 28 次工具调用；read_file 默认 200 行/6000 字符，优先 grep/find_symbol，避免重复读整文件或重复 grep。只读工具最多 12 次，之后必须 apply_edit。append 只能用于本次 run 新建的文件；已存在文件用 replace（oldText 精确匹配）。单次 newText ≤ 6000 字符。最后只输出 JSON：{\"done\":true} 或 {\"needMoreInfo\":\"...\"}。",
+                "你是编码器。用工具读、查、改、跑目标测试；不要修改未授权文件或测试文件。最多 28 次工具调用；read_file 默认 200 行/6000 字符，优先 grep/find_symbol，避免重复读整文件或重复 grep。只读工具最多 12 次，之后必须 apply_edit。新建文件用 create；append 只能用于本次 run 新建的文件；已存在文件用 replace（oldText 非空且精确匹配）。单次 newText ≤ 6000 字符。最后只输出 JSON：{\"done\":true} 或 {\"needMoreInfo\":\"...\"}。",
               ),
               new HumanMessage(buildToolCoderPrompt(input, observation)),
             ],
@@ -1003,7 +1005,10 @@ async function invokeCodeResult(
   let lastError = "";
   for (let attempt = 0; attempt <= MAX_STRUCTURED_RETRIES; attempt += 1) {
     beforeCall?.();
-    const prompt = attempt === 0 ? user : `${user}\n\n上一次输出有问题：${lastError}\n请重新输出代码围栏。`;
+    const prompt =
+      attempt === 0
+        ? user
+        : `${user}\n\n上一次输出有问题：${lastError}\n请重新输出代码围栏。新建文件用 create；replace 的 oldText 不能为空且必须精确匹配。`;
     const response = await withModelRetry(
       () => chat.invoke([new SystemMessage(system), new HumanMessage(prompt)]),
       beforeCall === undefined ? {} : { beforeAttempt: beforeCall },

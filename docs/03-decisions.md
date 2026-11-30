@@ -629,3 +629,10 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - step-1..5 已提交；step-6 API 路由失败；计划 8 步、8 个生产文件 + 测试，首次达到 9 文件级设计。
 - 不是时间预算，也不是 hidden；是 structured 输出稳定性。
 - 5/8 步 + 20.8 分钟 + 3.69 元，满足 resume 触发条件；下一步应实现 checkpoint/resume，而不是再重跑。
+
+## D86. 明确 create/replace 语义，修复 transfer step-6 structured 输出
+
+- Pro 30m run step-6 失败：legacy structured 输出连续 3 次 `replace` 缺 `oldText`；step-6 是新建 API 文件，应使用 create。
+- tool coder / legacy coder prompt 增加：新建文件必须 op=create；replace 只能用于已存在文件且 oldText 非空精确匹配；不确定用 create/append。
+- `invokeCodeResult` 重试提示也带这条约束；249 tests pass、tsc clean。
+- 复跑 pro transfer 30m 验证。
