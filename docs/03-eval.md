@@ -46,15 +46,16 @@ PATH="$HOME/.local/node/24/bin:$PATH" node src/cli.ts eval
 | creator-dm | pass | `runs/20261130-125536-59f325` |
 | wzry-16-heroes-contract | pass | `runs/20261130-155243-fd14f0` |
 | coinwise-account-balance-update | pass | `runs/20261130-181912-e2f169` |
+| coinwise-report-freshness | pass | `runs/20261130-190512-c3c6c9` |
 
-按任务实测成功率 6/6；T3 的最终通过记录见 3.8。
+按任务实测成功率 7/7；T3 的最终通过记录见 3.8。
 
 按难度分层：
 
 | 层级 | 结果 |
 | :--- | :--- |
 | 简单（T4/T5） | 2/2 |
-| 中等（creator-follow-throttle / creator-dm / coinwise-defect） | 3/3 |
+| 中等（creator-follow-throttle / creator-dm / coinwise-defect / coinwise-medium） | 4/4 |
 | 不可自动化（T1） | 未纳入（前端无测试，判据不成立） |
 | 困难（T3） | 1/1（见 3.8） |
 
@@ -460,3 +461,27 @@ attempts=0, replans=0
 修复逻辑：同一账户按新旧金额差额调整；换账户分别反冲旧账户/计入新账户；未关联账户不调整。
 
 **结论**：这是第一个 deposit/缺陷类 held-out，且 agent 自己写了会被 verify 执行的集成测试。B0 + D68 在缺陷类任务上生效；但仍不能说明所有缺陷类任务都能通过。
+
+### 3.13 Medium held-out：coinwise 月报刷新（2026-11-30）
+
+任务：`evals/heldout-coinwise-medium.json`。  
+现象：生成月报后新增/修改/删除交易，再次查看仍是旧数字。隐藏测试断言最新收入/支出/结余，并排除已删除交易。
+
+基线：`45 passed, 2 deselected`；隐藏测试 2 条失败。
+
+| run | 结果 | 成本 | 说明 |
+| --- | --- | ---: | --- |
+| `runs/20261130-182842-89d814` | `COMPILE_ERROR` | 0.8412 | bootstrap 用固定账号，与现有测试邮箱冲突；D70 |
+| `runs/20261130-184929-5e0100` | agent pass / hidden pass | 0.5276 | bootstrap 阶段同时改了生产文件，违反 stage；D71 |
+| `runs/20261130-185730-41a6a9` | agent pass / hidden fail | 0.2786 | 隐藏断言把 `"0"` 和 `"0.00"` 当字符串比较；测试本身修正 |
+| `runs/20261130-190512-c3c6c9` | **pass** | 0.2359 | 最终验证 |
+
+最终 run：
+
+- `attempts=1`、`replans=0`、cost `0.2359`、约 1 分钟
+- bootstrap 在 `backend/tests/integration/test_monthly_report_refresh.py`，使用唯一用户名/邮箱
+- feature 只改 `backend/services/report.py`
+- 当前 4 条新测试先失败，修复后通过
+- 最终工作副本：`51 passed, 2 deselected`（45 原有 + 4 新增 + 2 hidden）
+
+**结论**：这是第一个 medium 任务验证，成本很低；过程中修掉两个通用缺口：bootstrap 测试数据冲突（D70）和 bootstrap 阶段改生产代码（D71）。三次任务（defect、medium、stranger data）都没有出现“跑到一半预算耗尽”的情况，resume 继续暂缓。

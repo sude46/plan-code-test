@@ -527,3 +527,10 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - `guardWrite` 增加硬限制：bootstrap 阶段只允许新建测试/CI 文件；生产源码一律拒绝。这是设计里既有的“bootstrap 只补测试”约束，之前只在提示词里。
 - 新增 guardWrite 测试；247 tests pass、tsc clean。
 - 复跑 medium 验证修复仍能通过，且生产改动只发生在 feature 步。
+
+## D72. Medium held-out：coinwise 月报刷新
+
+- 新增 `evals/heldout-coinwise-medium.json` + hidden：月报生成后新增/修改/删除交易，再查必须反映最新数据。
+- 迭代：固定账号冲突（D70）→ bootstrap 改生产代码（D71）→ 隐藏测试字符串比较过严 → 最终 run `20261130-190512-c3c6c9` pass。
+- 最终：attempts=1、replans=0、cost=0.2359、51 passed（45 原有 +4 bootstrap +2 hidden）。
+- 三次任务验证（defect、medium、stranger data）均无“跑到一半预算耗尽”，resume 继续暂缓。

@@ -340,3 +340,22 @@ cp evals/wzry/test_new_heroes.py tests/test_new_heroes.py
 
 第二次的真实修复：同一账户按新旧金额差额调整；换账户分别反冲/计入；未关联账户不动。  
 这说明 B0 在缺陷类任务上能触发 bootstrap，但测试收集范围仍需要运行时兜底。
+
+## Medium held-out：coinwise 月报刷新（2026-11-30）
+
+任务：生成月报后新增/修改/删除交易，再次查看仍是旧数字。基线 `45 passed`，隐藏测试 2 条失败。
+
+| # | run | 结果 | 成本 | 说明 |
+| --- | --- | --- | ---: | --- |
+| 1 | `runs/20261130-182842-89d814` | `COMPILE_ERROR` | 0.8412 | bootstrap 固定账号与现有测试邮箱冲突；setup 错误被当红 |
+| 2 | `runs/20261130-184929-5e0100` | pass | 0.5276 | bootstrap 阶段改了 `services/report.py`，违反 stage 约束 |
+| 3 | `runs/20261130-185730-41a6a9` | agent pass / hidden fail | 0.2786 | 隐藏测试把 `"0"`/`"0.00"` 字符串比较，测试本身过严 |
+| 4 | `runs/20261130-190512-c3c6c9` | pass | 0.2359 | 唯一账号、bootstrap 只写测试、修复后 51 passed |
+
+暴露的通用缺口：
+
+- bootstrap 测试复用固定账号 → 全量验收 UNIQUE/setup 冲突（D70）
+- bootstrap 阶段自动扩权可改生产源码 → 违反“只补测试”（D71）
+- 隐藏测试自身要比较数值而不是序列化字符串
+
+最终修复：`ReportService.get_or_generate_report` 不再直接返回旧报告，重新聚合并更新；已删除交易由 `is_deleted=False` 过滤。
