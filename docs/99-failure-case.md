@@ -406,3 +406,10 @@ cost 0.9183
 - 失败阶段：step-5 API 端点整合；重复路由、`AuditLogPage` 未定义、401/400 断言持续失败。
 - model/schema/migration/service 已建立，但 API/审计/幂等整合在 2 attempts 内没有收敛。
 - 结论：真实跨模块能力边界；不是 hidden 路由/收集问题。9 文件目标仍未达成。
+
+## Pro coder transfer：时间预算耗尽（2026-11-30）
+
+- run `20261130-213842-9c986b`：`BUDGET_EXHAUSTED`，message `耗时 1351s/1200s；停在 step-5`。
+- 97 calls、22.5 分钟、cost 3.7931；step-1..4 已提交，step-5 audit API 未完成。
+- 计划包含 model/schema/migration/repository/service/transfer API/audit API/main，真正 9 文件级。
+- 结论：不是能力失败，是长任务时间预算不足；这是 resume 的首个有效触发案例。

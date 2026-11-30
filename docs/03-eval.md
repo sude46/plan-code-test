@@ -711,3 +711,27 @@ attempts=2, replans=0
 实际只落盘 5 个生产文件（model/schema/migration/api/transactions service），**没有达到 ≥9 文件**；agent 把审计端点也塞进 `transactions.py`。step-5 反复出现重复路由、AuditLogPage 未定义、401/400 断言不通过，2 attempts 用尽。
 
 **结论**：这是真实的跨模块能力边界：agent 能建 model/schema/migration/service，但在 API 端点/审计/幂等整合处无法收敛；同时它不会自然拆成 ≥9 文件。真正的 9 文件任务仍未验证。
+
+### 3.17 Pro coder 单变量：transfer 任务停在第 5 步（2026-11-30）
+
+用 `PCT_MODEL_CODER=deepseek-v4-pro` 复跑 transfer 任务：
+
+```
+run 20261130-213842-9c986b
+BUDGET_EXHAUSTED
+message = 耗时 1351s/1200s；停在 step-5
+attempts=1, replans=0
+97 model calls, 22.5 分钟, cost 3.7931
+```
+
+计划首次真正达到 9 文件级别：
+
+- transfer model/schema/migration
+- TransferRepository / TransferService
+- transfers API + main 注册
+- audit-logs API + main 注册
+- bootstrap 测试
+
+实际完成到 step-4（transfer 路由），step-5（audit API）因 20 分钟总超时被时间预算停止；step-5 的改动被回滚。
+
+**结论**：这次不是模型“不会写”，而是长任务时间预算不足。它已经跑完 4/6 步、成本 3.79 元；这是第一个明确的 **resume 触发案例**：完成一半以上、因时间停止、重跑成本明显高。

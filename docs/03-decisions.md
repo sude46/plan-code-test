@@ -615,3 +615,10 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - 计划 6 步，实际 5 个生产文件（model/schema/migration/api/service），未达 ≥9 文件；审计端点被塞进 transactions.py。
 - step-5 端点整合反复失败：重复路由、AuditLogPage 未定义、401/400 断言不通过；2 attempts 用尽。
 - 这是真实能力边界，不是 hidden 错误。9 文件跨模块仍未验证；下一步要么在计划层强制文件拆分，要么接受当前 agent 会合并文件。
+
+## D84. Pro coder transfer：时间预算首例，resume 触发条件成立
+
+- `PCT_MODEL_CODER=deepseek-v4-pro` 跑 transfer：`BUDGET_EXHAUSTED`，耗时 1351s/1200s，停在 step-5；cost 3.7931、97 calls。
+- 计划首次真正 9 文件级：model/schema/migration/repo/service/transfer API/audit API/main/test；step-1..4 已提交，step-5 回滚。
+- 这是第一个“完成 >50% 步骤、因时间停止、重跑成本明显高”的 run，满足之前约定的 resume 触发条件；resume 不再只是推测需求。
+- 下一步选项：实现 checkpoint/resume，或再用 30 分钟超时重跑一次。按成本/时间，resume 更合适。
