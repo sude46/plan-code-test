@@ -45,3 +45,16 @@ node src/cli.ts eval --tasks evals/heldout-coinwise.json --task coinwise-transac
 
 新增 `GET /api/v1/transactions/summary`，按时间范围汇总当前用户的收入/支出/分类。
 完整契约见 `evals/heldout-coinwise.json` 的 `task` 字段。
+
+## Defect held-out：账户余额差额
+
+- 任务：`evals/heldout-coinwise-defect.json`
+- 隐藏测试：`evals/coinwise/test_account_balance_update_hidden.py`
+- 基线：`45 passed, 2 deselected`；隐藏测试 2 条失败
+- 已记录 pass：`run 20261130-181912-e2f169`，cost 0.3777，agent bootstrap 在 `tests/integration`，最终 `50 passed`
+
+```bash
+node src/cli.ts eval \
+  --tasks evals/heldout-coinwise-defect.json \
+  --task coinwise-account-balance-update
+```
