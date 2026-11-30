@@ -600,3 +600,11 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - 新增 `evals/README.md`：路由从 include_router 推导、已有接口 baseline 不能 404、hidden 必须行为断言失败、测试必须在 verify 收集范围、唯一账号、≥9 文件才算跨模块。
 - 这次跨层导入因 hidden 路由写错跑了 4 次无效实验；预检流程用于防止同类问题。
 - 当前真正的 ≥9 文件跨模块仍未验证；下一步先选任务并过预检，再跑 agent。
+
+## D82. 真正的跨模块 held-out：coinwise transfer + 幂等 + 审计
+
+- 新增 `evals/heldout-coinwise-transfer.json` + hidden：POST /api/v1/transfers、GET /api/v1/audit-logs?resource=transfer。
+- 契约要求：转账更新两个账户余额、生成两条 source=transfer 流水、idempotency_key 幂等、同一账户 400、未登录 401、审计日志只写一次、transfers 表/迁移。
+- 预期改动面：models/transfer、schemas/transfer、repositories/transfer、services/transfer、api/v1/transfers、api/v1/audit_logs、main.py、db_migration.sql、bootstrap test，共 ≥9。
+- 预检：baseline 现有 45 passed；hidden 在新接口上 404（新接口允许），不是 500/收集错误。
+- 这是第一个真正按 ≥9 文件设计的跨模块任务；下一步跑一次 agent。

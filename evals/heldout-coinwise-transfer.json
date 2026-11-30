@@ -1,0 +1,23 @@
+{
+  "tasks": [
+    {
+      "id": "coinwise-transfer-integrity",
+      "repo": "${HOME}/coinwise-ai",
+      "task": "新增账户转账能力。契约：POST /api/v1/transfers（需登录），body 为 {from_account_id,to_account_id,amount,transaction_date,remark?,idempotency_key}。成功时源账户余额减少、目标账户余额增加，并生成两条交易流水（type=expense/income，source=transfer，金额=转账金额）；同一个 idempotency_key 重复提交只能生效一次，重复请求返回同一个 transfer_id，不能重复改余额或重复生成流水。同一账户转账返回 400；未登录返回 401。另新增 GET /api/v1/audit-logs?resource=transfer（需登录），返回分页结构 {items,total}，成功转账写入一条 action=TRANSFER、resource=transfer 的审计日志；重复提交不能重复写审计。数据库需要 transfers 表/迁移。现有测试不能回归。",
+      "verify": "cd backend && JWT_SECRET=test-jwt-secret-0123456789abcdef0123456789abcdef ENCRYPTION_KEY=test-encryption-key-0123456789abcdef DATA_ENCRYPTION_KEY=test-data-encryption-key-0123456789abcdef ${HOME}/coinwise-ai/backend/.venv/bin/python -m pytest -q tests/integration -k \"not dashboard\"",
+      "difficulty": "hard",
+      "exclude": [
+        ".git",
+        ".venv",
+        "__pycache__",
+        ".pytest_cache"
+      ],
+      "hidden": [
+        {
+          "from": "evals/coinwise/test_transfer_hidden.py",
+          "to": "backend/tests/integration/test_transfer_hidden.py"
+        }
+      ]
+    }
+  ]
+}
