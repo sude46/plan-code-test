@@ -109,7 +109,7 @@ const DEFAULTS: Record<string, unknown> = {
     maxSteps: 8,
     timeoutMs: 600000,
     maxEditCharsPerCall: 8000,
-    maxModelCalls: 60,
+    maxModelCalls: 120,
     maxCostPerRun: 5,
     maxSelfChecks: 2,
     selfCheckTimeoutMs: 180_000,

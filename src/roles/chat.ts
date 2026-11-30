@@ -170,6 +170,7 @@ function createPlanner(model: ModelConfig, apiKey: string | undefined): Planner 
         "规则：单步最多 3 个文件；文件必须来自 inventory 的文件清单；没有测试时先排 bootstrap 步骤补测试；最后一步用 verify 跑验收命令。",
         "重要：feature/verify 阶段测试文件只读，files 里不要放测试文件（test/、*.test.*、__tests__/、spec/）；需要补测试时只能排 bootstrap 步骤。",
         "bootstrap 步骤只能“新建”测试文件（路径必须尚不存在），不能修改已有测试；如果已有测试已经覆盖目标行为，就不要排 bootstrap。",
+        "如果任务需要新建生产类/表/接口：先排 feature 步骤创建最小 skeleton（空类/接口/迁移），让新测试可以编译；再排 bootstrap 测试；最后排实现。不要先写引用尚不存在类的测试。",
         "只有最后一个 feature 步骤（后面没有别的 feature）才带目标测试 verify；中间 feature 步骤不要带需要后续步骤才能通过的目标测试，否则会提前失败。最后一个 feature 或独立 verify 步负责最终验收。",
         "每个步骤必须填 estNewLines（预估新增行数）：≤60 时 files 最多 3 个；>60 时 files 最多 1 个且必须拆步（骨架 → 函数 → 错误处理 → 主流程）。",
         `计划总步数不能超过 maxSteps（当前 ${input.maxSteps ?? 8}）；步骤过多时先合并/压缩，再输出。`,

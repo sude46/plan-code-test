@@ -285,3 +285,9 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - `planNode` 发现计划步数 > maxSteps 时，先用 `compaction: true` 免费让 planner 合并一次；仍超长才 `BUDGET_EXHAUSTED`。
 - replan 事件带 `free: true`，不消耗内容 replan。
 - creator-dm 诊断暴露：planner 产出 9 步（重复 MessageService）直接被 maxSteps=8 判死；该修复不针对具体任务。
+
+## D42. 新功能 skeleton-first 与模型调用预算
+
+- `maxModelCalls` 默认 60→120：tool loop 的真实任务会读很多文件，60 会在进入下一步前误判 BUDGET_EXHAUSTED；成本仍由 `maxCostPerRun=5` 兜底。
+- planner 规则新增：需要新建生产类/表/接口时，先排 feature 创建最小 skeleton（空类/接口/迁移），再排 bootstrap 测试，最后实现；避免测试引用尚不存在的类导致 bootstrap 编译失败。
+- 这是 creator-dm held-out 暴露的通用问题，不针对具体任务。
