@@ -254,3 +254,11 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - plan_guard 增加独立免费重试（最多 2 次），不消耗内容 `replans`；路径写错不再吃掉唯一的 replan。replan 事件带 `free: true`。
 - coder 提示明确：API/签名/表结构/测试脚手架用 `find_symbol`/`read_file`/`grep` 自己查，不要用 `needMoreInfo`；bootstrap 只测任务要求的新行为。
 - 未改 `src/protocol/schema.ts`；真正的 coder 直接 edit/test tool loop 仍留到下一个架构切片。
+
+## D38. coder 直接 edit/test 的 tool loop（第一版）
+
+- `CoderInput.coderTools` 由 runtime 提供：`applyEdit`（复用 guard/自动扩权/tracking/edit_applied）、`runCheck`（跑当前步骤目标检查并 emit self_check{source:"coder_tool"}）、`authorize`（inventory 内 ≤3 非测试文件）。
+- chat coder 有 coderTools 时进入 tool agent：read_file / list_files / grep / find_symbol / apply_edit / run_check / authorize；最多 20 次工具调用。模型自己决定读、改、跑、再改。
+- 工具循环最后只输出 JSON `{"done":true}` 或 `{"needMoreInfo":"..."}`；edits 已经通过回调落盘。
+- 安全网：工具循环没有实际 applyEdit 或抛错时，退回旧的结构化 coder 路径；有实际编辑则交给 harness 的 self-check/验收。
+- 单轮 tool edits 仍受 `maxEditCharsPerCall` 约束；测试文件只读、未授权文件仍走原 guard。未改 `src/protocol/schema.ts`。

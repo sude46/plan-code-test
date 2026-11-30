@@ -78,6 +78,35 @@ test("planner 提示：调查笔记进入最终计划提示", async () => {
   assert.match(text, /src\/ReviewService\.java/);
 });
 
+test("coder tool loop 提示：带 schema、模板、observation 和工具说明", async () => {
+  const { buildToolCoderPrompt } = await import("../src/roles/chat.ts");
+  const text = buildToolCoderPrompt(
+    {
+      task: "修 add",
+      repoPath: "/repo",
+      step: {
+        id: "s",
+        kind: "feature",
+        title: "修 add",
+        files: ["src/a.ts"],
+        intent: "让 add 正确",
+        estNewLines: 10,
+      },
+      constraints: ["不改测试"],
+      attempt: 1,
+      repoFiles: ["src/a.ts"],
+      schemaIndex: "notification(id, created_at)",
+      bootstrapTemplate: { path: "test/a.test.ts", content: "class ATest {}" },
+    },
+    "上一轮测试失败：expected 5 but was 6",
+  );
+  assert.match(text, /notification\(id, created_at\)/);
+  assert.match(text, /test\/a\.test\.ts/);
+  assert.match(text, /expected 5 but was 6/);
+  assert.match(text, /apply_edit/);
+  assert.match(text, /run_check/);
+});
+
 test("renderRepoIntelligence：签名、调用方、测试脚手架进入 planner 文本", async () => {
   const { renderRepoIntelligence } = await import("../src/roles/chat.ts");
   const text = renderRepoIntelligence({

@@ -19,7 +19,7 @@ import { listFilesTool, readFileTool, grepTool } from "../tools/fs.ts";
 import { isTestFile } from "../tools/guard.ts";
 import { findSymbols } from "../context/signatures.ts";
 import { renderSchemaIndex } from "../context/schema.ts";
-import type { Coder, CoderInput, Planner, PlannerInput } from "./types.ts";
+import type { Coder, CoderInput, CoderSession, Planner, PlannerInput } from "./types.ts";
 
 const MAX_STRUCTURED_RETRIES = 2;
 
@@ -184,6 +184,38 @@ function createPlanner(model: ModelConfig, apiKey: string | undefined): Planner 
   };
 }
 
+export function buildToolCoderPrompt(input: CoderInput, observation?: string): string {
+  const parts = [
+    `任务：${input.task}`,
+    `步骤：${input.step.title}（${input.step.kind}）`,
+    `意图：${input.step.intent}`,
+    `授权文件（只能改这些）：${input.step.files.join(", ") || "（无）"}`,
+    input.constraints.length > 0 ? `约束：${input.constraints.join("；")}` : "",
+    input.schemaIndex !== undefined && input.schemaIndex !== ""
+      ? `Schema/DDL 索引（写 SQL 前先确认列与方言）：\n${truncate(input.schemaIndex, 5000)}`
+      : "",
+    input.bootstrapTemplate !== undefined
+      ? `同包已有集成测试模板（复用登录/Actor/清理；不要照抄断言）：\n文件：${input.bootstrapTemplate.path}\n${truncate(input.bootstrapTemplate.content, 6000)}`
+      : "",
+    input.previousFailure !== undefined
+      ? `上一次失败：${input.previousFailure.code}${
+          input.previousFailure.detail
+            ? `\n失败用例：\n${formatFailures(input.previousFailure.detail.failures)}\n失败输出：\n${truncate(input.previousFailure.detail.output ?? "", 1500)}`
+            : ""
+        }${input.previousFailure.diff ? `\n上一次 diff：\n${truncate(input.previousFailure.diff, 3000)}` : ""}`
+      : "",
+    `仓库文件（最多 50 条）：\n${(input.repoFiles ?? []).slice(0, 50).join("\n") || "（无）"}`,
+    "可用工具：read_file / list_files / grep / find_symbol / apply_edit / run_check / authorize。",
+    "先用工具读、查、确认签名与 schema，再 apply_edit 修改，再 run_check 看真实测试结果；失败就继续改。",
+    "不要修改未授权文件或测试文件；需要新文件时先 authorize。",
+    '完成时只输出 JSON：{"done":true}；只有业务规则/产品契约缺失才输出 {"needMoreInfo":"..."}。',
+  ];
+  const base = parts.filter((part) => part !== "").join("\n\n");
+  return observation === undefined
+    ? base
+    : `${base}\n\n上一轮目标检查失败，输出如下（只修这个问题）：\n${truncate(observation, 2000)}`;
+}
+
 function createCoder(model: ModelConfig, apiKey: string | undefined): Coder {
   const run = async (input: CoderInput, observation?: string): Promise<CodeResult> => {
       const readPhase = await runReadPhase(model, apiKey, input);
@@ -205,19 +237,209 @@ function createCoder(model: ModelConfig, apiKey: string | undefined): Coder {
         : `${user}\n\n上一轮目标检查失败，输出如下（只修这个问题，不要重写已正确部分）：\n${truncate(observation, 2000)}`;
       return invokeCodeResult(chat, system, withObservation, model.model ?? "unknown");
   };
+  const legacyTurn = async (
+    input: CoderInput,
+    observation?: string,
+  ): Promise<Awaited<ReturnType<CoderSession["next"]>>> => {
+    const result = await run(input, observation);
+    return {
+      edits: result.edits,
+      done: true,
+      ...(result.needMoreInfo === undefined ? {} : { needMoreInfo: result.needMoreInfo }),
+      ...(result.authorize === undefined || result.authorize.length === 0
+        ? {}
+        : { authorize: { paths: result.authorize, reason: "coder requested" } }),
+    };
+  };
+
+  const runWithTools = async (
+    input: CoderInput,
+    observation?: string,
+  ): Promise<Awaited<ReturnType<CoderSession["next"]>>> => {
+    const coderTools = input.coderTools;
+    if (coderTools === undefined) return legacyTurn(input, observation);
+
+    let appliedEdits = 0;
+    let toolCalls = 0;
+    const guard = <T>(fn: () => Promise<T>): Promise<T | string> => {
+      if (toolCalls >= 20) return Promise.resolve("工具调用次数已达上限（20）");
+      toolCalls += 1;
+      return fn();
+    };
+
+    const readFile = tool(
+      async (args: { path: string }) => guard(async () => {
+        const result = await readFileTool({ repoRoot: input.repoPath, path: args.path, numbered: true });
+        return result.content;
+      }),
+      {
+        name: "read_file",
+        description: "读取仓库内一个文件（带行号）",
+        schema: {
+          type: "object",
+          properties: { path: { type: "string" } },
+          required: ["path"],
+        },
+      },
+    );
+
+    const listFiles = tool(async () => guard(async () => {
+      const result = await listFilesTool({ repoRoot: input.repoPath });
+      return result.files.slice(0, 500).join("\n");
+    }), {
+      name: "list_files",
+      description: "列出仓库内文件（相对路径）",
+      schema: { type: "object", properties: {} },
+    });
+
+    const grep = tool(
+      async (args: { pattern: string }) => guard(async () => {
+        const result = await grepTool({ repoRoot: input.repoPath, pattern: args.pattern, maxMatches: 50 });
+        return result.matches.map((match) => `${match.path}:${match.line}: ${match.text}`).join("\n");
+      }),
+      {
+        name: "grep",
+        description: "按正则搜索仓库内容，返回 路径:行号: 内容",
+        schema: {
+          type: "object",
+          properties: { pattern: { type: "string" } },
+          required: ["pattern"],
+        },
+      },
+    );
+
+    const findSymbol = tool(
+      async (args: { query: string }) => guard(async () => {
+        const matches = await findSymbols(input.repoPath, input.repoFiles ?? [], args.query, 30);
+        return matches.length === 0
+          ? "（没有匹配的签名）"
+          : matches.map((match) => `${match.path}: ${match.signature}`).join("\n");
+      }),
+      {
+        name: "find_symbol",
+        description: "按类名/方法名查签名；传类名返回该类的全部方法",
+        schema: {
+          type: "object",
+          properties: { query: { type: "string" } },
+          required: ["query"],
+        },
+      },
+    );
+
+    const applyEdit = tool(
+      async (args: {
+        path: string;
+        op: "replace" | "create" | "delete" | "append";
+        oldText?: string;
+        newText?: string;
+        reason: string;
+      }) => guard(async () => {
+        try {
+          await coderTools.applyEdit({
+            path: args.path,
+            op: args.op,
+            ...(args.oldText === undefined ? {} : { oldText: args.oldText }),
+            ...(args.newText === undefined ? {} : { newText: args.newText }),
+            reason: args.reason,
+          });
+          appliedEdits += 1;
+          return `applied: ${args.op} ${args.path}`;
+        } catch (error) {
+          const code = (error as { code?: string }).code ?? "ERROR";
+          return `${code}: ${error instanceof Error ? error.message : String(error)}`;
+        }
+      }),
+      {
+        name: "apply_edit",
+        description: "通过 harness 的 guard/tracking 应用一个 edit；返回 applied 或错误码",
+        schema: {
+          type: "object",
+          properties: {
+            path: { type: "string" },
+            op: { type: "string", enum: ["replace", "create", "delete", "append"] },
+            oldText: { type: "string" },
+            newText: { type: "string" },
+            reason: { type: "string" },
+          },
+          required: ["path", "op", "reason"],
+        },
+      },
+    );
+
+    const runCheck = tool(async () => guard(async () => {
+      const check = await coderTools.runCheck();
+      return `passed=${check.passed} exitCode=${check.exitCode}\n${truncate(check.output ?? "", 1500)}`;
+    }), {
+      name: "run_check",
+      description: "运行当前步骤的目标检查/测试，返回 passed、exitCode 和输出摘要",
+      schema: { type: "object", properties: {} },
+    });
+
+    const authorize = tool(
+      async (args: { paths: string[] }) => guard(async () => {
+        const decision = await coderTools.authorize(args.paths);
+        return `accepted=${decision.accepted.join(", ") || "-"} rejected=${decision.rejected.join(", ") || "-"}`;
+      }),
+      {
+        name: "authorize",
+        description: "申请扩大本步写权限（inventory 内、≤3、非测试文件）",
+        schema: {
+          type: "object",
+          properties: { paths: { type: "array", items: { type: "string" } } },
+          required: ["paths"],
+        },
+      },
+    );
+
+    try {
+      const chat = makeChat(model, apiKey, false);
+      const agent = createReactAgent({
+        llm: chat,
+        tools: [readFile, listFiles, grep, findSymbol, applyEdit, runCheck, authorize],
+      });
+      const result = await agent.invoke(
+        {
+          messages: [
+            new SystemMessage(
+              "你是编码器。用工具读、查、改、跑目标测试；不要修改未授权文件或测试文件。最后只输出 JSON：{\"done\":true} 或 {\"needMoreInfo\":\"...\"}。",
+            ),
+            new HumanMessage(buildToolCoderPrompt(input, observation)),
+          ],
+        },
+        { recursionLimit: 30 },
+      );
+      const messages = (result as { messages?: unknown[] }).messages ?? [];
+      for (const message of messages) {
+        if ((message as { usage_metadata?: unknown }).usage_metadata !== undefined) {
+          recordUsage(message, model.model ?? "unknown");
+        }
+      }
+      const text = textOf(messages.at(-1));
+      try {
+        const value = parseJson(text) as { needMoreInfo?: unknown };
+        if (typeof value.needMoreInfo === "string" && value.needMoreInfo !== "") {
+          return { edits: [], done: true, needMoreInfo: value.needMoreInfo };
+        }
+      } catch {
+        // edits 已经通过工具落盘；最终文字不是 JSON 时按完成处理。
+      }
+      if (appliedEdits === 0) return legacyTurn(input, observation);
+      return { edits: [], done: true };
+    } catch {
+      // 工具循环失败：没改过文件就退回旧的结构化路径；改过则交给 harness 验收。
+      if (appliedEdits === 0) return legacyTurn(input, observation);
+      return { edits: [], done: true };
+    }
+  };
+
   return {
     code: (input) => run(input),
     session: (input) => ({
-      next: async (_input, observation) => {
-        const result = await run(input, observation);
-        return {
-          edits: result.edits,
-          done: true,
-          ...(result.needMoreInfo === undefined ? {} : { needMoreInfo: result.needMoreInfo }),
-          ...(result.authorize === undefined || result.authorize.length === 0
-            ? {}
-            : { authorize: { paths: result.authorize, reason: "coder requested" } }),
-        };
+      next: async (nextInput, observation) => {
+        if (nextInput.coderTools !== undefined) {
+          return runWithTools(nextInput, observation);
+        }
+        return legacyTurn(nextInput, observation);
       },
     }),
   };

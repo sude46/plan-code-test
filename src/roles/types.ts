@@ -4,7 +4,7 @@
  * 图只依赖这三个接口；真实模型适配器（LangChain）和数据脚本实现都挂在这里，
  * 所以单测不需要 API key。
  */
-import type { CodeResult, FailureCode, Plan, PlanStep, VerifyResult } from "../protocol/schema.ts";
+import type { CodeResult, Edit, FailureCode, Plan, PlanStep, VerifyResult } from "../protocol/schema.ts";
 import type { Inventory } from "../context/inventory.ts";
 import type { BootstrapTemplate } from "../context/template.ts";
 
@@ -41,6 +41,8 @@ export interface CoderInput {
   bootstrapTemplate?: BootstrapTemplate;
   /** Repo Intelligence：migration DDL 摘要 + 测试配置，写 SQL 前直接可见。 */
   schemaIndex?: string;
+  /** tool-loop 动作接口；旧 coder 可忽略。 */
+  coderTools?: CoderTools;
   previousFailure?: {
     code: FailureCode;
     detail?: VerifyResult;
@@ -68,6 +70,13 @@ export interface CoderTurn {
   needMoreInfo?: string;
   /** 发现 planner 的文件猜错了：申请加入本步授权。 */
   authorize?: AuthorizeRequest;
+}
+
+/** tool-loop coder 的动作接口：由 runtime 提供，保留 guard / tracking / authorize。 */
+export interface CoderTools {
+  applyEdit(edit: Edit): Promise<void>;
+  runCheck(): Promise<VerifyResult>;
+  authorize(paths: readonly string[]): Promise<{ accepted: string[]; rejected: string[] }>;
 }
 
 export interface CoderSession {

@@ -10,7 +10,7 @@ import { dirname } from "node:path";
 import type { Config } from "../config.ts";
 import { openRunLog } from "../log/events.ts";
 import type { EventType } from "../log/events.ts";
-import type { FailureCode, PlanStep, VerifyResult, WarningCode } from "../protocol/schema.ts";
+import type { Edit, FailureCode, PlanStep, VerifyResult, WarningCode } from "../protocol/schema.ts";
 import { classifyVerifyFailure, decideAfterTest } from "./decide.ts";
 import {
   bumpAttempt,
@@ -21,7 +21,7 @@ import {
   type Failure,
   type RunState,
 } from "../state/state.ts";
-import type { Coder, Planner, Tester } from "../roles/types.ts";
+import type { Coder, CoderTools, Planner, Tester } from "../roles/types.ts";
 import { ToolError, writeFileTool, type CreatedFiles } from "../tools/fs.ts";
 import { normalizeRelative } from "../tools/guard.ts";
 import { runScript } from "../tools/script.ts";
@@ -391,6 +391,48 @@ async function planNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
   };
 }
 
+/** 单个 edit 的 guard / 自动扩权 / tracking；tool loop 与旧 edits 路径共用。 */
+async function applyEditWithGuards(ctx: Context, step: PlanStep, edit: Edit): Promise<void> {
+  const authorizedFiles = [...step.files, ...(ctx.extraAuthorized.get(step.id) ?? [])];
+  try {
+    await writeFileTool({
+      repoRoot: ctx.workspace.workPath,
+      authorizedFiles,
+      stage: step.kind,
+      edit,
+      tracking: ctx.tracking,
+    });
+  } catch (error) {
+    const path = normalizeRelative(edit.path);
+    const canExpand =
+      error instanceof ToolError &&
+      error.code === "TOOL_DENIED" &&
+      path !== undefined &&
+      ctx.repoFiles.includes(path) &&
+      !isTestFile(path);
+    if (!canExpand || path === undefined) throw error;
+    // 授权跟着探索走：inventory 内的非测试文件，首次写入即批准并审计
+    const extra = ctx.extraAuthorized.get(step.id) ?? [];
+    if (!extra.includes(path)) {
+      ctx.extraAuthorized.set(step.id, [...extra, path]);
+      await ctx.emit("authorize", { stepId: step.id, accepted: [path], rejected: [], auto: true });
+    }
+    await writeFileTool({
+      repoRoot: ctx.workspace.workPath,
+      authorizedFiles: [...authorizedFiles, path],
+      stage: step.kind,
+      edit,
+      tracking: ctx.tracking,
+    });
+  }
+  await ctx.emit("edit_applied", {
+    stepId: step.id,
+    path: edit.path,
+    op: edit.op,
+    reason: edit.reason,
+  });
+}
+
 async function codeNode(ctx: Context, state: GraphState): Promise<Partial<GraphState>> {
   let run = state.run;
   const stepsRun = state.stepsRun + 1;
@@ -471,6 +513,81 @@ async function codeNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
           files: ctx.repoFiles,
         })
       : undefined;
+
+    // 只有最后一个 feature 才用目标测试做步内自检；中间 feature 依赖后续步骤，
+    // 提前跑会必然失败。中间步骤退回 compile 等全局自检。
+    const hasSession = ctx.input.coder.session !== undefined;
+    const stepCheck = step.kind === "feature" && !hasLaterFeature && hasSession
+      ? (step.verify?.[0] ?? ctx.verifyCommand)
+      : undefined;
+    const baseCheck = stepCheck ?? ctx.input.config.limits.selfCheckCommand;
+    const selfCheckCommand = baseCheck === undefined
+      ? undefined
+      : narrowCheck(baseCheck, run.lastFailure);
+    const selfCheckTimeoutMs = stepCheck === undefined
+      ? (ctx.input.config.limits.selfCheckTimeoutMs ?? 60_000)
+      : ctx.input.config.verify.timeoutMs;
+
+    let toolEditChars = 0;
+    let toolCheckTurn = 0;
+    const coderTools: CoderTools = {
+      applyEdit: async (edit) => {
+        toolEditChars += edit.newText?.length ?? 0;
+        if (toolEditChars > ctx.input.config.limits.maxEditCharsPerCall) {
+          throw new ToolError(
+            "OUTPUT_TOO_LARGE",
+            `单轮 tool edits 超过 ${ctx.input.config.limits.maxEditCharsPerCall} 字符`,
+          );
+        }
+        await applyEditWithGuards(ctx, step, edit);
+      },
+      runCheck: async () => {
+        if (selfCheckCommand === undefined) {
+          return {
+            command: "(no check)",
+            exitCode: 0,
+            passed: true,
+            failures: [],
+            durationMs: 0,
+            output: "未配置目标检查；请直接应用 edits，由 harness 验收",
+          };
+        }
+        const check = await ctx.input.tester.verify({
+          repoPath: ctx.workspace.workPath,
+          command: selfCheckCommand,
+          allowedCommands: [selfCheckCommand],
+          timeoutMs: selfCheckTimeoutMs,
+        });
+        toolCheckTurn += 1;
+        await ctx.emit("self_check", {
+          stepId: step.id,
+          command: selfCheckCommand,
+          exitCode: check.exitCode,
+          passed: check.passed,
+          output: check.output?.slice(-1500) ?? "",
+          turn: toolCheckTurn,
+          source: "coder_tool",
+        });
+        return check;
+      },
+      authorize: async (paths) => {
+        const current = [...step.files, ...(ctx.extraAuthorized.get(step.id) ?? [])];
+        const decision = approveAuthorize(paths, ctx.repoFiles, current);
+        if (decision.accepted.length > 0) {
+          ctx.extraAuthorized.set(step.id, [
+            ...(ctx.extraAuthorized.get(step.id) ?? []),
+            ...decision.accepted,
+          ]);
+        }
+        await ctx.emit("authorize", {
+          stepId: step.id,
+          accepted: decision.accepted,
+          rejected: decision.rejected,
+        });
+        return decision;
+      },
+    };
+
     const coderInput = {
       task: ctx.input.task,
       repoPath: ctx.workspace.workPath,
@@ -480,6 +597,7 @@ async function codeNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
       repoFiles: ctx.fileList,
       bootstrapTemplate,
       schemaIndex: ctx.schemaIndex,
+      coderTools,
       isContinuation: run.plan
         .slice(0, run.cursor)
         .some((previous) => previous.files.some((file) => step.files.includes(file))),
@@ -536,19 +654,6 @@ async function codeNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
       }
     };
 
-    // 只有最后一个 feature 才用目标测试做步内自检；中间 feature 依赖后续步骤，
-    // 提前跑会必然失败。中间步骤退回 compile 等全局自检。
-    const stepCheck = step.kind === "feature" && !hasLaterFeature && session !== undefined
-      ? (step.verify?.[0] ?? ctx.verifyCommand)
-      : undefined;
-    const baseCheck = stepCheck ?? ctx.input.config.limits.selfCheckCommand;
-    const selfCheckCommand = baseCheck === undefined
-      ? undefined
-      : narrowCheck(baseCheck, run.lastFailure);
-    const selfCheckTimeoutMs = stepCheck === undefined
-      ? (ctx.input.config.limits.selfCheckTimeoutMs ?? 60_000)
-      : ctx.input.config.verify.timeoutMs;
-
     if (session !== undefined && selfCheckCommand === undefined) {
       // 有 session 却没有检查命令：不能把“没检查”静默当通过。
       codeFailure = "COMPILE_ERROR";
@@ -578,45 +683,8 @@ async function codeNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
           break;
         }
 
-        const authorizedFiles = [...step.files, ...(ctx.extraAuthorized.get(step.id) ?? [])];
         for (const edit of result.edits) {
-          try {
-            await writeFileTool({
-              repoRoot: ctx.workspace.workPath,
-              authorizedFiles,
-              stage: step.kind,
-              edit,
-              tracking: ctx.tracking,
-            });
-          } catch (error) {
-            const path = normalizeRelative(edit.path);
-            const canExpand =
-              error instanceof ToolError &&
-              error.code === "TOOL_DENIED" &&
-              path !== undefined &&
-              ctx.repoFiles.includes(path) &&
-              !isTestFile(path);
-            if (!canExpand) throw error;
-            // 授权跟着探索走：inventory 内的非测试文件，首次写入即批准并审计
-            const extra = ctx.extraAuthorized.get(step.id) ?? [];
-            if (!extra.includes(path)) {
-              ctx.extraAuthorized.set(step.id, [...extra, path]);
-              await ctx.emit("authorize", { stepId: step.id, accepted: [path], rejected: [], auto: true });
-            }
-            await writeFileTool({
-              repoRoot: ctx.workspace.workPath,
-              authorizedFiles: [...authorizedFiles, path],
-              stage: step.kind,
-              edit,
-              tracking: ctx.tracking,
-            });
-          }
-          await ctx.emit("edit_applied", {
-            stepId: step.id,
-            path: edit.path,
-            op: edit.op,
-            reason: edit.reason,
-          });
+          await applyEditWithGuards(ctx, step, edit);
         }
 
         if (selfCheckCommand === undefined) {

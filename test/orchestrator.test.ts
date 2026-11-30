@@ -499,6 +499,68 @@ test("Repo Intelligence：coder 直接拿到 migration DDL 摘要", async () => 
   });
 });
 
+test("coder tool loop：session 可以直接 apply_edit + run_check", async () => {
+  await withFixture(async ({ repo, root }) => {
+    let used = false;
+    type ToolAccess = {
+      coderTools?: {
+        applyEdit(edit: {
+          path: string;
+          op: "replace";
+          oldText: string;
+          newText: string;
+          reason: string;
+        }): Promise<void>;
+        runCheck(): Promise<{ passed: boolean }>;
+      };
+    };
+    const coder: Coder = {
+      async code(): Promise<never> {
+        throw new Error("session 存在时不应调用 code()");
+      },
+      session(input: CoderInput): CoderSession {
+        return {
+          next: async () => {
+            const tools = (input as CoderInput & ToolAccess).coderTools;
+            assert.ok(tools, "runtime 必须给 session 提供 coderTools");
+            await tools.applyEdit({
+              path: "src/math.ts",
+              op: "replace",
+              oldText: "a - b",
+              newText: "a + b",
+              reason: "tool edit",
+            });
+            const check = await tools.runCheck();
+            assert.equal(check.passed, true);
+            used = true;
+            return { edits: [], done: true };
+          },
+        };
+      },
+    };
+
+    const result = await runTask({
+      task: "add 2 + 3 应该等于 5",
+      repoPath: repo,
+      mode: "isolated",
+      config: configFor(root, { maxSelfChecks: 2 }),
+      planner: new ScriptedPlanner([PLAN]),
+      coder,
+      tester: createCommandTester(),
+    });
+
+    assert.equal(result.verdict, "pass");
+    assert.equal(result.attempts, 1);
+    assert.equal(used, true);
+    const events = await readEvents(result.runPath);
+    assert.ok(
+      events.some(
+        (event) => event.type === "self_check" && event.data.source === "coder_tool",
+      ),
+    );
+  });
+});
+
 test("needMoreInfo：终止原因写入 run_finished.message", async () => {
   await withFixture(async ({ repo, root }) => {
     const result = await runTask({
