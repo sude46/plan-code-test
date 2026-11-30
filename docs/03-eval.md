@@ -252,6 +252,34 @@ Agent run（用等价的临时 task 跑通，内容已固化到 `evals/heldout-c
 - `bcrypt==4.0.1` 是环境要求；`test_dashboard_api` 是仓库既有失败，本任务 verify 用 `-k "not dashboard"`。
 - 这是跨语言/新 API 的 held-out 证据，但仍不能外推到 T3 的大数据/模糊任务。
 
+### 3.8 T3 held-out：wzry 16 heroes（2026-11-30）
+
+任务：`evals/heldout-wzry-contract.json` + `evals/wzry/test_new_heroes.py`。  
+输入：16 个 GBK 详情页（`fixtures/wzry-pages` → work 副本 `data/raw/pages`）+ `heroes.json`。  
+基线：
+
+```bash
+cd ~/wzry-rag && .venv/bin/python -m pytest -q -p no:cacheprovider
+```
+
+结果：`23 passed`；隐藏测试在基线上红（16 个英雄技能文档 0 条）。
+
+真实 agent run（5 次，全部 fail）：
+
+| run | 结果 | costCNY | 直接原因 |
+| --- | --- | ---: | --- |
+| `runs/20261130-143534-609ba7` | `SCRIPT_FAILED` | 5.5665 | generate `outputs` 漏数据文件 |
+| `runs/20261130-144831-9bf827` | `BUDGET_EXHAUSTED` | 11.5035 | step-2 `OUTPUT_TOO_LARGE`，replan 无详情 |
+| `runs/20261130-150038-2ab657` | `SCHEMA_VIOLATION` | 5.2453 | 只读调查阶段异常被吞 |
+| `runs/20261130-150751-8b4391` | `BUDGET_EXHAUSTED` | 11.8678 | 成本超 10 元；3.15M flash 输入 |
+| `runs/20261130-151506-d9cbef` | `PATCH_CONFLICT` | 5.1629 | 对已存在文件 `append` |
+
+累计约 **39.35 元**。逐次根因与修复见 `99-failure-case.md`；对应决策 D51–D55。
+
+离线核验：在 `runs/20261130-150751-8b4391/work` 手动执行 `python3 scripts/parse_new_heroes.py`，`docs.jsonl` 1167 → 1280 条，带隐藏测试的 pytest 全过；脚本末尾 `rebuild_chunks` 未实现（NameError），chunks 未重建。
+
+**结论**：T3 仍未通过 held-out 判据，不能计入成功率；主体解析逻辑已验证可行，瓶颈是长任务工具预算/成本与 `append` 语义。暂停自动复跑，避免继续烧成本。
+
 ## 4. 已知局限
 
 - T2（3.5）和 creator-dm（3.6）已跑通，但 T4/T5 是玩具任务、T1 不可自动化、T3 仍是边界；**不能外推到通用任务**（01-criteria §5 的分层要求）。

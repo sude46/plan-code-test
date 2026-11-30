@@ -379,3 +379,12 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - tool loop 预算 40→28；planner 调查工具 10→6；system prompt 同步更新。
 - 新增 `trimAgentHistory` 单测；未改默认 `maxEditCharsPerCall`（仍 8000）。
 - T3 复跑时仍用 per-run `PCT_MAX_EDIT_CHARS_PER_CALL=20000`。
+
+## D55. append 语义提示 + 只读预算 + 失败 edit 去重（T3 第五次 PATCH_CONFLICT）
+
+- T3 第五次：step-2 连续 28 次只读工具调用，耗尽 tool loop 预算；fallback 对已存在的 `scripts/clean_docs.py` 使用 `append`，触发 PATCH_CONFLICT 并重试两次。
+- `append` 只允许本 run `create` 的文件（设计不变）；prompt 明确：新建文件可用 append，已存在文件必须 replace/create，且错误消息不再提“代码围栏 lines=起-止”。
+- 工具循环新增只读硬预算 12 次（read_file/list_files/grep/find_symbol），超过后只允许 apply_edit/run_check/done，避免把 28 次预算全花在探索。
+- 同一 path/op/oldText/newText 的失败 edit 第二次直接返回提示，不重复执行。
+- `trimAgentHistory` 保留最近 14 条，配合只读预算控制成本；T3 第五次成本降到 5.1629 元。
+- 219 tests pass；`maxEditCharsPerCall` 默认仍 8000。

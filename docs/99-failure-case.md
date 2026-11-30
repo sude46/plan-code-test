@@ -263,3 +263,29 @@ T2 同日的通过记录：`runs/20261130-101038-98547f`，`attempts=1`、`repla
 
 对比第 5 次：成本从 4.0644 降到 1.6387，说明跨 step read cache + 每轮 8 个不同文件读取预算有效；20 分钟 timeout 让 step-2 之后能继续执行。  
 这证明 agent 能完成 creator-dm 这一类新功能任务，但仍不能外推到 T3。
+
+## T3 held-out 诊断：wzry-16-heroes-contract（2026-11-30）
+
+任务：`evals/heldout-wzry-contract.json`，16 个 GBK 详情页补技能/出装/铭文，更新 `docs.jsonl` 并重建 chunks。baseline `23 passed`，隐藏测试在基线上红。连续 5 次真实 run 均未 pass，成本合计约 **39.35 元**；每次都修掉了一个通用缺口。
+
+| # | run | 结果 | 直接原因 | 对应修复 |
+| --- | --- | --- | --- | --- |
+| 1 | `runs/20261130-143534-609ba7` | `SCRIPT_FAILED` | generate 的 `outputs` 漏了 4 个数据文件，`output_denied` 回滚；planner 拿不到越界路径 | D51：generate 失败详情回传 planner |
+| 2 | `runs/20261130-144831-9bf827` | `BUDGET_EXHAUSTED` | step-2 反复 grep 未落盘，fallback 提交 >8000 字符整文件编辑；replan 不知道原因，重复同一 6 步计划 | D52：单次编辑限流 + OUTPUT_TOO_LARGE 回传 + grep 去重 |
+| 3 | `runs/20261130-150038-2ab657` | `SCHEMA_VIOLATION` | coder 只读调查阶段抛错，异常被吞且没有事件，step-1 空转两次 | D53：调查阶段可选 + 非 ToolError 带 message |
+| 4 | `runs/20261130-150751-8b4391` | `BUDGET_EXHAUSTED` | 跑到 step-2 结束，成本 11.87 元超过 10 元上限；3.15M flash 输入 token | D54：工具历史裁剪 + 调查/tool loop 预算压缩 |
+| 5 | `runs/20261130-151506-d9cbef` | `PATCH_CONFLICT` | step-2 读了 28 次耗尽工具预算；fallback 对已存在的 `scripts/clean_docs.py` 用 `append` | D55：append 只限本 run 新建文件 + 只读预算 12 + 失败 edit 去重 |
+
+关键数字：
+
+| run | 耗时 | costCNY | attempts | replans | 备注 |
+| --- | ---: | ---: | ---: | ---: | --- |
+| 143534 | 8.48 min | 5.5665 | 2 | 1 | 手动运行 work 副本脚本 + 隐藏测试通过 |
+| 144831 | 8.31 min | 11.5035 | 0 | 1 | step-2 `OUTPUT_TOO_LARGE` |
+| 150038 | 2.60 min | 5.2453 | 2 | 0 | 没有 tool_call，调查阶段抛错 |
+| 150751 | 4.16 min | 11.8678 | 0 | 0 | step-1/2 pass；85 次模型调用 |
+| 151506 | 3.84 min | 5.1629 | 2 | 0 | 87 次 tool_call，只有 1 次 edit |
+
+正向证据：`runs/20261130-150751-8b4391/work` 里手动执行 `python3 scripts/parse_new_heroes.py` 后，`docs.jsonl` 从 1167 条增到 1280 条，带隐藏测试的 pytest 输出 `........................` 全过；脚本最后的 `rebuild_chunks` 未实现（NameError），chunks 未重建。说明解析/文档生成的主体已经正确，差的是后续步与长任务预算。
+
+**结论**：T3 不是“完全不会做”，但当前仍未通过 held-out 判据；瓶颈是长任务的工具调用成本、只读探索失控，以及对已存在文件使用 `append`。按约定暂停自动复跑，等下一次单独验证。

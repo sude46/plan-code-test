@@ -222,7 +222,10 @@ test("writeFileTool：append 未 create 过的文件直接拒绝", async () => {
           repoRoot: repo, authorizedFiles: ["src/a.ts"], stage: "feature", tracking,
           edit: { path: "src/a.ts", op: "append", newText: "x", reason: "越权追加" },
         }),
-      (error: unknown) => error instanceof ToolError && error.code === "PATCH_CONFLICT",
+      (error: unknown) =>
+        error instanceof ToolError &&
+        error.code === "PATCH_CONFLICT" &&
+        /replace/.test(error.message),
     );
   });
 });

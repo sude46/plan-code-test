@@ -63,4 +63,5 @@ npx tsc --noEmit
 | creator-dm | pass（真实 run `20261130-125536-59f325`，attempts=1、replans=0、cost=1.6387） |
 | coinwise held-out | pass（真实 run `20261130-140117-735ad7`，attempts=1、replans=1、cost=1.8841；`evals/heldout-coinwise.json`） |
 | T4/T5 | pass（真实 run） |
-| T1/T3 | 未通过：T1 不可自动化，T3 仍是边界 |
+| T3 held-out | 未通过（5 次真实 run，累计约 39.35 元；主体解析已离线验证，卡在工具预算/成本与 append 语义） |
+| T1 | 未通过：不可自动化 |

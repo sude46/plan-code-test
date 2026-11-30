@@ -225,7 +225,7 @@ export function buildToolCoderPrompt(input: CoderInput, observation?: string): s
     "先用工具读、查、确认签名与 schema，再 apply_edit 修改，再 run_check 看真实测试结果；失败就继续改。",
     "同一文件不要重复读；每轮最多读 8 个不同文件，read_file 会提示已缓存，优先用 grep/find_symbol 精确定位。",
     "同一 pattern 不要重复 grep；无匹配就换关键词或直接编辑，不要机械重试。",
-    "大文件分多次 apply_edit（append 或局部 replace）增量写，单次 newText 不超过 6000 字符；不要一次重写整个文件。",
+    "单次 newText 不超过 6000 字符；本次 run 新建的大文件可用 append 分段，已存在文件必须用 replace（oldText 精确匹配）或 create 新文件，不要对已存在文件用 append。",
     "step.files 里的文件已经授权；bootstrap 目标测试直接用 apply_edit create，不需要 authorize。authorize 只用于 step.files 之外、inventory 内的非测试文件。",
     "新增引用 user_account 的外键时，考虑 ON DELETE CASCADE 或现有测试 cleanup 顺序，避免 DELETE FROM user_account 失败。",
     "不要修改未授权文件或测试文件。",
@@ -253,7 +253,7 @@ function createCoder(model: ModelConfig, apiKey: string | undefined): Coder {
         "新增引用 user_account 的外键时，考虑 ON DELETE CASCADE 或现有测试 cleanup 顺序，避免 DELETE FROM user_account 失败。",
         "文件未授权只能用 {\"authorize\":[\"路径\"]}（repo map 内、≤3、非测试文件）；禁止用 needMoreInfo 表达授权问题。",
         "API/方法签名/表结构/测试脚手架可以用 find_symbol/read_file/grep 查到，不要用 needMoreInfo 表达；needMoreInfo 只用于业务规则/产品契约缺失。",
-        "大文件用多个 edit（append/局部 replace）增量写；单次 newText 不超过 6000 字符，不要一次重写整个文件。",
+        "单次 newText 不超过 6000 字符；本次 run 新建的大文件可用 append 分段，已存在文件必须用 replace（oldText 精确匹配）或 create 新文件，不要对已存在文件用 append。",
       ].join("\n");
       const user = await buildCoderPrompt(input, readPhase);
       const withObservation = observation === undefined
@@ -290,9 +290,12 @@ function createCoder(model: ModelConfig, apiKey: string | undefined): Coder {
 
     // 工具历史会整段回传，调用越多成本近似平方增长；28 足够覆盖探索+修改。
     const MAX_TOOL_CALLS = 28;
+    const MAX_READ_ONLY = 12;
     const readBudget = new ReadBudget(8);
     let appliedEdits = 0;
+    const failedEdits = new Set<string>();
     let toolCalls = 0;
+    let readOnlyCalls = 0;
     let budgetExhausted = false;
     const guard = async <T>(
       name: string,
@@ -321,13 +324,25 @@ function createCoder(model: ModelConfig, apiKey: string | undefined): Coder {
         throw error;
       }
     };
+    // 只读调查要有硬上限：否则模型会把整个工具预算花在反复 grep/read 上。
+    const readOnly = async <T>(
+      name: string,
+      target: string,
+      fn: () => Promise<T>,
+    ): Promise<T | string> => {
+      if (readOnlyCalls >= MAX_READ_ONLY) {
+        return `只读工具预算耗尽（${MAX_READ_ONLY}）；不要再读/查，直接 apply_edit 或输出 done`;
+      }
+      readOnlyCalls += 1;
+      return guard(name, target, fn);
+    };
 
     const readFile = tool(
       async (args: { path: string; offset?: number; limit?: number }) => {
         if (!readCache.has(args.path) && !readBudget.allow(args.path)) {
           return "读取预算用尽（本轮最多 8 个不同文件）；请直接 apply_edit/run_check，或只重读已读文件。";
         }
-        return guard("read_file", args.path, async () => {
+        return readOnly("read_file", args.path, async () => {
           const cached = readCache.has(args.path);
           let content = readCache.get(args.path);
           if (content === undefined) {
@@ -366,7 +381,7 @@ function createCoder(model: ModelConfig, apiKey: string | undefined): Coder {
       },
     );
 
-    const listFiles = tool(async () => guard("list_files", "*", async () => {
+    const listFiles = tool(async () => readOnly("list_files", "*", async () => {
       const result = await listFilesTool({ repoRoot: input.repoPath });
       return truncate(result.files.slice(0, 500).join("\n"), 6000);
     }), {
@@ -377,7 +392,7 @@ function createCoder(model: ModelConfig, apiKey: string | undefined): Coder {
 
     const grepSeen = new Map<string, string>();
     const grep = tool(
-      async (args: { pattern: string }) => guard("grep", args.pattern, async () => {
+      async (args: { pattern: string }) => readOnly("grep", args.pattern, async () => {
         const cached = grepSeen.get(args.pattern);
         if (cached !== undefined) {
           return `（同一 pattern 已查过，结果相同；不要重复查询，直接根据结果编辑）\n${cached}`;
@@ -402,7 +417,7 @@ function createCoder(model: ModelConfig, apiKey: string | undefined): Coder {
     );
 
     const findSymbol = tool(
-      async (args: { query: string }) => guard("find_symbol", args.query, async () => {
+      async (args: { query: string }) => readOnly("find_symbol", args.query, async () => {
         const matches = await findSymbols(input.repoPath, input.repoFiles ?? [], args.query, 30);
         return truncate(
           matches.length === 0
@@ -430,6 +445,10 @@ function createCoder(model: ModelConfig, apiKey: string | undefined): Coder {
         newText?: string;
         reason: string;
       }) => guard("apply_edit", args.path, async () => {
+        const key = `${args.path}|${args.op}|${args.oldText ?? ""}|${args.newText?.length ?? 0}|${(args.newText ?? "").slice(0, 120)}`;
+        if (failedEdits.has(key)) {
+          return "（同一 edit 已失败过，不要原样重试；改用 replace/create 或调整内容）";
+        }
         try {
           await coderTools.applyEdit({
             path: args.path,
@@ -443,6 +462,7 @@ function createCoder(model: ModelConfig, apiKey: string | undefined): Coder {
           return `applied: ${args.op} ${args.path}`;
         } catch (error) {
           const code = (error as { code?: string }).code ?? "ERROR";
+          failedEdits.add(key);
           return `${code}: ${error instanceof Error ? error.message : String(error)}`;
         }
       }),
@@ -499,7 +519,7 @@ function createCoder(model: ModelConfig, apiKey: string | undefined): Coder {
         {
           messages: [
             new SystemMessage(
-              "你是编码器。用工具读、查、改、跑目标测试；不要修改未授权文件或测试文件。最多 28 次工具调用；read_file 默认 200 行/6000 字符，优先 grep/find_symbol，避免重复读整文件或重复 grep。大文件用 apply_edit append 分段写，单次 newText ≤ 6000 字符。最后只输出 JSON：{\"done\":true} 或 {\"needMoreInfo\":\"...\"}。",
+              "你是编码器。用工具读、查、改、跑目标测试；不要修改未授权文件或测试文件。最多 28 次工具调用；read_file 默认 200 行/6000 字符，优先 grep/find_symbol，避免重复读整文件或重复 grep。只读工具最多 12 次，之后必须 apply_edit。append 只能用于本次 run 新建的文件；已存在文件用 replace（oldText 精确匹配）。单次 newText ≤ 6000 字符。最后只输出 JSON：{\"done\":true} 或 {\"needMoreInfo\":\"...\"}。",
             ),
             new HumanMessage(buildToolCoderPrompt(input, observation)),
           ],
