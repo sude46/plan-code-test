@@ -78,6 +78,16 @@ test("planner 提示：调查笔记进入最终计划提示", async () => {
   assert.match(text, /src\/ReviewService\.java/);
 });
 
+test("toolLoopOutcome：已落盘时 needMoreInfo 不再终止本步", async () => {
+  const { toolLoopOutcome } = await import("../src/roles/chat.ts");
+  assert.deepEqual(toolLoopOutcome(0, "缺少业务规则"), {
+    done: true,
+    needMoreInfo: "缺少业务规则",
+  });
+  assert.deepEqual(toolLoopOutcome(2, "本步无需改动"), { done: true });
+  assert.deepEqual(toolLoopOutcome(0, undefined), { done: true });
+});
+
 test("coder tool loop 提示：带 schema、模板、observation 和工具说明", async () => {
   const { buildToolCoderPrompt } = await import("../src/roles/chat.ts");
   const text = buildToolCoderPrompt(

@@ -317,3 +317,9 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 
 - `detectSelfCheckCommand` 增加 `backend/pyproject.toml`：返回 `cd backend && python3 -m compileall -q .`。
 - coinwise-ai 的 pyproject 在 `backend/` 下，原探测只认根目录，导致 Python 任务没有 self-check；这是 held-out 建任务时暴露的通用缺口。
+
+## D47. tool loop 已落盘后的 needMoreInfo
+
+- 如果本轮已经 `apply_edit`，模型再返回 `needMoreInfo` 不再终止本步；按 done 交给 harness 验收/重试。
+- 只有本轮没有落盘时，`needMoreInfo` 才作为业务信息缺失处理。
+- coinwise held-out 诊断：coder 已实现 schema/repo/service/API，最后因“本步无需改动”的 needMoreInfo 被误判 INFO_INSUFFICIENT；该修复是通用的工具循环语义。

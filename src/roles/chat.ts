@@ -186,6 +186,17 @@ function createPlanner(model: ModelConfig, apiKey: string | undefined): Planner 
   };
 }
 
+/** 工具循环里已经落过盘时，needMoreInfo 不应再终止本步；交给 harness 验收。 */
+export function toolLoopOutcome(
+  appliedEdits: number,
+  needMoreInfo?: string,
+): { done: true; needMoreInfo?: string } {
+  if (needMoreInfo !== undefined && needMoreInfo !== "" && appliedEdits === 0) {
+    return { done: true, needMoreInfo };
+  }
+  return { done: true };
+}
+
 export function buildToolCoderPrompt(input: CoderInput, observation?: string): string {
   const parts = [
     `任务：${input.task}`,
@@ -214,6 +225,7 @@ export function buildToolCoderPrompt(input: CoderInput, observation?: string): s
     "新增引用 user_account 的外键时，考虑 ON DELETE CASCADE 或现有测试 cleanup 顺序，避免 DELETE FROM user_account 失败。",
     "不要修改未授权文件或测试文件。",
     '完成时只输出 JSON：{"done":true}；只有业务规则/产品契约缺失才输出 {"needMoreInfo":"..."}。',
+    '已经 apply_edit 后如果认为完成，直接输出 {"done":true}；不要用 needMoreInfo 表示“本步无需改动”。',
   ];
   const base = parts.filter((part) => part !== "").join("\n\n");
   return observation === undefined
@@ -495,9 +507,11 @@ function createCoder(model: ModelConfig, apiKey: string | undefined): Coder {
       const text = textOf(messages.at(-1));
       try {
         const value = parseJson(text) as { needMoreInfo?: unknown };
-        if (typeof value.needMoreInfo === "string" && value.needMoreInfo !== "") {
-          return { edits: [], done: true, needMoreInfo: value.needMoreInfo };
-        }
+        const needMoreInfo =
+          typeof value.needMoreInfo === "string" && value.needMoreInfo !== ""
+            ? value.needMoreInfo
+            : undefined;
+        return { edits: [], ...toolLoopOutcome(appliedEdits, needMoreInfo) };
       } catch {
         // edits 已经通过工具落盘；最终文字不是 JSON 时按完成处理。
       }
