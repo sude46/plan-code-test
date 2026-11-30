@@ -420,3 +420,9 @@ cost 0.9183
 - step-1..5 已提交，step-6 API 路由；错误是连续 3 次 `replace` 缺 `oldText`，不是时间或 hidden。
 - 计划 8 步、8 个生产文件 + 测试，首次真正达到 9 文件级。
 - 结论：5/8 步完成，重跑浪费大；resume 触发条件成立。
+
+## Pro transfer 第二轮：模型调用上限（2026-11-30）
+
+- run `20261130-223642-b8364a`：`BUDGET_EXHAUSTED`，`模型调用 120/120`。
+- 120 calls、20.4 分钟、cost 4.3550；step-1..6 已提交，step-7 API 逻辑失败。
+- 失败不是时间/格式，是 maxModelCalls；下一步单变量提高到 180。

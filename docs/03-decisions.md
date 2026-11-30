@@ -636,3 +636,8 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - tool coder / legacy coder prompt 增加：新建文件必须 op=create；replace 只能用于已存在文件且 oldText 非空精确匹配；不确定用 create/append。
 - `invokeCodeResult` 重试提示也带这条约束；249 tests pass、tsc clean。
 - 复跑 pro transfer 30m 验证。
+
+## D87. Pro transfer 第二轮：6/8 步，绑在 maxModelCalls=120
+
+- run `20261130-223642-b8364a`：BUDGET_EXHAUSTED（120/120 calls），cost 4.3550、20.4 分钟，step-1..6 已提交，step-7 API 逻辑未完成。
+- 不是时间/structured 输出；是模型调用预算。下一步 `PCT_MAX_MODEL_CALLS=180` 单变量实验，仍 pro/30m/cap 8。

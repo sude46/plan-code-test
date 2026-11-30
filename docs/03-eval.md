@@ -759,3 +759,22 @@ attempts=2, replans=0
 step-1..5 已提交；step-6（API 路由）因 legacy structured 输出连续不合法失败，不是时间/预算。
 
 **结论**：5/8 步完成、20.8 分钟、3.69 元；这是最明确的 resume 触发案例。重跑会重复前 5 步。
+
+### 3.19 Pro 30 分钟第二轮：6/8 步，撞模型调用上限（2026-11-30）
+
+```
+run 20261130-223642-b8364a
+BUDGET_EXHAUSTED
+message = 预算耗尽：模型调用 120/120
+120 calls, 20.4 分钟, cost 4.3550
+```
+
+计划 8 步；step-1..6 已提交，step-7（transfers/audit 路由真实逻辑）开始后撞 `maxModelCalls=120`，并发生一次 `INFO_INSUFFICIENT` replan。
+
+这说明：
+
+- 不是时间（20.4 < 30 分钟）
+- 不是 structured 输出（step-6 已过）
+- 是模型调用预算；需要单变量测试更高上限
+
+下一步实验：`PCT_MAX_MODEL_CALLS=180`，仍 pro/30 分钟/cap 8。
