@@ -299,6 +299,44 @@ cd ~/wzry-rag && .venv/bin/python -m pytest -q -p no:cacheprovider
 
 **结论**：T3 通过 held-out 判据，计入 hard 层成功率 1/1。主要修复链：D56 修 generate 落盘、D51–D55 修失败回传/工具循环/append、D59 补可见 selector 契约。仍不能因此外推到“任意模糊任务”；T3 的通过依赖已确认的页面结构与契约。
 
+### 3.9 Stranger T3：不给 selector 的数据任务（2026-11-30）
+
+任务：`evals/heldout-wzry-stranger.json`。task 文本只描述现象与验收要求，**不写** `.skill-name/.skill-desc` 等 selector；隐藏测试与 3.8 相同。
+
+基线：`23 passed`；隐藏测试在基线上红。
+
+真实 run：
+
+```
+[eval] wzry-16-heroes-stranger: pass (run 20261130-161137-aea497)
+```
+
+- `attempts=1`、`replans=1`、`costCNY=7.9424`、5.38 分钟
+- `tool_call=22`、`edit_applied=5`
+- 计划：1 个 feature（写 parser）+ 2 个 generate + verify
+- 首次 generate 的 outputs 漏了脚本间接重建的 chunks，`output_denied` 后 replan 补齐；D51 的失败回传生效
+- 脚本输出：129 条新文档、docs 1280 条、chunks 重建
+- 带隐藏测试 pytest：24 项全过
+
+关键区别：这次 planner/coder 没有 selector 提示，是从 `run_started.inventory.artifacts` 里看到的：
+
+```
+data/raw/pages/138_wangwei.html（html）
+421 行; class：..., skill-desc×5, skill-name×5, ...;
+data-*：..., data-item×2（样例=1423|1233|...）, data-ming×2（样例=1514|3515|...）
+```
+
+说明 D61 的工件画像确实让 agent 自己发现了输入结构；T3 的通过不再依赖 task 里的 selector 答案。
+
+对比：
+
+| 变体 | 契约 | 结果 | costCNY | replans |
+| :--- | :--- | :--- | ---: | ---: |
+| T3 contract | 明确 selector | pass | 1.7676 | 0 |
+| T3 stranger | 不给 selector | pass（本次） | 7.9424 | 1 |
+
+**结论**：这是比 3.8 更强的通用性证据；但仍依赖固定的 16 页输入、GBK、docs/chunks 契约，不能外推到任意数据任务。
+
 ## 4. 已知局限
 
 - T2（3.5）、creator-dm（3.6）、coinwise（3.7）、T3（3.8）已跑通，但 T4/T5 是玩具任务、T1 不可自动化；**不能因此外推到任意模糊任务**（01-criteria §5 的分层要求）。T3 的通过依赖已确认的页面 selector 契约与固定 16 页输入。

@@ -440,3 +440,12 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - 新增 `test/artifacts.test.ts`、inventory/chat prompt 用例；227 tests pass、tsc clean。
 - 新增 `evals/heldout-wzry-stranger.json`：陌生人视角 T3（不写 selector），用于验证画像是否足够让 agent 自己发现 `.skill-name/.skill-desc`。
 - 实际抽查：wzry 页面画像输出 `skill-name×5, skill-desc×5, data-item×2, data-ming×2`；docs.jsonl 输出字段 `doc_id, subject, type, text, source_url, detail_available`。
+
+## D62. Stranger T3 验证工件画像（run 20261130-161137-aea497）
+
+- `evals/heldout-wzry-stranger.json` 不写 selector，只描述现象与验收；同一隐藏测试。
+- run `20261130-161137-aea497` pass：attempts=1、replans=1、cost=7.9424、5.38 分钟；tool_call=22、edit_applied=5。
+- planner 从 `inventory.artifacts` 看到 `skill-desc×5 / skill-name×5 / data-item / data-ming`，自己写 parser；脚本生成 129 条新文档、docs 1280、chunks 重建；隐藏测试 24 项全过。
+- 首次 generate 的 outputs 漏了脚本间接重建的 chunks，`output_denied` 后 replan 补齐；D51 回传生效，说明这是可恢复的规划缺口而不是硬失败。
+- 对比 contract 变体（D60：1.7676 元、0 replan）：stranger 代价更高（7.9424 元、1 replan），但不再依赖 selector 提示。
+- 边界：仍是固定 16 页/GBK/docs+chunks 契约，不能外推到任意数据任务。

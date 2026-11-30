@@ -64,4 +64,5 @@ npx tsc --noEmit
 | coinwise held-out | pass（真实 run `20261130-140117-735ad7`，attempts=1、replans=1、cost=1.8841；`evals/heldout-coinwise.json`） |
 | T4/T5 | pass（真实 run） |
 | T3 held-out | pass（真实 run `20261130-155243-fd14f0`，attempts=1、replans=0、cost=1.7676；65 条技能、1280 docs、隐藏测试 24 项全过） |
+| T3 stranger（不给 selector） | pass（真实 run `20261130-161137-aea497`，attempts=1、replans=1、cost=7.9424；靠工件画像发现 `.skill-name/.skill-desc`） |
 | T1 | 未通过：不可自动化 |
