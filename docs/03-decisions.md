@@ -420,3 +420,12 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - 在 `evals/heldout-wzry-contract.json` 的 task 文本中补充已确认的页面 selector、`hero_<id>_skill_<n>` 形状、text ≥30 字、至少 3 条、source_url 格式；隐藏测试文件未改。
 - T3 仍考：16 英雄 basic 更新、技能文档、幂等去重、chunks 重建、现有 23 条测试不回归；只是不再要求模型逆向 HTML 结构。
 - baseline 重新确认 23 passed；`loadEvalTasks` 解析正常（hidden 1 条、setup 2 条）。
+
+## D60. T3 通过（run 20261130-155243-fd14f0）
+
+- D59 把 selector 写进可见契约后，T3 run `20261130-155243-fd14f0` **pass**：attempts=1、replans=0、cost=1.7676、3.07 分钟。
+- 计划 6 步：3 个 feature（skeleton → parse → docs 更新）+ 2 个 generate（docs/chunks）+ verify；tool_call=42、edit_applied=3。
+- 脚本输出：16 个英雄、65 条技能、docs 1280 条；chunks semantic 1280 / heading 474 / fixed 180；带隐藏测试 pytest 24 项全过。
+- T3 8 次真实 run 累计约 49.10 元；前 7 次的失败与修复见 99-failure-case.md，最后一次没有新增代码修复，只补契约。
+- T3 计入 hard 层 1/1；仍不能外推到任意模糊任务，页面结构/selector 是已确认前提。
+- 新增 `evals/wzry/README.md` 记录仓库准备、baseline、复跑命令与 pass 数字。

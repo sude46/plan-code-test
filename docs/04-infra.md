@@ -63,5 +63,5 @@ npx tsc --noEmit
 | creator-dm | pass（真实 run `20261130-125536-59f325`，attempts=1、replans=0、cost=1.6387） |
 | coinwise held-out | pass（真实 run `20261130-140117-735ad7`，attempts=1、replans=1、cost=1.8841；`evals/heldout-coinwise.json`） |
 | T4/T5 | pass（真实 run） |
-| T3 held-out | 未通过 held-out（7 次真实 run，累计约 47.33 元；第 7 次 agent run 已 pass、cost=2.893，但技能 selector 解析错误导致隐藏断言失败） |
+| T3 held-out | pass（真实 run `20261130-155243-fd14f0`，attempts=1、replans=0、cost=1.7676；65 条技能、1280 docs、隐藏测试 24 项全过） |
 | T1 | 未通过：不可自动化 |

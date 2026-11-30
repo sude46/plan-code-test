@@ -8,11 +8,11 @@
 | :--- | :--- | :--- |
 | T1 | creator：竖屏浏览缺评论入口 | 基线不可自动化（前端无测试，`npm run build` 只证明能编译） |
 | T2 | creator：关注通知节流 | **已接入并跑通**（见 3.5） |
-| T3 | wzry-rag：16 个未收录新英雄补技能知识 | **已接入**，多轮重跑均失败（见 3.3） |
+| T3 | wzry-rag：16 个未收录新英雄补技能知识 | **已接入并跑通**（见 3.8） |
 | T4 | 玩具：off-by-one（clamp 边界） | **已接入并跑通** |
 | T5 | 玩具：同步改异步（loadConfig） | **已接入并跑通** |
 
-T1–T3 的仓库在 `/home/ubuntu/creator`、`/home/ubuntu/wzry-rag`。T2 已接入并跑通（见 3.5）；T1 仍不可自动化，T3 仍是边界（见 3.3/5）。
+T1–T3 的仓库在 `/home/ubuntu/creator`、`/home/ubuntu/wzry-rag`。T2 已接入并跑通（见 3.5）；T1 仍不可自动化，T3 已接入并跑通（见 3.8）。
 
 ## 1. 自测
 
@@ -20,7 +20,7 @@ T1–T3 的仓库在 `/home/ubuntu/creator`、`/home/ubuntu/wzry-rag`。T2 已�
 PATH="$HOME/.local/node/24/bin:$PATH" npm test
 ```
 
-预期：`tests 117`、`pass 117`、`fail 0`。
+预期：`tests 221`、`pass 221`、`fail 0`。
 
 ```bash
 PATH="$HOME/.local/node/24/bin:$PATH" npx tsc --noEmit
@@ -44,8 +44,9 @@ PATH="$HOME/.local/node/24/bin:$PATH" node src/cli.ts eval
 | async-config | pass | `runs/20261129-120459-2e15ab` |
 | creator-follow-throttle | pass | `runs/20261130-101038-98547f` |
 | creator-dm | pass | `runs/20261130-125536-59f325` |
+| wzry-16-heroes-contract | pass | `runs/20261130-155243-fd14f0` |
 
-按任务实测成功率 4/4；T3 仍单独记录为未通过（见 3.3）。
+按任务实测成功率 5/5；T3 的最终通过记录见 3.8。
 
 按难度分层：
 
@@ -54,7 +55,7 @@ PATH="$HOME/.local/node/24/bin:$PATH" node src/cli.ts eval
 | 简单（T4/T5） | 2/2 |
 | 中等（creator-follow-throttle / creator-dm） | 2/2 |
 | 不可自动化（T1） | 未纳入（前端无测试，判据不成立） |
-| 困难（T3） | 0/1（见 3.3） |
+| 困难（T3） | 1/1（见 3.8） |
 
 评测输出已按 `difficulty` 字段分层统计，不再只给总数。
 
@@ -264,7 +265,7 @@ cd ~/wzry-rag && .venv/bin/python -m pytest -q -p no:cacheprovider
 
 结果：`23 passed`；隐藏测试在基线上红（16 个英雄技能文档 0 条）。
 
-真实 agent run（7 次，均未通过 held-out）：
+真实 agent run（8 次；前 7 次未过，第 8 次 pass）：
 
 | run | 结果 | costCNY | 直接原因 |
 | --- | --- | ---: | --- |
@@ -275,18 +276,32 @@ cd ~/wzry-rag && .venv/bin/python -m pytest -q -p no:cacheprovider
 | `runs/20261130-151506-d9cbef` | `PATCH_CONFLICT` | 5.1629 | 对已存在文件 `append` |
 | `runs/20261130-153629-d98431` | `SCRIPT_FAILED` | 5.0887 | step-1/2 pass；generate 再撞 `gitStatus` 前缀 bug |
 | `runs/20261130-154728-ba314c` | agent pass / hidden fail | 2.8930 | parser 用 `「」` 而非 `.skill-name/.skill-desc`；15/16 英雄技能 0 条 |
+| `runs/20261130-155243-fd14f0` | **pass** | 1.7676 | 契约补充 selector 后，parse 写 65 条技能、chunks 重建、隐藏断言通过 |
 
-累计约 **47.33 元**。逐次根因与修复见 `99-failure-case.md`；对应决策 D51–D56。
+累计约 **49.10 元**。逐次根因与修复见 `99-failure-case.md`；对应决策 D51–D59。
 
 离线核验：`runs/20261130-153629-d98431/work` 是第 6 次 work 副本，step-1/2 已 pass。手动执行其 `scripts/parse_pages.py` + `ingest/chunkers.py`，`docs.jsonl` 1167 → 1280 条，三个 chunks 重建，带隐藏测试的 pytest 输出 `........................` 全过。实现本身正确，失败只在 generate 落盘判定。
 
-第 7 次（D56 后）harness 侧全通：`verdict=pass`、`attempts=1`、`replans=0`、2.23 分钟；generate 写已跟踪文件成功。隐藏测试失败原因见上表。
+第 7 次（D56 后）harness 侧全通：`verdict=pass`、`attempts=1`、`replans=0`、2.23 分钟；generate 写已跟踪文件成功。隐藏测试失败原因是 parser 用 `「」` 找技能名，15/16 英雄技能 0 条。
 
-**结论**：T3 harness 阻塞已清；当前剩余问题是模型实现没对齐可见契约（技能 selector），且没有自测覆盖新数据契约。T3 仍不能计入成功率；下一步是补契约或强制 bootstrap 测试，按成本约定暂停自动复跑。
+第 8 次在 D59（把页面 selector 写进可见契约）后通过：
+
+```
+[eval] wzry-16-heroes-contract: pass (run 20261130-155243-fd14f0)
+```
+
+- `attempts=1`、`replans=0`、`costCNY=1.7676`、3.07 分钟
+- `tool_call=42`、`edit_applied=3`
+- 计划 6 步：3 个 feature + 2 个 generate + verify
+- 脚本输出：更新 16 个英雄，写入 65 条技能，docs 1280 条
+- chunks：semantic 1280、heading 474、fixed 180
+- 带隐藏测试的 pytest：`........................`（24 项）全过
+
+**结论**：T3 通过 held-out 判据，计入 hard 层成功率 1/1。主要修复链：D56 修 generate 落盘、D51–D55 修失败回传/工具循环/append、D59 补可见 selector 契约。仍不能因此外推到“任意模糊任务”；T3 的通过依赖已确认的页面结构与契约。
 
 ## 4. 已知局限
 
-- T2（3.5）和 creator-dm（3.6）已跑通，但 T4/T5 是玩具任务、T1 不可自动化、T3 仍是边界；**不能外推到通用任务**（01-criteria §5 的分层要求）。
+- T2（3.5）、creator-dm（3.6）、coinwise（3.7）、T3（3.8）已跑通，但 T4/T5 是玩具任务、T1 不可自动化；**不能因此外推到任意模糊任务**（01-criteria §5 的分层要求）。T3 的通过依赖已确认的页面 selector 契约与固定 16 页输入。
 - 同一任务重复跑会因模型非确定性出现不同结果；2026-11-29 曾出现两次真实失败（`TOOL_DENIED`、`INFO_INSUFFICIENT`），已通过 planner/coder 提示词约束修复，详见 `99-failure-case.md`。
 - 早期评测未统计 token/费用；T2 的 `run_finished` 已记录 `usage` 与 `costCNY`，后续 run 沿用。
 
@@ -311,8 +326,9 @@ cd ~/wzry-rag && .venv/bin/python -m pytest -q -p no:cacheprovider
 
 **16/16 页面都有技能名与描述**，任务输入有效。仓库里之所以是空壳，是旧爬虫用了数字 URL（已 404）且 `if out.exists(): continue`，不是官网没有数据。
 
-最终状态：
+最终状态（2026-11-30）：
 
 - 协议层问题已修：中间步不再跑全量、重规划从最后成功步继续、失败上下文（diff/失败码/用例）已传给 coder/planner、失败路由收敛为一个入口。
-- 最后一次失败是 `spawn python ENOENT`（机器只有 `python3`），已修。
-- 按约定 **T3 暂不重跑**；修复已就位，留待最终一次性验证。
+- generate 落盘 bug（`gitStatus` 前缀）已修，并有“修改已跟踪文件”的单测与 orchestrator 回归。
+- T3 最终 run `20261130-155243-fd14f0` **pass**：65 条技能、docs 1280 条、chunks 重建、隐藏测试 24 项全过。
+- 早前的 `spawn python ENOENT` 已修；当前 T3 不再复跑。
