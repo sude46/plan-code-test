@@ -58,3 +58,16 @@ node src/cli.ts eval \
   --tasks evals/heldout-coinwise-defect.json \
   --task coinwise-account-balance-update
 ```
+
+## Medium held-out：月报刷新
+
+- 任务：`evals/heldout-coinwise-medium.json`
+- 隐藏测试：`evals/coinwise/test_report_freshness_hidden.py`
+- 现象：报告生成后新增/修改/删除交易，再查仍是旧数字
+- 已记录 pass：`run 20261130-190512-c3c6c9`，cost 0.2359，最终 `51 passed`
+
+```bash
+node src/cli.ts eval \
+  --tasks evals/heldout-coinwise-medium.json \
+  --task coinwise-report-freshness
+```
