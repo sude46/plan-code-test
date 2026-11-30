@@ -396,3 +396,10 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - 红→绿测试：`script：修改已跟踪文件且路径在 outputs 内 → 成功`（旧实现 `M scripts/gen.py` 判越界，新实现返回 `scripts/gen.py`）。
 - 第 6 次 work 副本离线核验：step-1/2 的 `parse_pages.py` 生成 1280 条 docs、chunks 重建、带隐藏测试 pytest 全过；说明实现正确，卡点只是 harness。
 - D51 的“失败详情回传 planner”仍保留（可观测性），但 T3 第 1/6 次的根因以 D56 为准。
+
+## D57. generate 落盘的端到端回归 + 离线模拟
+
+- 新增 orchestrator 测试 `generate：修改已跟踪文件且 outputs 覆盖 → 成功`：generate 改已提交的 `data/out.txt`，`outputs` 覆盖它；旧 `gitStatus` 会判 `"M data/out.txt"` 越界，新实现返回 `ok:true` 且 `changedPaths=["data/out.txt"]`。
+- 离线模拟（不花 API）：把第 6 次 work 副本 reset 到 `e8d83e7`（step-2 完成态），用当前 `runScript` 依次跑 `scripts/parse_pages.py`（outputs=docs）和 `ingest/chunkers.py`（outputs=三个 chunks）；两次都 `ok:true`，changedPaths 与 outputs 完全一致；随后带隐藏测试 pytest 输出 `........................` 全过。
+- 结论：第 6 次的实现是正确的，D56 修掉了唯一的 generate 落盘阻塞；完整 T3 复跑属于验证性花费，不是再改实现。
+- 221 tests pass、tsc clean。

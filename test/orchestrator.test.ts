@@ -828,6 +828,55 @@ test("generate：output_denied 的越界路径回传 planner 并修正 outputs",
   });
 });
 
+test("generate：修改已跟踪文件且 outputs 覆盖 → 成功", async () => {
+  await withFixture(async ({ repo, root }) => {
+    await mkdir(join(repo, "data"), { recursive: true });
+    await mkdir(join(repo, "scripts"), { recursive: true });
+    await writeFile(join(repo, "data", "out.txt"), "before\n");
+    await writeFile(
+      join(repo, "scripts", "modify.mjs"),
+      'import { appendFileSync } from "node:fs";\nappendFileSync("data/out.txt", "after\\n");\n',
+    );
+    await git(repo, "add", "-A");
+    await git(repo, "commit", "-m", "add generate fixture");
+
+    const plan: Plan = {
+      steps: [
+        {
+          id: "gen",
+          kind: "generate",
+          title: "追加数据",
+          files: [],
+          intent: "修改已跟踪文件",
+          estNewLines: 0,
+          command: ["node", "scripts/modify.mjs"],
+          outputs: ["data/out.txt"],
+        },
+        { id: "verify", kind: "verify", title: "验收", files: [], intent: "跑测试", estNewLines: 0 },
+      ],
+      constraints: [],
+      assumptions: [],
+    };
+
+    const result = await runTask({
+      task: "追加数据",
+      repoPath: repo,
+      mode: "isolated",
+      allowUnisolated: true,
+      config: configFor(root, {}, 'node -e "process.exit(0)"'),
+      planner: new ScriptedPlanner(() => plan),
+      coder: new ScriptedCoder({}),
+      tester: createCommandTester(),
+    });
+
+    assert.equal(result.verdict, "pass");
+    assert.equal(await readFile(join(result.workPath, "data", "out.txt"), "utf8"), "before\nafter\n");
+    const events = await readEvents(result.runPath);
+    const run = events.find((event) => event.type === "script_run");
+    assert.deepEqual(run?.data.changedPaths, ["data/out.txt"]);
+  });
+});
+
 test("coder tool loop：多次 apply_edit 按单次大小限流，不累计误杀", async () => {
   await withFixture(async ({ repo, root }) => {
     const chunk = "x".repeat(5000);
