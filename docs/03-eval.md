@@ -47,8 +47,9 @@ PATH="$HOME/.local/node/24/bin:$PATH" node src/cli.ts eval
 | wzry-16-heroes-contract | pass | `runs/20261130-155243-fd14f0` |
 | coinwise-account-balance-update | pass | `runs/20261130-181912-e2f169` |
 | coinwise-report-freshness | pass | `runs/20261130-190512-c3c6c9` |
+| coinwise-import-consistency | fail | `runs/20261130-195842-2ac1e9` |
 
-按任务实测成功率 7/7；T3 的最终通过记录见 3.8。
+按任务实测成功率 7/8；T3 的最终通过记录见 3.8。
 
 按难度分层：
 
@@ -57,7 +58,7 @@ PATH="$HOME/.local/node/24/bin:$PATH" node src/cli.ts eval
 | 简单（T4/T5） | 2/2 |
 | 中等（creator-follow-throttle / creator-dm / coinwise-defect / coinwise-medium） | 4/4 |
 | 不可自动化（T1） | 未纳入（前端无测试，判据不成立） |
-| 困难（T3） | 1/1（见 3.8） |
+| 困难（T3 / 跨模块） | 1/2（T3 pass，跨模块 fail，见 3.8/3.14） |
 
 评测输出已按 `difficulty` 字段分层统计，不再只给总数。
 
@@ -485,3 +486,29 @@ attempts=0, replans=0
 - 最终工作副本：`51 passed, 2 deselected`（45 原有 + 4 新增 + 2 hidden）
 
 **结论**：这是第一个 medium 任务验证，成本很低；过程中修掉两个通用缺口：bootstrap 测试数据冲突（D70）和 bootstrap 阶段改生产代码（D71）。三次任务（defect、medium、stranger data）都没有出现“跑到一半预算耗尽”的情况，resume 继续暂缓。
+
+### 3.14 Cross-module held-out：coinwise CSV 导入一致性（2026-11-30）
+
+任务：`evals/heldout-coinwise-cross.json`。  
+现象：CSV 导入后账户余额/月报不更新；同一文件重复导入会重复记账。隐藏测试覆盖余额、月报、幂等。
+
+基线：`45 passed, 2 deselected`；隐藏测试 2 条失败。
+
+| run | 结果 | 成本 | 说明 |
+| --- | --- | ---: | --- |
+| `runs/20261130-191828-49b57f` | `COMPILE_ERROR` | 1.1529 | self-check tail 被 warning 挤掉，agent 看不到失败用例 |
+| `runs/20261130-194003-d9e8e8` | `BUDGET_EXHAUSTED` | 1.3879 | 139/120 模型调用；只读预算耗尽 + PATCH_CONFLICT；INFO_INSUFFICIENT replan |
+| `runs/20261130-195842-2ac1e9` | `COMPILE_ERROR` | 1.1489 | 123 调用、13.3 分钟；失败用例已可见，但 2 次 attempts 内没修好 |
+
+已修通用问题：
+
+- D73：self-check observation 先列 failures，避免 warning 挤掉 FAILED
+- D74：PATCH_CONFLICT 直接回传当前文件内容，绕过只读预算
+
+仍未解决：
+
+- 跨模块任务需要更多探索/更多步，当前 agent 在 5 步内不能收敛
+- 模型调用预算 120 会先耗尽，且没有 RepoNotes 这类跨轮记忆
+- 这不是 resume 问题：run 是在预算/重试内结束，不是被中断
+
+**结论**：3-task 验证集（defect/medium/stranger data）通过，但跨模块任务失败。**不能声称跨模块已支持**；下一步应先做 RepoNotes/自适应探索或计划 DAG，而不是继续重跑这个任务。

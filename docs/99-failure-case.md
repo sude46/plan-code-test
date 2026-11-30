@@ -359,3 +359,17 @@ cp evals/wzry/test_new_heroes.py tests/test_new_heroes.py
 - 隐藏测试自身要比较数值而不是序列化字符串
 
 最终修复：`ReportService.get_or_generate_report` 不再直接返回旧报告，重新聚合并更新；已删除交易由 `is_deleted=False` 过滤。
+
+## Cross-module held-out：coinwise CSV 导入一致性（2026-11-30）
+
+任务：CSV 导入后账户余额/月报不更新；同一文件重复导入会重复记账。基线 `45 passed`，隐藏测试 2 条失败。
+
+| # | run | 结果 | 成本 | 说明 |
+| --- | --- | --- | ---: | --- |
+| 1 | `runs/20261130-191828-49b57f` | `COMPILE_ERROR` | 1.1529 | self-check observation 只截 tail，warning 挤掉 FAILED |
+| 2 | `runs/20261130-194003-d9e8e8` | `BUDGET_EXHAUSTED` | 1.3879 | 139/120 调用；只读预算 + PATCH_CONFLICT；INFO_INSUFFICIENT replan |
+| 3 | `runs/20261130-195842-2ac1e9` | `COMPILE_ERROR` | 1.1489 | 123 调用；失败已可见，但 2 attempts 内未修复 |
+
+第 1 次后修了 D73（失败用例优先）；第 2 次后修了 D74（PATCH_CONFLICT 回传文件内容），仍未通过。
+
+**结论**：这是当前能力边界：defect/medium/stranger data 能过，跨模块（导入→账户→月报→幂等）在 5 步/2 attempts/120 调用内不能收敛。下一步应做 RepoNotes/自适应探索或计划 DAG，不应继续靠重跑。

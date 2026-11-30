@@ -549,3 +549,10 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - `apply_edit` 在 `PATCH_CONFLICT` 时直接把目标文件当前内容（≤5000 字符）带回给 coder；不占只读预算。
 - 未改状态机/预算语义；248 tests pass、tsc clean。
 - 复跑跨模块任务验证。
+
+## D75. 跨模块 held-out 失败：能力边界记录
+
+- `evals/heldout-coinwise-cross.json` 三次 run 均失败：1.1529（COMPILE_ERROR）、1.3879（BUDGET_EXHAUSTED 139/120）、1.1489（COMPILE_ERROR 123 调用）。
+- 已修 D73（self-check failure 优先）和 D74（PATCH_CONFLICT 回传当前内容），仍未收敛。
+- 失败特征：需要跨 import/account/report/idempotency 多层修改；5 步计划 + 2 attempts + 120 模型调用不够；无跨轮笔记，重复探索。
+- 结论：不能声称跨模块已支持；resume 仍不优先（run 在预算/重试内结束）。下一步候选：RepoNotes/自适应探索、计划 DAG/attempt 预算、或缩小跨模块任务范围（需重新定义，不算通过）。
