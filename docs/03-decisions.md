@@ -556,3 +556,12 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - 已修 D73（self-check failure 优先）和 D74（PATCH_CONFLICT 回传当前内容），仍未收敛。
 - 失败特征：需要跨 import/account/report/idempotency 多层修改；5 步计划 + 2 attempts + 120 模型调用不够；无跨轮笔记，重复探索。
 - 结论：不能声称跨模块已支持；resume 仍不优先（run 在预算/重试内结束）。下一步候选：RepoNotes/自适应探索、计划 DAG/attempt 预算、或缩小跨模块任务范围（需重新定义，不算通过）。
+
+## D76. RepoNotes + 重复整文件读取抑制
+
+- 跨模块 run 统计：60–79 次 read_file，`import_export.py` 重复读 9–11 次；这些调用吃掉了 120 次模型预算。
+- 新增 run 级 `readCounts`；第二次整文件 read_file 不再回传全文，只回笔记（路径/行数/已读次数），提示用 grep/offset 定位或直接 apply_edit。
+- `repoNotes` 进入 tool coder 与 legacy coder prompt（已读文件、行数、次数）。
+- 写文件/回滚时清空 readCache 与 readCounts；apply_edit 仍失效对应路径。
+- 新增 repeatedReadNotice 单测、prompt 断言；249 tests pass、tsc clean。
+- 跨模块复跑用于测量：read_file 是否下降、是否释放出编辑预算。

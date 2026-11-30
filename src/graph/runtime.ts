@@ -126,6 +126,8 @@ interface Context {
   budgetSoftReported: boolean;
   /** run 级只读缓存：跨 step 复用，写文件/回滚时失效。 */
   readCache: Map<string, string>;
+  /** run 级读取次数：重复整文件读取只回笔记。 */
+  readCounts: Map<string, number>;
   /** 初始 inventory 的测试文件：bootstrap 包路径校验用（B）。 */
   inventoryTestFiles: readonly string[];
   /** planner 给的全局约束，重试时必须原样带给 coder。 */
@@ -143,6 +145,21 @@ interface Context {
   /** plan_guard 的免费重试次数；不占内容 replan 预算。 */
   planGuardRetries: number;
   emit: (type: EventType, data: Record<string, unknown>) => Promise<void>;
+}
+
+function formatRepoNotes(
+  readCounts: ReadonlyMap<string, number>,
+  readCache: ReadonlyMap<string, string>,
+): string {
+  return [...readCounts.entries()]
+    .sort((left, right) => right[1] - left[1] || left[0].localeCompare(right[0]))
+    .slice(0, 20)
+    .map(([path, count]) => {
+      const content = readCache.get(path);
+      const lines = content === undefined ? 0 : Math.max(0, content.split("\n").length - 1);
+      return `- ${path}（${lines} 行，已读 ${count} 次）`;
+    })
+    .join("\n");
 }
 
 export async function runTask(input: RunTaskInput): Promise<RunResult> {
@@ -212,6 +229,7 @@ export async function runTask(input: RunTaskInput): Promise<RunResult> {
       ),
     budgetSoftReported: false,
     readCache: new Map(),
+    readCounts: new Map(),
     inventoryTestFiles: [...inventory.testFiles],
     constraints: [],
     completed: [],
@@ -711,6 +729,8 @@ async function codeNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
       budget: ctx.budget,
       coderTools,
       readCache: ctx.readCache,
+      readCounts: ctx.readCounts,
+      repoNotes: formatRepoNotes(ctx.readCounts, ctx.readCache),
       isContinuation: run.plan
         .slice(0, run.cursor)
         .some((previous) => previous.files.some((file) => step.files.includes(file))),
@@ -870,6 +890,7 @@ async function codeNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
     ctx.tracking.created = trackingBefore.created;
     ctx.tracking.hashes = trackingBefore.hashes;
     ctx.readCache.clear();
+    ctx.readCounts.clear();
     // 预算耗尽必须立即终止：不能回到 code 再烧一轮。
     if (codeFailure === "BUDGET_EXHAUSTED") return failed(run, codeFailure);
     if (codeFailure === "OUTPUT_TOO_LARGE") {

@@ -135,12 +135,14 @@ test("coder tool loop 提示：带 schema、模板、observation 和工具说明
       repoFiles: ["src/a.ts"],
       schemaIndex: "notification(id, created_at)",
       dataIndex: "data/page.html（html）: class：skill-name×5",
+      repoNotes: "- src/a.ts（10 行，已读 2 次）",
       bootstrapTemplate: { path: "test/a.test.ts", content: "class ATest {}" },
     },
     "上一轮测试失败：expected 5 but was 6",
   );
   assert.match(text, /notification\(id, created_at\)/);
   assert.match(text, /skill-name×5/);
+  assert.match(text, /src\/a\.ts（10 行，已读 2 次）/);
   assert.match(text, /test\/a\.test\.ts/);
   assert.match(text, /expected 5 but was 6/);
   assert.match(text, /apply_edit/);
@@ -149,6 +151,14 @@ test("coder tool loop 提示：带 schema、模板、observation 和工具说明
   assert.match(text, /同一 pattern 不要重复 grep/);
   assert.match(text, /现有测试全绿只证明没回归/u);
   assert.match(text, /必须让覆盖该行为的测试变绿/u);
+});
+
+test("repeatedReadNotice：第二次整文件读取不再回传全文", async () => {
+  const { repeatedReadNotice } = await import("../src/roles/chat.ts");
+  const text = repeatedReadNotice("src/a.ts", 120, 2);
+  assert.match(text, /已读第 2 次/);
+  assert.match(text, /120 行/);
+  assert.match(text, /不要重复读整文件/);
 });
 
 test("trimAgentHistory：保留 system/初始 human，裁剪点避开孤立 tool", async () => {

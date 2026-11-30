@@ -47,6 +47,10 @@ export interface CoderInput {
   schemaIndex?: string;
   /** 数据/工件画像：HTML/JSONL/CSV/JSON 的结构，写解析前直接可见。 */
   dataIndex?: string;
+  /** 本次 run 已读文件的笔记：不要重复读整文件。 */
+  repoNotes?: string;
+  /** run 级读取次数，用于重复读抑制。 */
+  readCounts?: Map<string, number>;
   /** tool-loop 动作接口；旧 coder 可忽略。 */
   coderTools?: CoderTools;
   /** run 级只读缓存，跨 step 复用；apply_edit 后 runtime 会失效对应路径。 */

@@ -232,6 +232,9 @@ export function buildToolCoderPrompt(input: CoderInput, observation?: string): s
     input.dataIndex !== undefined && input.dataIndex !== ""
       ? `数据/工件画像（解析输入前先看结构，不要猜字段/选择器）：\n${truncate(input.dataIndex, 5000)}`
       : "",
+    input.repoNotes !== undefined && input.repoNotes !== ""
+      ? `已读文件笔记（不要重复读整文件；用 grep 定位，或直接 apply_edit；冲突会回传当前内容）：\n${truncate(input.repoNotes, 3000)}`
+      : "",
     input.bootstrapTemplate !== undefined
       ? `同包已有集成测试模板（复用登录/Actor/清理；不要照抄断言）：\n文件：${input.bootstrapTemplate.path}\n${truncate(input.bootstrapTemplate.content, 6000)}`
       : "",
@@ -259,6 +262,10 @@ export function buildToolCoderPrompt(input: CoderInput, observation?: string): s
   return observation === undefined
     ? base
     : `${base}\n\n上一轮目标检查失败，输出如下（只修这个问题）：\n${truncate(observation, 2000)}`;
+}
+
+export function repeatedReadNotice(path: string, lines: number, count: number): string {
+  return `（已读第 ${count} 次：${path}，${lines} 行。不要重复读整文件；用 grep 定位，或直接 apply_edit；冲突会回传当前内容。）`;
 }
 
 function createCoder(model: ModelConfig, apiKey: string | undefined): Coder {
@@ -326,6 +333,7 @@ function createCoder(model: ModelConfig, apiKey: string | undefined): Coder {
     const MAX_TOOL_CALLS = 28;
     const MAX_READ_ONLY = 12;
     const readBudget = new ReadBudget(8);
+    const readCounts = input.readCounts ?? new Map<string, number>();
     let appliedEdits = 0;
     const failedEdits = new Set<string>();
     let toolCalls = 0;
@@ -380,6 +388,7 @@ function createCoder(model: ModelConfig, apiKey: string | undefined): Coder {
         }
         return readOnly("read_file", args.path, async () => {
           const cached = readCache.has(args.path);
+          const previous = readCounts.get(args.path) ?? 0;
           let content = readCache.get(args.path);
           if (content === undefined) {
             const result = await readFileTool({
@@ -391,6 +400,11 @@ function createCoder(model: ModelConfig, apiKey: string | undefined): Coder {
             readCache.set(args.path, content);
           }
           const lines = content.split("\n");
+          readCounts.set(args.path, previous + 1);
+          // 第二次整文件读取只回笔记，不再回传全文；精确定位用 grep 或 offset/limit。
+          if (cached && previous >= 1 && args.offset === undefined && args.limit === undefined) {
+            return repeatedReadNotice(args.path, Math.max(0, lines.length - 1), previous + 1);
+          }
           const offset = Math.max(1, args.offset ?? 1);
           const limit = Math.max(1, Math.min(args.limit ?? 200, 400));
           const slice = lines.slice(offset - 1, offset - 1 + limit);
@@ -947,6 +961,11 @@ async function buildCoderPrompt(input: CoderInput, readPhase: ReadPhaseResult): 
   if (input.dataIndex !== undefined && input.dataIndex !== "") {
     parts.push(
       `数据/工件画像（解析输入前先看结构；不要猜字段/选择器）：\n${truncate(input.dataIndex, 5000)}`,
+    );
+  }
+  if (input.repoNotes !== undefined && input.repoNotes !== "") {
+    parts.push(
+      `已读文件笔记（不要重复读整文件；用 grep 定位，或直接 apply_edit）：\n${truncate(input.repoNotes, 3000)}`,
     );
   }
 
