@@ -1484,6 +1484,61 @@ test("重规划保留已完成的 bootstrap 与 H1，不回到仓库起点", asy
   });
 });
 
+const CREATE_THEN_EDIT_PLAN: Plan = {
+  steps: [
+    { id: "create", kind: "feature", title: "新建", files: ["src/new.ts"], intent: "新建文件", estNewLines: 10 },
+    { id: "edit", kind: "feature", title: "改新文件", files: ["src/math.ts"], intent: "改本次新建文件", estNewLines: 10 },
+    { id: "check", kind: "verify", title: "验收", files: [], intent: "跑", estNewLines: 0 },
+  ],
+  constraints: [],
+  assumptions: [],
+};
+
+test("authorize：本次 run 新建的文件可以被后续步骤扩权修改", async () => {
+  await withFixture(async ({ repo, root }) => {
+    const result = await runTask({
+      task: "先建 new.ts，再改它",
+      repoPath: repo,
+      mode: "isolated",
+      config: configFor(root, { maxReplans: 0 }, 'node -e "process.exit(0)"'),
+      planner: new ScriptedPlanner([CREATE_THEN_EDIT_PLAN]),
+      coder: new ScriptedCoder({
+        create: [
+          {
+            edits: [
+              { path: "src/new.ts", op: "create", newText: "export const value = 1;\n", reason: "新建" },
+            ],
+          },
+        ],
+        edit: [
+          { edits: [], authorize: ["src/new.ts"] },
+          {
+            edits: [
+              { path: "src/new.ts", op: "replace", oldText: "= 1", newText: "= 2", reason: "改新文件" },
+            ],
+          },
+        ],
+      }),
+      tester: createCommandTester(),
+    });
+
+    assert.equal(result.verdict, "pass");
+    assert.equal(
+      await readFile(join(result.workPath, "src", "new.ts"), "utf8"),
+      "export const value = 2;\n",
+    );
+
+    const events = await readEvents(result.runPath);
+    assert.ok(
+      events.some(
+        (event) =>
+          event.type === "authorize" &&
+          (event.data.accepted as string[] | undefined)?.includes("src/new.ts"),
+      ),
+    );
+  });
+});
+
 test("authorize：先申请、批准后再写（两段式）", async () => {
   await withFixture(async ({ repo, root }) => {
     await writeFile(join(repo, "src", "extra.ts"), "export const e = 0;\n");

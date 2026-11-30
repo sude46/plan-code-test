@@ -425,7 +425,7 @@ async function applyEditWithGuards(ctx: Context, step: PlanStep, edit: Edit): Pr
       error instanceof ToolError &&
       error.code === "TOOL_DENIED" &&
       path !== undefined &&
-      ctx.repoFiles.includes(path) &&
+      (ctx.repoFiles.includes(path) || ctx.tracking.created.has(path)) &&
       !isTestFile(path);
     if (!canExpand || path === undefined) throw error;
     // 授权跟着探索走：inventory 内的非测试文件，首次写入即批准并审计
@@ -589,7 +589,8 @@ async function codeNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
       },
       authorize: async (paths) => {
         const current = [...step.files, ...(ctx.extraAuthorized.get(step.id) ?? [])];
-        const decision = approveAuthorize(paths, ctx.repoFiles, current);
+        const authorizable = [...ctx.repoFiles, ...ctx.tracking.created];
+        const decision = approveAuthorize(paths, authorizable, current);
         if (decision.accepted.length > 0) {
           ctx.extraAuthorized.set(step.id, [
             ...(ctx.extraAuthorized.get(step.id) ?? []),
@@ -656,7 +657,8 @@ async function codeNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
         if (requestedPaths.length === 0) return current;
         if (requested >= 2) return current;
         const currentFiles = [...step.files, ...(ctx.extraAuthorized.get(step.id) ?? [])];
-        const decision = approveAuthorize(requestedPaths, ctx.repoFiles, currentFiles);
+        const authorizable = [...ctx.repoFiles, ...ctx.tracking.created];
+        const decision = approveAuthorize(requestedPaths, authorizable, currentFiles);
         if (decision.accepted.length > 0) {
           ctx.extraAuthorized.set(step.id, [
             ...(ctx.extraAuthorized.get(step.id) ?? []),

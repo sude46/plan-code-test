@@ -291,3 +291,9 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - `maxModelCalls` 默认 60→120：tool loop 的真实任务会读很多文件，60 会在进入下一步前误判 BUDGET_EXHAUSTED；成本仍由 `maxCostPerRun=5` 兜底。
 - planner 规则新增：需要新建生产类/表/接口时，先排 feature 创建最小 skeleton（空类/接口/迁移），再排 bootstrap 测试，最后实现；避免测试引用尚不存在的类导致 bootstrap 编译失败。
 - 这是 creator-dm held-out 暴露的通用问题，不针对具体任务。
+
+## D43. 本次 run 创建的文件可被后续步骤扩权
+
+- `authorize` 和自动扩权的可用集合从“初始 inventory”扩展为“初始 inventory + `tracking.created`”，允许后续步骤修改本 run 早些时候新建的源码/迁移。
+- 仍然拒绝测试文件；测试文件只读不变。
+- creator-dm 诊断暴露：新表外键导致其他测试 `DELETE FROM user_account` 失败，coder 想改 migration 但 authorize 只认初始 inventory；该修复是通用的多步新功能支持。
