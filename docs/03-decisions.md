@@ -571,3 +571,11 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - D76 后跨模块 run `20261130-202217-b94db9`：125 calls、14.56 分钟、cost 1.2085，仍 COMPILE_ERROR。
 - read_file 79→62，grep 14→20；apply_edit 26→24；模型调用 123→125。重复读下降约 22%，但没有把预算转成成功。
 - 结论：RepoNotes 是成本优化，不是跨模块失败的解药。下一步应做 hard-task 模型路由/attempt 预算或计划 DAG，而不是继续堆笔记。
+
+## D78. 跨模块 held-out 路由修正：前 4 次 run 无效
+
+- 实际导入路由是 `POST /api/v1/import-export/import`（`main.py` prefix `/api/v1/import-export` + router `/import`）。
+- 之前 hidden 与 agent bootstrap 都用了不存在的 `/api/v1/import...`，4 次 run 基本在追 404；这些不能算能力失败，标记为无效实验。
+- 修正 hidden 为真实路由；在 `heldout-coinwise-cross.json` 的 task 文本写明现有接口路径（不新建别名）；planner prompt 要求 URL 从 include_router prefix + router path 推导。
+- 修正后基线 hidden 因真实行为失败（余额仍 1000、重复导入 4 条）。
+- 249 tests pass、tsc clean；接下来做第一次有效跨模块 run。

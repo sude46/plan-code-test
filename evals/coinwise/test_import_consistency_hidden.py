@@ -44,7 +44,7 @@ def _csv() -> str:
 
 def _import(client, headers, account_id: int):
     return client.post(
-        f"/api/v1/import?account_id={account_id}",
+        f"/api/v1/import-export/import?account_id={account_id}",
         files={"file": ("import.csv", _csv(), "text/csv")},
         headers=headers,
     )

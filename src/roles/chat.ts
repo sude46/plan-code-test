@@ -179,6 +179,7 @@ export function buildPlannerSystemPrompt(maxSteps: number | undefined): string {
     "bootstrap 测试要断言任务可见行为，并且能在 generate 之前运行；数据任务优先测解析/转换函数或样本输入，不要测尚未生成的最终产物。",
     "bootstrap 测试必须放在现有 verify 命令会实际收集的目录/命名下；如果验收只跑 tests/integration，不要把新测试写到 tests/unit。",
     "bootstrap 测试使用的用户名/邮箱/ID 必须唯一（可带 runId/时间戳），不要复用现有测试的固定账号，避免全量验收时 UNIQUE 冲突。",
+    "bootstrap/集成测试里的 URL 必须从 main.py 的 include_router prefix + router path 推导，或从现有测试确认；不要猜路径，也不要新建别名。",
     "每个 bootstrap 的 intent 要写清覆盖哪条任务要求；不要写只断言现状的测试。",
     "如果任务需要新建生产类/表/接口：先排 feature 步骤创建最小 skeleton（空类/接口/迁移），让新测试可以编译；再排 bootstrap 测试；最后排实现。不要先写引用尚不存在类的测试。",
     "只有最后一个 feature 步骤（后面没有别的 feature）才带目标测试 verify；中间 feature 步骤不要带需要后续步骤才能通过的目标测试，否则会提前失败。最后一个 feature 或独立 verify 步负责最终验收。",
