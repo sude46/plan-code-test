@@ -586,3 +586,11 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - `formatCheckObservation` 增加 `selectFailureSection`：优先抽取 pytest `FAILURES`、Node `✖ failing tests`、Maven `[ERROR]` 段，而不是只 `slice(-1500)`。
 - 新增断言段单测；249 tests pass、tsc clean。
 - 再次复跑跨模块验证。
+
+## D80. 跨模块有效 run pass：根因是 hidden 路由 + self-check 可观测性
+
+- 实际导入路由 `POST /api/v1/import-export/import`；前 4 次 hidden/agent 都用了不存在的 `/api/v1/import...`，属于无效实验。D78 修正。
+- D79 抽取 pytest `FAILURES` 段后，agent 能看到 `assert 1000 == 1400`；有效 run `20261130-205128-5ed335` pass（attempts=1、step-2 1 次 retry、cost 0.9183、13.43 分钟、50 passed）。
+- 实际改动 2 个生产文件 + 1 个测试；通过的是“跨层导入链路”，不是 ≥9 文件跨模块。
+- RepoNotes 的贡献不能单变量归因；有效 run read_file=46，但路由/断言抽取也同时变了。
+- 结论：通用性证据补上了“跨层导入”，但 9 文件跨模块仍未验证。

@@ -68,5 +68,5 @@ npx tsc --noEmit
 | T3 contract + B0 bootstrap | pass（真实 run `20261130-162959-4c5840`，hasBootstrap=true、redGreen=1、cost=2.6525；bootstrap 覆盖 16 页技能/doc_id/幂等契约） |
 | coinwise defect（账户余额差额） | pass（真实 run `20261130-181912-e2f169`，bootstrap 在 tests/integration、redGreen=1、cost=0.3777；50 passed） |
 | coinwise medium（月报刷新） | pass（真实 run `20261130-190512-c3c6c9`，attempts=1、replans=0、cost=0.2359；51 passed） |
-| coinwise cross-module（导入一致性） | **fail**（4 次真实 run，1.15/1.39/1.15/1.21 元；RepoNotes 后 read 79→62 仍无法收敛） |
+| coinwise cross-layer（导入一致性） | pass（有效 run `20261130-205128-5ed335`，cost 0.9183、50 passed；实际 2 生产文件 + 1 测试，不是 ≥9 文件） |
 | T1 | 未通过：不可自动化 |

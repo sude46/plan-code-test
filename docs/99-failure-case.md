@@ -379,3 +379,20 @@ cp evals/wzry/test_new_heroes.py tests/test_new_heroes.py
 - run `20261130-202217-b94db9`：`COMPILE_ERROR`，125 calls、14.56 分钟、cost 1.2085。
 - read_file 79→62，grep 14→20；重复读下降，但调用数和结果没改善。
 - 结论：失败主因不是“记忆不够”，而是跨模块实现/重试预算/模型能力；不要继续只加笔记。
+
+### 修正：前 4 次跨模块 run 无效，第一次有效 run pass
+
+实际导入路由是 `POST /api/v1/import-export/import`；hidden 和 agent 的 bootstrap 都用了不存在的 `/api/v1/import...`，前 4 次 run 基本在追 404，**不能算能力失败**。
+
+修正 hidden 路由（D78）并抽取 pytest FAILURES 段（D79）后，第一次有效 run：
+
+```
+run 20261130-205128-5ed335
+pass
+attempts=1（step-2 有 1 次 retry）
+cost 0.9183
+13.43 分钟
+50 passed（45 原有 + 3 新增 + 2 hidden）
+```
+
+实际只改 `api/v1/import_export.py` + `repositories/transaction.py` + 新测试，**不是 ≥9 文件**；真正的 9 文件跨模块仍未验证。关键修复是路由和 self-check 可观测性，不是模型/重试预算。

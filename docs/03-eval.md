@@ -47,9 +47,9 @@ PATH="$HOME/.local/node/24/bin:$PATH" node src/cli.ts eval
 | wzry-16-heroes-contract | pass | `runs/20261130-155243-fd14f0` |
 | coinwise-account-balance-update | pass | `runs/20261130-181912-e2f169` |
 | coinwise-report-freshness | pass | `runs/20261130-190512-c3c6c9` |
-| coinwise-import-consistency | fail | `runs/20261130-195842-2ac1e9` |
+| coinwise-import-consistency | pass | `runs/20261130-205128-5ed335` |
 
-按任务实测成功率 7/8；T3 的最终通过记录见 3.8。
+按任务实测成功率 8/8；T3 的最终通过记录见 3.8。
 
 按难度分层：
 
@@ -58,7 +58,7 @@ PATH="$HOME/.local/node/24/bin:$PATH" node src/cli.ts eval
 | 简单（T4/T5） | 2/2 |
 | 中等（creator-follow-throttle / creator-dm / coinwise-defect / coinwise-medium） | 4/4 |
 | 不可自动化（T1） | 未纳入（前端无测试，判据不成立） |
-| 困难（T3 / 跨模块） | 1/2（T3 pass，跨模块 fail，见 3.8/3.14） |
+| 困难（T3 / 跨层） | 2/2（见 3.8/3.14；跨层实际 3 个文件，不是 ≥9 文件） |
 
 评测输出已按 `difficulty` 字段分层统计，不再只给总数。
 
@@ -487,6 +487,151 @@ attempts=0, replans=0
 
 **结论**：这是第一个 medium 任务验证，成本很低；过程中修掉两个通用缺口：bootstrap 测试数据冲突（D70）和 bootstrap 阶段改生产代码（D71）。三次任务（defect、medium、stranger data）都没有出现“跑到一半预算耗尽”的情况，resume 继续暂缓。
 
+### 3.14 Cross-layer held-out：coinwise CSV 导入一致性（2026-11-30）
+
+任务：`evals/heldout-coinwise-cross.json`。  
+现象：CSV 导入后账户余额/月报不更新；同一文件重复导入会重复记账。隐藏测试覆盖余额、月报、幂等。
+
+基线：`45 passed, 2 deselected`；隐藏测试 2 条失败。
+
+**修正**：前 4 次 run（191828/194003/195842/202217）的 hidden 用了不存在的 `/api/v1/import...`，实际路由是 `/api/v1/import-export/import`；这些 run 基本在追 404，**标记为无效实验，不能算能力失败**。D78 修正 hidden 路由并在 task 文本写明现有接口；D79 抽取 pytest FAILURES 段，避免 warning 挤掉断言。
+
+第一次有效 run：
+
+```
+[eval] coinwise-import-consistency: pass (run 20261130-205128-5ed335)
+```
+
+- `attempts=1`（step-2 有 1 次 retry）、`replans=0`、`costCNY=0.9183`、13.43 分钟
+- `tool_call=105`：read_file 46、apply_edit 35、run_check 11、grep 11
+- 计划 3 步：bootstrap（`tests/integration/test_import_export_api.py`）→ feature（`api/v1/import_export.py` + `repositories/transaction.py`）→ verify
+- 当前 bootstrap 失败 → 修复后 50 passed（45 原有 + 3 新增 + 2 hidden）
+
+实际改动：
+
+- `backend/api/v1/import_export.py`
+- `backend/repositories/transaction.py`
+- 新增集成测试
+
+**结论**：跨层导入链路（API → service/repository → 账户/月报）通过。但它只改 2 个生产文件 + 1 个测试，**不满足“≥9 文件”的跨模块标准**；真正的 9 文件任务仍未验证。关键修复是 hidden 路由（D78）和 self-check 断言段（D79），不是 RepoNotes。
+
+## 4. 已知局限
+
+- T2（3.5）、creator-dm（3.6）、coinwise（3.7）、T3（3.8）已跑通，但 T4/T5 是玩具任务、T1 不可自动化；**不能因此外推到任意模糊任务**（01-criteria §5 的分层要求）。T3 的通过依赖已确认的页面 selector 契约与固定 16 页输入。
+- 同一任务重复跑会因模型非确定性出现不同结果；2026-11-29 曾出现两次真实失败（`TOOL_DENIED`、`INFO_INSUFFICIENT`），已通过 planner/coder 提示词约束修复，详见 `99-failure-case.md`。
+- 早期评测未统计 token/费用；T2 的 `run_finished` 已记录 `usage` 与 `costCNY`，后续 run 沿用。
+
+## 5. T3 数据验证与最终状态（2026-11-29）
+
+本地快照逐页解析结果（`fixtures/wzry-pages/`，GBK）：
+
+| 页面 | 技能数 | 描述字数 |
+| :--- | ---: | ---: |
+| 138 王维 | 4 | 499 |
+| 151 孙权 | 4 | 488 |
+| 172 蚩奼 | 4 | 418 |
+| 188 大禹 | 4 | 636 |
+| 517 大司命 | 4 | 1050 |
+| 519 敖隐 | 5 | 1250 |
+| 547 卢雅那 | 4 | 444 |
+| 549 心魔六耳 | 4 | 524 |
+| 550 空空儿 | 4 | 767 |
+| 558 影 | 4 | 966 |
+| 577 少司缘 | 4 | 960 |
+| 581–585 元流之子 ×5 | 各 4 | 501–772 |
+
+**16/16 页面都有技能名与描述**，任务输入有效。仓库里之所以是空壳，是旧爬虫用了数字 URL（已 404）且 `if out.exists(): continue`，不是官网没有数据。
+
+最终状态（2026-11-30）：
+
+- 协议层问题已修：中间步不再跑全量、重规划从最后成功步继续、失败上下文（diff/失败码/用例）已传给 coder/planner、失败路由收敛为一个入口。
+- generate 落盘 bug（`gitStatus` 前缀）已修，并有“修改已跟踪文件”的单测与 orchestrator 回归。
+- T3 最终 run `20261130-155243-fd14f0` **pass**：65 条技能、docs 1280 条、chunks 重建、隐藏测试 24 项全过。
+- 早前的 `spawn python ENOENT` 已修；当前 T3 不再复跑。
+
+### 3.11 预算硬闸验证（2026-11-30）
+
+用低预算跑 T3 contract，确认 tool loop/planner 内部也会停，而不是等 step 结束：
+
+```bash
+PCT_MAX_COST_PER_RUN=1 \
+PCT_TIMEOUT_MS=1800000 \
+node src/cli.ts eval \
+  --tasks evals/heldout-wzry-contract.json \
+  --task wzry-16-heroes-contract \
+  --allow-unisolated
+```
+
+结果：
+
+```
+[eval] wzry-16-heroes-contract: fail (run 20261130-170624-994b11)
+reason = BUDGET_EXHAUSTED
+message = 成本 1.1298/1 元
+attempts=0, replans=0
+```
+
+- 2.09 分钟
+- `calls=5`，`costCNY=1.1298`
+- 停在 `plan_proposed` 之后、step-1 之前
+- 单次在途模型调用仍可能让成本略超上限（这里 1.1298 > 1），但不会继续进入下一步；这是“硬停”而不是“精确不超一厘”
+
+这次也验证了 B0：planner 在计划里排了 bootstrap（`tests/test_hero_details.py`），只是预算先耗尽，未执行。
+
+### 3.12 Defect held-out：coinwise 账户余额差额（2026-11-30）
+
+任务：`evals/heldout-coinwise-defect.json`。  
+现象：编辑一笔关联账户的交易金额后，账户余额不对。隐藏测试只断言支出/收入金额更新后的账户余额，不提示函数名。
+
+基线：`45 passed, 2 deselected`；隐藏测试 2 条在基线上失败。
+
+第一次 run `20261130-180959-8841af`：
+
+- agent run pass，cost `0.4033`，hidden pass
+- 但 bootstrap 测试写到了 `backend/tests/unit/`，verify 只跑 `tests/integration`
+- baseline-red 是 pytest exit 4（没收集到测试），被误当成“红”
+- 结论：hidden 碰巧通过，但 agent 的自测没有真正执行；D68 修了这个收集缺口
+
+第二次 run `20261130-181912-e2f169`（D68 后）：
+
+```
+[eval] coinwise-account-balance-update: pass (run 20261130-181912-e2f169)
+```
+
+- `attempts=1`、`replans=0`、`costCNY=0.3777`、约 4 分钟
+- 计划 2 步：bootstrap（`backend/tests/integration/test_transaction_update_balance.py`）→ feature（`backend/services/transaction.py`）
+- `hasBootstrap=true`、`bootstrapFiles` 在 `tests/integration`、`redGreen=1`
+- 当前 bootstrap 3 条测试失败 → 修复后 48 passed
+- 最终工作副本：`50 passed, 2 deselected`（45 原有 + 3 新增 + 2 hidden）
+
+修复逻辑：同一账户按新旧金额差额调整；换账户分别反冲旧账户/计入新账户；未关联账户不调整。
+
+**结论**：这是第一个 deposit/缺陷类 held-out，且 agent 自己写了会被 verify 执行的集成测试。B0 + D68 在缺陷类任务上生效；但仍不能说明所有缺陷类任务都能通过。
+
+### 3.13 Medium held-out：coinwise 月报刷新（2026-11-30）
+
+任务：`evals/heldout-coinwise-medium.json`。  
+现象：生成月报后新增/修改/删除交易，再次查看仍是旧数字。隐藏测试断言最新收入/支出/结余，并排除已删除交易。
+
+基线：`45 passed, 2 deselected`；隐藏测试 2 条失败。
+
+| run | 结果 | 成本 | 说明 |
+| --- | --- | ---: | --- |
+| `runs/20261130-182842-89d814` | `COMPILE_ERROR` | 0.8412 | bootstrap 用固定账号，与现有测试邮箱冲突；D70 |
+| `runs/20261130-184929-5e0100` | agent pass / hidden pass | 0.5276 | bootstrap 阶段同时改了生产文件，违反 stage；D71 |
+| `runs/20261130-185730-41a6a9` | agent pass / hidden fail | 0.2786 | 隐藏断言把 `"0"` 和 `"0.00"` 当字符串比较；测试本身修正 |
+| `runs/20261130-190512-c3c6c9` | **pass** | 0.2359 | 最终验证 |
+
+最终 run：
+
+- `attempts=1`、`replans=0`、cost `0.2359`、约 1 分钟
+- bootstrap 在 `backend/tests/integration/test_monthly_report_refresh.py`，使用唯一用户名/邮箱
+- feature 只改 `backend/services/report.py`
+- 当前 4 条新测试先失败，修复后通过
+- 最终工作副本：`51 passed, 2 deselected`（45 原有 + 4 新增 + 2 hidden）
+
+**结论**：这是第一个 medium 任务验证，成本很低；过程中修掉两个通用缺口：bootstrap 测试数据冲突（D70）和 bootstrap 阶段改生产代码（D71）。三次任务（defect、medium、stranger data）都没有出现“跑到一半预算耗尽”的情况，resume 继续暂缓。
+
 ### 3.14 Cross-module held-out：coinwise CSV 导入一致性（2026-11-30）
 
 任务：`evals/heldout-coinwise-cross.json`。  
@@ -515,7 +660,7 @@ attempts=0, replans=0
 
 ### 3.15 RepoNotes 单变量实验（2026-11-30）
 
-在 D76（RepoNotes + 重复整文件读取只回笔记）后，跨模块任务再跑一次：
+在 D76 后、但**路由仍是错的**时跑过一次（因此指标不能归因于 RepoNotes）：
 
 ```
 run 20261130-202217-b94db9
@@ -533,4 +678,4 @@ attempts=2, replans=0
 | apply_edit | 26 | 24 |
 | 结果 | COMPILE_ERROR | COMPILE_ERROR |
 
-结论：RepoNotes 让重复整文件读取下降约 22%，部分转成 grep；但模型调用没有明显下降（123→125），仍然在 2 attempts 内修不好跨模块实现。**RepoNotes 是成本优化，不是这次失败的解药。**
+结论：这次数据是在错误路由下测的，只能说明当时 read_file 下降；不能证明 RepoNotes 对成功率的贡献。有效 run 的 read_file=46，但同时也修了路由/断言抽取，不能做单变量归因。
