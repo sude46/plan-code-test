@@ -120,6 +120,20 @@ test("coder tool loop 提示：带 schema、模板、observation 和工具说明
   assert.match(text, /同一 pattern 不要重复 grep/);
 });
 
+test("trimAgentHistory：保留 system/初始 human，裁剪点避开孤立 tool", async () => {
+  const { trimAgentHistory } = await import("../src/roles/chat.ts");
+  const make = (type: string) => ({ getType: () => type });
+  const messages = [make("system"), make("human")];
+  for (let index = 0; index < 20; index += 1) {
+    messages.push(make("ai"), make("tool"));
+  }
+  const trimmed = trimAgentHistory(messages, 5);
+  assert.equal(trimmed[0]?.getType(), "system");
+  assert.equal(trimmed[1]?.getType(), "human");
+  assert.notEqual(trimmed[2]?.getType(), "tool");
+  assert.ok(trimmed.length <= 8);
+});
+
 test("planner 提示：OUTPUT_TOO_LARGE 要求拆分/append", async () => {
   const { buildPlannerPrompt } = await import("../src/roles/chat.ts");
   const text = buildPlannerPrompt({

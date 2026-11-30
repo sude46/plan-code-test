@@ -70,7 +70,7 @@ async function investigate(
   const files = input.inventory.files.map((file) => file.path);
   let toolCalls = 0;
   const guard = <T>(fn: () => Promise<T>): Promise<T | string> => {
-    if (toolCalls >= 10) return Promise.resolve("工具调用次数已达上限（10）");
+    if (toolCalls >= 6) return Promise.resolve("工具调用次数已达上限（6）");
     toolCalls += 1;
     return fn();
   };
@@ -141,7 +141,7 @@ async function investigate(
     const result = await agent.invoke({
       messages: [
         new SystemMessage(
-          "你是仓库调查器。只用只读工具；不要修改任何文件。最多 8 次工具调用。只输出调查笔记。",
+          "你是仓库调查器。只用只读工具；不要修改任何文件。最多 6 次工具调用。只输出调查笔记。",
         ),
         new HumanMessage(buildInvestigationPrompt(input)),
       ],
@@ -288,7 +288,8 @@ function createCoder(model: ModelConfig, apiKey: string | undefined): Coder {
     };
     if (coderTools === undefined) return fallback();
 
-    const MAX_TOOL_CALLS = 40;
+    // 工具历史会整段回传，调用越多成本近似平方增长；28 足够覆盖探索+修改。
+    const MAX_TOOL_CALLS = 28;
     const readBudget = new ReadBudget(8);
     let appliedEdits = 0;
     let toolCalls = 0;
@@ -492,12 +493,13 @@ function createCoder(model: ModelConfig, apiKey: string | undefined): Coder {
       const agent = createReactAgent({
         llm: chat,
         tools: [readFile, listFiles, grep, findSymbol, applyEdit, runCheck, authorize],
+        messageModifier: (messages) => trimAgentHistory(messages, 14),
       });
       const result = await agent.invoke(
         {
           messages: [
             new SystemMessage(
-              "你是编码器。用工具读、查、改、跑目标测试；不要修改未授权文件或测试文件。最多 40 次工具调用；read_file 默认 200 行/6000 字符，优先 grep/find_symbol，避免重复读整文件或重复 grep。大文件用 apply_edit append 分段写，单次 newText ≤ 6000 字符。最后只输出 JSON：{\"done\":true} 或 {\"needMoreInfo\":\"...\"}。",
+              "你是编码器。用工具读、查、改、跑目标测试；不要修改未授权文件或测试文件。最多 28 次工具调用；read_file 默认 200 行/6000 字符，优先 grep/find_symbol，避免重复读整文件或重复 grep。大文件用 apply_edit append 分段写，单次 newText ≤ 6000 字符。最后只输出 JSON：{\"done\":true} 或 {\"needMoreInfo\":\"...\"}。",
             ),
             new HumanMessage(buildToolCoderPrompt(input, observation)),
           ],
@@ -987,6 +989,27 @@ export function textOf(message: unknown): string {
       .join("");
   }
   return content === undefined ? "" : String(content);
+}
+
+/**
+ * 工具循环的对话会指数级变贵：每次调用都回传完整历史。
+ * 保留 system + 初始任务 + 最近若干条；裁剪点向前对齐到非 tool 消息，
+ * 避免 OpenAI 因孤立的 tool 结果报错。
+ */
+export function trimAgentHistory<T extends { getType?: () => string }>(
+  messages: readonly T[],
+  max = 14,
+): T[] {
+  if (messages.length <= max) return [...messages];
+  const typeOf = (message: T): string =>
+    typeof message.getType === "function" ? message.getType() : "";
+  const system = messages.filter((message) => typeOf(message) === "system");
+  const firstHuman = messages.find((message) => typeOf(message) === "human");
+  let start = messages.length - max;
+  while (start > 0 && typeOf(messages[start] as T) === "tool") start -= 1;
+  const head = [...system, ...(firstHuman === undefined ? [] : [firstHuman])];
+  const tail = messages.slice(start).filter((message) => !head.includes(message));
+  return [...head, ...tail];
 }
 
 function truncate(text: string, max: number): string {

@@ -371,3 +371,11 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - runtime 的 code 异常一律 emit `schema_violation`（phase=code，带 message），并写入 `lastFailure.message`；非 INFO_INSUFFICIENT 不再被后续逻辑覆盖。
 - 新增 scripted 测试：coder 抛错时事件里有原始 message。
 - T3 复跑用 `PCT_MAX_EDIT_CHARS_PER_CALL=20000` 的 per-run 覆盖：新脚本约 12k 字符，默认 8000 是通用安全线；机制默认值不变，只是该 hard 任务显式放宽。
+
+## D54. 工具循环成本压缩（T3 第四次 BUDGET_EXHAUSTED）
+
+- 第四次跑到 step-2 结束，成本 11.87 元（3.15M flash 输入 + 0.58M pro 输入）超 `PCT_MAX_COST_PER_RUN=10`；实现本身接近完成：手动运行脚本后 hidden tests 全过，只缺后续步的 `rebuild_chunks`。
+- 工具循环每次调用都回传完整历史，成本近似平方增长：`trimAgentHistory` 保留 system + 初始 human + 最近 14 条，裁剪点向前对齐到非 tool 消息，避免孤儿 tool 结果。
+- tool loop 预算 40→28；planner 调查工具 10→6；system prompt 同步更新。
+- 新增 `trimAgentHistory` 单测；未改默认 `maxEditCharsPerCall`（仍 8000）。
+- T3 复跑时仍用 per-run `PCT_MAX_EDIT_CHARS_PER_CALL=20000`。
