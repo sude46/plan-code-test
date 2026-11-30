@@ -19,6 +19,7 @@ import { listFilesTool, readFileTool, grepTool } from "../tools/fs.ts";
 import { isTestFile } from "../tools/guard.ts";
 import { findSymbols } from "../context/signatures.ts";
 import { renderSchemaIndex } from "../context/schema.ts";
+import { ReadBudget } from "../context/read-budget.ts";
 import type { Coder, CoderInput, CoderSession, Planner, PlannerInput } from "./types.ts";
 
 const MAX_STRUCTURED_RETRIES = 2;
@@ -208,7 +209,7 @@ export function buildToolCoderPrompt(input: CoderInput, observation?: string): s
     `仓库文件（最多 50 条）：\n${(input.repoFiles ?? []).slice(0, 50).join("\n") || "（无）"}`,
     "可用工具：read_file / list_files / grep / find_symbol / apply_edit / run_check / authorize。",
     "先用工具读、查、确认签名与 schema，再 apply_edit 修改，再 run_check 看真实测试结果；失败就继续改。",
-    "同一文件不要重复读；read_file 会提示已缓存，优先用 grep/find_symbol 精确定位。",
+    "同一文件不要重复读；每轮最多读 8 个不同文件，read_file 会提示已缓存，优先用 grep/find_symbol 精确定位。",
     "step.files 里的文件已经授权；bootstrap 目标测试直接用 apply_edit create，不需要 authorize。authorize 只用于 step.files 之外、inventory 内的非测试文件。",
     "新增引用 user_account 的外键时，考虑 ON DELETE CASCADE 或现有测试 cleanup 顺序，避免 DELETE FROM user_account 失败。",
     "不要修改未授权文件或测试文件。",
@@ -270,6 +271,7 @@ function createCoder(model: ModelConfig, apiKey: string | undefined): Coder {
     if (coderTools === undefined) return fallback();
 
     const MAX_TOOL_CALLS = 40;
+    const readBudget = new ReadBudget(8);
     let appliedEdits = 0;
     let toolCalls = 0;
     let budgetExhausted = false;
@@ -302,8 +304,11 @@ function createCoder(model: ModelConfig, apiKey: string | undefined): Coder {
     };
 
     const readFile = tool(
-      async (args: { path: string; offset?: number; limit?: number }) =>
-        guard("read_file", args.path, async () => {
+      async (args: { path: string; offset?: number; limit?: number }) => {
+        if (!readCache.has(args.path) && !readBudget.allow(args.path)) {
+          return "读取预算用尽（本轮最多 8 个不同文件）；请直接 apply_edit/run_check，或只重读已读文件。";
+        }
+        return guard("read_file", args.path, async () => {
           const cached = readCache.has(args.path);
           let content = readCache.get(args.path);
           if (content === undefined) {
@@ -325,7 +330,8 @@ function createCoder(model: ModelConfig, apiKey: string | undefined): Coder {
           return `${
             cached ? "（已缓存；不要重复读同一文件）\n" : ""
           }${truncate(numbered, 6000)}`;
-        }),
+        });
+      },
       {
         name: "read_file",
         description: "读取仓库内一个文件（默认前 200 行、最多 6000 字符）；支持 offset/limit",

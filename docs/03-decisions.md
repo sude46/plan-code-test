@@ -305,3 +305,10 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - read_file 命中缓存时返回“已缓存；不要重复读同一文件”；提示词要求优先 grep/find_symbol。
 - coder/planner 提示补充：新增引用 user_account 的外键时考虑 ON DELETE CASCADE 或测试 cleanup 顺序，避免 DELETE FROM user_account 失败。
 - 本轮未跑 API；creator-dm 的 5 次失败已写入 docs/99-failure-case.md。
+
+## D45. 每轮不同文件读取预算
+
+- 新增 `ReadBudget`：tool loop 每轮最多读 8 个不同文件；缓存命中/重复读同一路径不占预算。
+- 超过预算时 read_file 返回明确提示，要求直接 apply_edit/run_check 或只重读已读文件。
+- 与 D44 的跨 step read cache 配合，降低 creator-dm 这类“读仓库读到超时”的成本。
+- 本轮未跑 API。
