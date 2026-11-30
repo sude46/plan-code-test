@@ -542,3 +542,10 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - 新增单测：2000 行 warning + 1 条失败，observation 仍包含失败用例且 <2000 字符。
 - 248 tests pass、tsc clean。
 - 复跑跨模块任务验证。
+
+## D74. PATCH_CONFLICT 返回当前文件内容
+
+- 跨模块 run `20261130-194003-d9e8e8` 失败 `BUDGET_EXHAUSTED`（139/120 调用、16.37 分钟、cost 1.3879）：只读预算耗尽后，多次 `replace` 因 oldText 不匹配 `PATCH_CONFLICT`，agent 看不到当前文件，随后 replan 并继续消耗调用。
+- `apply_edit` 在 `PATCH_CONFLICT` 时直接把目标文件当前内容（≤5000 字符）带回给 coder；不占只读预算。
+- 未改状态机/预算语义；248 tests pass、tsc clean。
+- 复跑跨模块任务验证。

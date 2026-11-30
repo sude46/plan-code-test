@@ -499,7 +499,19 @@ function createCoder(model: ModelConfig, apiKey: string | undefined): Coder {
         } catch (error) {
           const code = (error as { code?: string }).code ?? "ERROR";
           failedEdits.add(key);
-          return `${code}: ${error instanceof Error ? error.message : String(error)}`;
+          const base = `${code}: ${error instanceof Error ? error.message : String(error)}`;
+          if (code !== "PATCH_CONFLICT") return base;
+          // oldText 不匹配时直接把当前内容交回去；只读预算耗尽后也能修。
+          try {
+            const current = await readFileTool({
+              repoRoot: input.repoPath,
+              path: args.path,
+              numbered: false,
+            });
+            return `${base}\n当前文件内容（按此修正 oldText；已截断）：\n${truncate(current.content, 5000)}`;
+          } catch {
+            return base;
+          }
         }
       }),
       {
