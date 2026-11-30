@@ -413,3 +413,10 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
   - A：把页面 selector 与技能文档形状写进 `evals/heldout-wzry-contract.json` 的 task 文本；T3 仍考集成/幂等/chunks，但不再要求模型逆向 HTML。
   - B：保持契约模糊，强化 planner/coder：新增数据契约时即使已有测试也排 bootstrap，覆盖新行为；更通用，但可能多步/多次复跑。
 - 推荐 A 先验证 T3 端到端，B 作为后续通用改进单独做。
+
+## D59. T3 可见契约补 selector（路径 A）
+
+- 第 7 次隐藏失败暴露的是解析契约缺口：模型不知道 `.skill-name/.skill-desc`/`.equip-list[data-item]`/`.sugg-u1[data-ming]`，用 `「」` 解析导致 15/16 英雄 0 技能。
+- 在 `evals/heldout-wzry-contract.json` 的 task 文本中补充已确认的页面 selector、`hero_<id>_skill_<n>` 形状、text ≥30 字、至少 3 条、source_url 格式；隐藏测试文件未改。
+- T3 仍考：16 英雄 basic 更新、技能文档、幂等去重、chunks 重建、现有 23 条测试不回归；只是不再要求模型逆向 HTML 结构。
+- baseline 重新确认 23 passed；`loadEvalTasks` 解析正常（hidden 1 条、setup 2 条）。
