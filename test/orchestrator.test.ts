@@ -828,6 +828,105 @@ test("generate：output_denied 的越界路径回传 planner 并修正 outputs",
   });
 });
 
+test("coder tool loop：多次 apply_edit 按单次大小限流，不累计误杀", async () => {
+  await withFixture(async ({ repo, root }) => {
+    const chunk = "x".repeat(5000);
+    const coder: Coder = {
+      async code() {
+        throw new Error("不应走结构化 coder");
+      },
+      session(input: CoderInput): CoderSession {
+        return {
+          async next() {
+            const tools = input.coderTools;
+            assert.ok(tools);
+            await tools.applyEdit({
+              path: "src/math.ts",
+              op: "replace",
+              oldText: "a - b",
+              newText: `a + b /* M1 ${chunk} */`,
+              reason: "first",
+            });
+            await tools.applyEdit({
+              path: "src/extra.ts",
+              op: "create",
+              newText: `export const extra = "${chunk}";\n`,
+              reason: "second",
+            });
+            return { edits: [], done: true };
+          },
+        };
+      },
+    };
+
+    const plan: Plan = {
+      steps: [
+        {
+          id: "step-1",
+          kind: "feature",
+          title: "修复 add",
+          files: ["src/math.ts", "src/extra.ts"],
+          intent: "让 add 返回和",
+          estNewLines: 10,
+        },
+      ],
+      constraints: [],
+      assumptions: [],
+    };
+    const result = await runTask({
+      task: "修复 add",
+      repoPath: repo,
+      mode: "isolated",
+      config: configFor(root),
+      planner: new ScriptedPlanner(() => plan),
+      coder,
+      tester: createCommandTester(),
+    });
+
+    assert.equal(result.verdict, "pass");
+    const content = await readFile(join(result.workPath, "src", "extra.ts"), "utf8");
+    assert.match(content, /x{5000}/);
+  });
+});
+
+test("OUTPUT_TOO_LARGE：失败原因回传 planner 后允许缩小编辑", async () => {
+  await withFixture(async ({ repo, root }) => {
+    const seen: PlannerInput[] = [];
+    const huge = `a + b /* ${"x".repeat(9000)} */`;
+    const coder = new ScriptedCoder({
+      "step-1": [
+        {
+          edits: [
+            { path: "src/math.ts", op: "replace", oldText: "a - b", newText: huge, reason: "too big" },
+          ],
+        },
+        {
+          edits: [
+            { path: "src/math.ts", op: "replace", oldText: "a - b", newText: "a + b", reason: "small" },
+          ],
+        },
+      ],
+    });
+
+    const result = await runTask({
+      task: "修复 add",
+      repoPath: repo,
+      mode: "isolated",
+      config: configFor(root),
+      planner: new ScriptedPlanner((input: PlannerInput) => {
+        seen.push(input);
+        return PLAN;
+      }),
+      coder,
+      tester: createCommandTester(),
+    });
+
+    assert.equal(result.verdict, "pass");
+    assert.equal(seen.length, 2);
+    assert.match(seen[1]?.failure?.summary ?? "", /8000/);
+  });
+});
+
 test("plan_guard：feature 可在已有包下新建源码并落盘", async () => {
   await withFixture(async ({ repo, root }) => {
     const result = await runTask({

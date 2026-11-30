@@ -104,6 +104,7 @@ test("coder tool loop 提示：带 schema、模板、observation 和工具说明
       },
       constraints: ["不改测试"],
       attempt: 1,
+      isContinuation: true,
       repoFiles: ["src/a.ts"],
       schemaIndex: "notification(id, created_at)",
       bootstrapTemplate: { path: "test/a.test.ts", content: "class ATest {}" },
@@ -115,6 +116,18 @@ test("coder tool loop 提示：带 schema、模板、observation 和工具说明
   assert.match(text, /expected 5 but was 6/);
   assert.match(text, /apply_edit/);
   assert.match(text, /run_check/);
+  assert.match(text, /不要重建整个文件/);
+  assert.match(text, /同一 pattern 不要重复 grep/);
+});
+
+test("planner 提示：OUTPUT_TOO_LARGE 要求拆分/append", async () => {
+  const { buildPlannerPrompt } = await import("../src/roles/chat.ts");
+  const text = buildPlannerPrompt({
+    ...PLANNER_INPUT,
+    failure: { code: "OUTPUT_TOO_LARGE", summary: "单次 edits 超过 8000 字符" },
+  });
+  assert.match(text, /拆成更多小步/);
+  assert.match(text, /append/);
 });
 
 test("renderRepoIntelligence：签名、调用方、测试脚手架进入 planner 文本", async () => {

@@ -203,6 +203,9 @@ export function buildToolCoderPrompt(input: CoderInput, observation?: string): s
     `步骤：${input.step.title}（${input.step.kind}）`,
     `意图：${input.step.intent}`,
     `授权文件（只能改这些）：${input.step.files.join(", ") || "（无）"}`,
+    input.isContinuation === true
+      ? "该文件在前面的步骤已经写过（可能是骨架/部分实现）：先读当前内容，直接补全或局部修改，不要重建整个文件。"
+      : "",
     input.constraints.length > 0 ? `约束：${input.constraints.join("；")}` : "",
     input.schemaIndex !== undefined && input.schemaIndex !== ""
       ? `Schema/DDL 索引（写 SQL 前先确认列与方言）：\n${truncate(input.schemaIndex, 5000)}`
@@ -221,6 +224,8 @@ export function buildToolCoderPrompt(input: CoderInput, observation?: string): s
     "可用工具：read_file / list_files / grep / find_symbol / apply_edit / run_check / authorize。",
     "先用工具读、查、确认签名与 schema，再 apply_edit 修改，再 run_check 看真实测试结果；失败就继续改。",
     "同一文件不要重复读；每轮最多读 8 个不同文件，read_file 会提示已缓存，优先用 grep/find_symbol 精确定位。",
+    "同一 pattern 不要重复 grep；无匹配就换关键词或直接编辑，不要机械重试。",
+    "大文件分多次 apply_edit（append 或局部 replace）增量写，单次 newText 不超过 6000 字符；不要一次重写整个文件。",
     "step.files 里的文件已经授权；bootstrap 目标测试直接用 apply_edit create，不需要 authorize。authorize 只用于 step.files 之外、inventory 内的非测试文件。",
     "新增引用 user_account 的外键时，考虑 ON DELETE CASCADE 或现有测试 cleanup 顺序，避免 DELETE FROM user_account 失败。",
     "不要修改未授权文件或测试文件。",
@@ -248,6 +253,7 @@ function createCoder(model: ModelConfig, apiKey: string | undefined): Coder {
         "新增引用 user_account 的外键时，考虑 ON DELETE CASCADE 或现有测试 cleanup 顺序，避免 DELETE FROM user_account 失败。",
         "文件未授权只能用 {\"authorize\":[\"路径\"]}（repo map 内、≤3、非测试文件）；禁止用 needMoreInfo 表达授权问题。",
         "API/方法签名/表结构/测试脚手架可以用 find_symbol/read_file/grep 查到，不要用 needMoreInfo 表达；needMoreInfo 只用于业务规则/产品契约缺失。",
+        "大文件用多个 edit（append/局部 replace）增量写；单次 newText 不超过 6000 字符，不要一次重写整个文件。",
       ].join("\n");
       const user = await buildCoderPrompt(input, readPhase);
       const withObservation = observation === undefined
@@ -368,13 +374,20 @@ function createCoder(model: ModelConfig, apiKey: string | undefined): Coder {
       schema: { type: "object", properties: {} },
     });
 
+    const grepSeen = new Map<string, string>();
     const grep = tool(
       async (args: { pattern: string }) => guard("grep", args.pattern, async () => {
+        const cached = grepSeen.get(args.pattern);
+        if (cached !== undefined) {
+          return `（同一 pattern 已查过，结果相同；不要重复查询，直接根据结果编辑）\n${cached}`;
+        }
         const result = await grepTool({ repoRoot: input.repoPath, pattern: args.pattern, maxMatches: 50 });
-        return truncate(
-          result.matches.map((match) => `${match.path}:${match.line}: ${match.text}`).join("\n"),
-          6000,
-        );
+        const joined = result.matches
+          .map((match) => `${match.path}:${match.line}: ${match.text}`)
+          .join("\n");
+        const text = joined === "" ? `（无匹配：${args.pattern}；换关键词或用 read_file）` : truncate(joined, 6000);
+        grepSeen.set(args.pattern, text);
+        return text;
       }),
       {
         name: "grep",
@@ -484,12 +497,13 @@ function createCoder(model: ModelConfig, apiKey: string | undefined): Coder {
         {
           messages: [
             new SystemMessage(
-              "你是编码器。用工具读、查、改、跑目标测试；不要修改未授权文件或测试文件。最多 40 次工具调用；read_file 默认 200 行/6000 字符，优先 grep/find_symbol，避免重复读整文件。最后只输出 JSON：{\"done\":true} 或 {\"needMoreInfo\":\"...\"}。",
+              "你是编码器。用工具读、查、改、跑目标测试；不要修改未授权文件或测试文件。最多 40 次工具调用；read_file 默认 200 行/6000 字符，优先 grep/find_symbol，避免重复读整文件或重复 grep。大文件用 apply_edit append 分段写，单次 newText ≤ 6000 字符。最后只输出 JSON：{\"done\":true} 或 {\"needMoreInfo\":\"...\"}。",
             ),
             new HumanMessage(buildToolCoderPrompt(input, observation)),
           ],
         },
-        { recursionLimit: 50 },
+        // 每次工具调用约消耗 2 个 superstep；recursionLimit 必须大于工具预算。
+        { recursionLimit: 90 },
       );
       const messages = (result as { messages?: unknown[] }).messages ?? [];
       for (const message of messages) {
@@ -774,6 +788,9 @@ export function buildPlannerPrompt(input: PlannerInput, investigation = ""): str
       : []),
     ...(input.failure?.code === "SCRIPT_FAILED"
       ? ["- generate 失败时先看失败详情：把脚本实际写出的每个文件都补进该步 outputs，或让脚本只写 outputs 内的路径；outputs 必须是文件路径（不能是目录），不能包含测试文件。"]
+      : []),
+    ...(input.failure?.code === "OUTPUT_TOO_LARGE"
+      ? ["- 上一轮单次 edits 过大：把脚本/文件拆成更多小步，或明确要求用 append 分段写；不要一步重写整个大文件。"]
       : []),
     ...(input.compaction === true
       ? ["- 上一版计划超过步数上限，请合并步骤、压缩到上限内再输出。"]

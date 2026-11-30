@@ -18,6 +18,10 @@
         {
           "from": "fixtures/wzry-pages",
           "to": "data/raw/pages"
+        },
+        {
+          "from": "${HOME}/wzry-rag/data/raw/heroes.json",
+          "to": "data/raw/heroes.json"
         }
       ],
       "hidden": [

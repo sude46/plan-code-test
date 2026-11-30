@@ -352,3 +352,13 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - `plan_proposed` 事件补充 `command`/`outputs`，便于回放诊断；不影响执行。
 - 新增 scripted 测试：output_denied → planner 收到 `data/result.json` 越界详情 → 修正 outputs → pass。
 - 这是 T3 首次失败的直接根因：实现脚本正确，但 outputs 漏写被回滚且 planner 拿不到失败详情。
+
+## D52. generate 失败回传与工具循环防重复/限流（T3 第二次失败）
+
+- T3 第二次失败不是 outputs：计划已正确列出 4 个数据文件；失败在 coder 第 2 步反复 grep 未落盘，随后 fallback 一次性提交 >8000 字符的整文件编辑，触发 `OUTPUT_TOO_LARGE`，但 replan reason 为空，planner 重复同一份 6 步计划，最终成本超上限。
+- `OUTPUT_TOO_LARGE` 现在写入 `lastFailure.message`，planner 能看到“拆小步/append”提示；plan_proposed 增加 title/intent/command/outputs 便于回放。
+- tool loop 的 `maxEditCharsPerCall` 改为限制单次 `apply_edit`，不再跨轮累计；大文件要求用 append/局部 replace 增量写，单次 newText ≤6000。
+- grep 增加同 pattern 去重与“无匹配”提示；recursionLimit 50→90，避免工具预算 40 被图步数提前截断。
+- 连续步骤写同一文件时，tool coder 提示必须“先读当前内容，直接补全，不要重建整个文件”。
+- wzry held-out setup 增加 `${HOME}/wzry-rag/data/raw/heroes.json`；`data/raw/` 被 gitignore，clone 不会带过来。
+- 新增 scripted 测试：多次 apply_edit 不累计误杀；OUTPUT_TOO_LARGE 原因回传 planner；prompt 断言。

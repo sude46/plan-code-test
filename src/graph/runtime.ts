@@ -391,6 +391,8 @@ async function planNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
     steps: plan.steps.map((step) => ({
       id: step.id,
       kind: step.kind,
+      title: step.title,
+      intent: step.intent,
       files: step.files,
       ...(step.command === undefined ? {} : { command: step.command }),
       ...(step.outputs === undefined ? {} : { outputs: step.outputs }),
@@ -567,15 +569,15 @@ async function codeNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
       ? (ctx.input.config.limits.selfCheckTimeoutMs ?? 60_000)
       : ctx.input.config.verify.timeoutMs;
 
-    let toolEditChars = 0;
     let toolCheckTurn = 0;
     const coderTools: CoderTools = {
       applyEdit: async (edit) => {
-        toolEditChars += edit.newText?.length ?? 0;
-        if (toolEditChars > ctx.input.config.limits.maxEditCharsPerCall) {
+        // 限流针对单次 apply_edit 的输出大小；多轮增量写同一文件不能被累计误杀。
+        const chars = edit.newText?.length ?? 0;
+        if (chars > ctx.input.config.limits.maxEditCharsPerCall) {
           throw new ToolError(
             "OUTPUT_TOO_LARGE",
-            `单轮 tool edits 超过 ${ctx.input.config.limits.maxEditCharsPerCall} 字符`,
+            `单次 apply_edit 超过 ${ctx.input.config.limits.maxEditCharsPerCall} 字符；请拆成多次 append`,
           );
         }
         await applyEditWithGuards(ctx, step, edit);
@@ -795,7 +797,14 @@ async function codeNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
     ctx.tracking.hashes = trackingBefore.hashes;
     ctx.readCache.clear();
     if (codeFailure === "OUTPUT_TOO_LARGE") {
-      run = { ...run, attempts: Math.max(0, run.attempts - 1), lastFailure: { code: codeFailure } };
+      run = {
+        ...run,
+        attempts: Math.max(0, run.attempts - 1),
+        lastFailure: {
+          code: codeFailure,
+          message: `单次 edits 超过 ${ctx.input.config.limits.maxEditCharsPerCall} 字符；请拆成更小步骤或改用 append 分段写`,
+        },
+      };
       if (run.replans < ctx.limits.maxReplans) {
         return { run, next: "plan", codeFailure, attemptBase, stepsRun };
       }
