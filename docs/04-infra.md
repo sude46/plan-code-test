@@ -60,5 +60,6 @@ npx tsc --noEmit
 | 任务 | 状态 |
 | :--- | :--- |
 | T2 | pass（真实 run `20261130-101038-98547f`，attempts=1、replans=0、cost=2.2713） |
+| creator-dm | pass（真实 run `20261130-125536-59f325`，attempts=1、replans=0、cost=1.6387） |
 | T4/T5 | pass（真实 run） |
 | T1/T3 | 未通过：T1 不可自动化，T3 仍是边界 |

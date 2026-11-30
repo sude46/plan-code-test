@@ -249,3 +249,17 @@ FollowNotificationThrottleTest.java:[57,45] cannot find symbol
 **结论**：agent 已经能自己建迁移、domain、mapper、repository、service、测试，并让 step-1 pass；最后不是语义失败，而是 10 分钟总超时和 tool loop 读取成本。下一步应先做跨 step read cache、重复读抑制、任务级 timeout，再考虑复跑；不要直接继续烧 run。
 
 T2 同日的通过记录：`runs/20261130-101038-98547f`，`attempts=1`、`replans=0`、`costCNY=2.2713`。
+
+### creator-dm 第 6 次：pass（2026-11-30）
+
+在 D40–D45 + `PCT_TIMEOUT_MS=1200000` 后复跑：
+
+- run `runs/20261130-125536-59f325`
+- `verdict=pass`、`attempts=1`、`replans=0`、`costCNY=1.6387`
+- 耗时约 12.9 分钟
+- `tool_call=173`、`edit_applied=17`、`self_check=16`
+- 自己新建 migration、domain、repository、service、controller、集成测试，并修改 `AccountQueryService`
+- bootstrap 红-绿通过，最终 verify 与隐藏断言通过
+
+对比第 5 次：成本从 4.0644 降到 1.6387，说明跨 step read cache + 每轮 8 个不同文件读取预算有效；20 分钟 timeout 让 step-2 之后能继续执行。  
+这证明 agent 能完成 creator-dm 这一类新功能任务，但仍不能外推到 T3。

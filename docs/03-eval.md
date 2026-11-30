@@ -36,21 +36,24 @@ PCT_API_KEY_FILE_CODER=/home/ubuntu/.config/pct/deepseek.key \
 PATH="$HOME/.local/node/24/bin:$PATH" node src/cli.ts eval
 ```
 
-预期（2026-11-29 实测）：
+预期（分任务实测，2026-11-29 / 2026-11-30）：
 
 | 任务 | 结果 | run |
 | :--- | :--- | :--- |
 | off-by-one | pass | `runs/20261129-120354-96dde5` |
 | async-config | pass | `runs/20261129-120459-2e15ab` |
+| creator-follow-throttle | pass | `runs/20261130-101038-98547f` |
+| creator-dm | pass | `runs/20261130-125536-59f325` |
 
-成功率 2/2。命令退出码 0。
+按任务实测成功率 4/4；T3 仍单独记录为未通过（见 3.3）。
 
-按难度分层（2026-11-29）：
+按难度分层：
 
 | 层级 | 结果 |
 | :--- | :--- |
 | 简单（T4/T5） | 2/2 |
-| 中等（T1） | 未纳入（前端无测试，判据不成立） |
+| 中等（creator-follow-throttle / creator-dm） | 2/2 |
+| 不可自动化（T1） | 未纳入（前端无测试，判据不成立） |
 | 困难（T3） | 0/1（见 3.3） |
 
 评测输出已按 `difficulty` 字段分层统计，不再只给总数。
@@ -182,9 +185,39 @@ run `20261130-101038-98547f`：
 
 **结论**：T2 真实 run 通过；这证明当前 harness + tool loop 能自己解决 T2 这一类真实任务，但不能外推到 T1/T3 或泛化能力。
 
+### 3.6 creator-dm 最终结果（2026-11-30）
+
+```bash
+PCT_TIMEOUT_MS=1200000 \
+PCT_MAX_COST_PER_RUN=8 \
+PCT_API_KEY_FILE_PLANNER=/home/ubuntu/.config/pct/deepseek.key \
+PCT_API_KEY_FILE_CODER=/home/ubuntu/.config/pct/deepseek.key \
+PATH="$HOME/.local/node/24/bin:$PATH" node src/cli.ts eval --task creator-dm
+```
+
+结果：
+
+```
+[eval] creator-dm: pass (run 20261130-125536-59f325)
+| creator-dm | pass | 验收通过 | 20261130-125536-59f325 |
+成功率（总）：1/1
+成功率（medium）：1/1
+```
+
+run `20261130-125536-59f325`：
+
+- `attempts=1`、`replans=0`、`costCNY=1.6387`
+- 总耗时约 12.9 分钟（`PCT_TIMEOUT_MS=1200000`）
+- `tool_call=173`、`edit_applied=17`、`self_check=16`
+- 计划：7 步，自己新建 migration、domain、repository、service、controller、集成测试，并修改 `AccountQueryService`
+- step-1/2/4/5/6 由 coder 自己 apply_edit + run_check；step-3 bootstrap 红-绿通过；step-7 verify 通过
+- 隐藏断言通过
+
+**结论**：creator-dm 这个新的 medium 功能任务由 agent 自己完成并通过验收。T2 + creator-dm 说明当前系统能处理“新文件/新表/新服务/测试”的真实任务，但仍不能外推到 T1/T3。
+
 ## 4. 已知局限
 
-- T2 已跑通（3.5），但 T4/T5 是玩具任务、T1 不可自动化、T3 仍是边界；**不能外推到通用任务**（01-criteria §5 的分层要求）。
+- T2（3.5）和 creator-dm（3.6）已跑通，但 T4/T5 是玩具任务、T1 不可自动化、T3 仍是边界；**不能外推到通用任务**（01-criteria §5 的分层要求）。
 - 同一任务重复跑会因模型非确定性出现不同结果；2026-11-29 曾出现两次真实失败（`TOOL_DENIED`、`INFO_INSUFFICIENT`），已通过 planner/coder 提示词约束修复，详见 `99-failure-case.md`。
 - 早期评测未统计 token/费用；T2 的 `run_finished` 已记录 `usage` 与 `costCNY`，后续 run 沿用。
 
