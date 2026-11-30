@@ -47,6 +47,7 @@ import {
 } from "./workspace.ts";
 import { inventoryOf, runRedCheck } from "./run-helpers.ts";
 import { looksLikeSetupFailure } from "./test-quality.ts";
+import { renderArtifactIndex } from "../context/artifacts.ts";
 import { rankInventoryFromRepo } from "../context/relevance.ts";
 import { renderSchemaIndex } from "../context/schema.ts";
 import { findBootstrapTemplate } from "../context/template.ts";
@@ -115,6 +116,8 @@ interface Context {
   fileList: string[];
   /** 给 coder 直接看的 schema/DDL 摘要。 */
   schemaIndex: string;
+  /** 给 coder 直接看的输入工件画像（HTML/JSONL/CSV/JSON）。 */
+  artifactIndex: string;
   /** run 级只读缓存：跨 step 复用，写文件/回滚时失效。 */
   readCache: Map<string, string>;
   /** 初始 inventory 的测试文件：bootstrap 包路径校验用（B）。 */
@@ -190,6 +193,7 @@ export async function runTask(input: RunTaskInput): Promise<RunResult> {
     repoFiles: inventory.files.map((file) => file.path),
     fileList: inventory.files.map((file) => file.path),
     schemaIndex: "",
+    artifactIndex: renderArtifactIndex(inventory.artifacts ?? []),
     readCache: new Map(),
     inventoryTestFiles: [...inventory.testFiles],
     constraints: [],
@@ -312,6 +316,7 @@ async function planNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
       // planner 与 coder 共用这一份顺序，不再各自按字母序截断。
       ctx.fileList = ranked.files.map((file) => file.path);
       ctx.schemaIndex = renderSchemaIndex(ranked.schemas, 6000);
+      ctx.artifactIndex = renderArtifactIndex(ranked.artifacts ?? []);
       plan = await ctx.input.planner.plan({
         task: ctx.input.task,
         repoPath: ctx.workspace.workPath,
@@ -642,6 +647,7 @@ async function codeNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
       repoFiles: ctx.fileList,
       bootstrapTemplate,
       schemaIndex: ctx.schemaIndex,
+      dataIndex: ctx.artifactIndex,
       coderTools,
       readCache: ctx.readCache,
       isContinuation: run.plan

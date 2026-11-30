@@ -1,0 +1,35 @@
+{
+  "tasks": [
+    {
+      "id": "wzry-16-heroes-stranger",
+      "repo": "../wzry-rag",
+      "task": "16 位新英雄已收录基础信息，但技能、出装、铭文缺失。原始详情页在 data/raw/pages/（16 个 GBK HTML，文件名 <hero_id>_<slug>.html），英雄元数据在 data/raw/heroes.json。\n\n必做（验收核心）：\n1. 对 16 个英雄更新 hero_<id>_basic：text 不再包含“暂未收录”，detail_available=true。\n2. 为每个英雄新增技能文档：doc_id=hero_<id>_skill_<n>（n 从 0 开始），type=技能，subject 用 heroes.json 的 cname，text 包含技能名与描述，source_url 可用官网详情页。每个英雄至少 3 条；页面有 5 条就写 5 条。\n3. 重复执行 parser 不能产生重复 doc_id；保留其他英雄/装备/铭文的既有文档。\n4. 运行 ingest/chunkers.py 重建 data/chunks/chunks_semantic.jsonl、chunks_heading.jsonl、chunks_fixed.jsonl，语义 chunk 必须能 trace 到新技能文档。\n5. 现有测试不能回归。\n\n出装/铭文：页面里能解析就补，不作为隐藏验收的硬判据；不要为了它们牺牲技能和现有测试。\n\n环境：isolated 工作副本不含 .venv；解析脚本可用标准库，或显式使用 /home/ubuntu/wzry-rag/.venv/bin/python。建议把解析/重建写成脚本，用 generate 步骤执行，不要手写大段 docs.jsonl。\n\n隐藏断言由 eval 复制，不要修改隐藏测试文件。",
+      "verify": "$HOME/wzry-rag/.venv/bin/python -m pytest -q -p no:cacheprovider",
+      "difficulty": "hard",
+      "exclude": [
+        ".git",
+        ".venv",
+        "chroma_db",
+        "local-reports",
+        "__pycache__",
+        ".pytest_cache"
+      ],
+      "setup": [
+        {
+          "from": "fixtures/wzry-pages",
+          "to": "data/raw/pages"
+        },
+        {
+          "from": "${HOME}/wzry-rag/data/raw/heroes.json",
+          "to": "data/raw/heroes.json"
+        }
+      ],
+      "hidden": [
+        {
+          "from": "evals/wzry/test_new_heroes.py",
+          "to": "tests/test_new_heroes.py"
+        }
+      ]
+    }
+  ]
+}

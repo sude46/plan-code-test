@@ -119,6 +119,25 @@ test("inventory：migration DDL 与测试配置进入 schemas", async () => {
   });
 });
 
+test("inventory：HTML/JSONL 输入进入 artifacts 画像", async () => {
+  await withRepo(async (repo) => {
+    await mkdir(join(repo, "data"), { recursive: true });
+    await writeFile(
+      join(repo, "data", "page.html"),
+      '<div class="skill-name">技能</div><div class="skill-desc">描述</div>',
+    );
+    await writeFile(join(repo, "data", "rows.jsonl"), '{"doc_id":"a","subject":"甲"}\n');
+
+    const inventory = await buildInventory(repo);
+    const html = inventory.artifacts?.find((profile) => profile.path === "data/page.html");
+    const rows = inventory.artifacts?.find((profile) => profile.path === "data/rows.jsonl");
+    assert.ok(html);
+    assert.match(html.excerpt, /skill-name×1/u);
+    assert.ok(rows);
+    assert.match(rows.excerpt, /doc_id/u);
+  });
+});
+
 test("inventory：构建配置与 verify 候选", async () => {
   await withRepo(async (repo) => {
     const inventory = await buildInventory(repo);

@@ -43,6 +43,8 @@ export interface CoderInput {
   bootstrapTemplate?: BootstrapTemplate;
   /** Repo Intelligence：migration DDL 摘要 + 测试配置，写 SQL 前直接可见。 */
   schemaIndex?: string;
+  /** 数据/工件画像：HTML/JSONL/CSV/JSON 的结构，写解析前直接可见。 */
+  dataIndex?: string;
   /** tool-loop 动作接口；旧 coder 可忽略。 */
   coderTools?: CoderTools;
   /** run 级只读缓存，跨 step 复用；apply_edit 后 runtime 会失效对应路径。 */

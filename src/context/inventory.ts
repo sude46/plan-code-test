@@ -8,6 +8,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 
 import { isTestFile } from "../tools/guard.ts";
+import { profileArtifacts, type ArtifactProfile } from "./artifacts.ts";
 import { extractSignatures, extractTestPatterns } from "./signatures.ts";
 
 export interface InventoryFile {
@@ -39,6 +40,8 @@ export interface Inventory {
   buildConfigs: BuildConfig[];
   /** migration / DDL / 测试配置的摘要，供 planner/coder 写 SQL 前确认列。 */
   schemas: BuildConfig[];
+  /** HTML/JSONL/CSV/JSON 输入的结构画像，供数据任务直接看字段与选择器。 */
+  artifacts?: ArtifactProfile[];
   /** 从 scripts / pom / Makefile 推断出的可执行验收命令。 */
   verifyCandidates: string[];
   totals: { files: number; scanned: number; tokensEstimate: number };
@@ -49,6 +52,8 @@ export interface BuildInventoryOptions {
   maxScannedFiles?: number;
   maxSymbolsPerFile?: number;
   maxExcerptLines?: number;
+  maxArtifactFiles?: number;
+  maxArtifactBytes?: number;
 }
 
 const SKIP_DIRS = new Set([
@@ -128,6 +133,10 @@ export async function buildInventory(
   const testFiles = listed.filter((path) => isTestFile(path));
   const buildConfigs = await readBuildConfigs(repoPath, maxExcerptLines);
   const schemas = await readSchemaFiles(repoPath, listed, maxExcerptLines);
+  const artifacts = await profileArtifacts(repoPath, listed, {
+    maxFiles: options.maxArtifactFiles,
+    maxBytes: options.maxArtifactBytes,
+  });
 
   return {
     files,
@@ -137,6 +146,7 @@ export async function buildInventory(
     hasTests: testFiles.length > 0,
     buildConfigs,
     schemas,
+    artifacts,
     verifyCandidates: verifyCandidates(buildConfigs),
     totals: {
       files: listed.length,

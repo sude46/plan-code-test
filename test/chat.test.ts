@@ -78,6 +78,21 @@ test("planner 提示：调查笔记进入最终计划提示", async () => {
   assert.match(text, /src\/ReviewService\.java/);
 });
 
+test("planner 提示：工件画像进入最终计划提示", async () => {
+  const { buildPlannerPrompt } = await import("../src/roles/chat.ts");
+  const text = buildPlannerPrompt({
+    ...PLANNER_INPUT,
+    inventory: {
+      ...PLANNER_INPUT.inventory,
+      artifacts: [
+        { path: "data/page.html", kind: "html", excerpt: "class：skill-name×16, skill-desc×16" },
+      ],
+    },
+  });
+  assert.match(text, /data\/page\.html/);
+  assert.match(text, /skill-name×16/);
+});
+
 test("toolLoopOutcome：已落盘时 needMoreInfo 不再终止本步", async () => {
   const { toolLoopOutcome } = await import("../src/roles/chat.ts");
   assert.deepEqual(toolLoopOutcome(0, "缺少业务规则"), {
@@ -107,11 +122,13 @@ test("coder tool loop 提示：带 schema、模板、observation 和工具说明
       isContinuation: true,
       repoFiles: ["src/a.ts"],
       schemaIndex: "notification(id, created_at)",
+      dataIndex: "data/page.html（html）: class：skill-name×5",
       bootstrapTemplate: { path: "test/a.test.ts", content: "class ATest {}" },
     },
     "上一轮测试失败：expected 5 but was 6",
   );
   assert.match(text, /notification\(id, created_at\)/);
+  assert.match(text, /skill-name×5/);
   assert.match(text, /test\/a\.test\.ts/);
   assert.match(text, /expected 5 but was 6/);
   assert.match(text, /apply_edit/);

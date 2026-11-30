@@ -429,3 +429,14 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - T3 8 次真实 run 累计约 49.10 元；前 7 次的失败与修复见 99-failure-case.md，最后一次没有新增代码修复，只补契约。
 - T3 计入 hard 层 1/1；仍不能外推到任意模糊任务，页面结构/selector 是已确认前提。
 - 新增 `evals/wzry/README.md` 记录仓库准备、baseline、复跑命令与 pass 数字。
+
+## D61. 数据/工件画像（通用性切片 A）
+
+- 新增 `src/context/artifacts.ts`：对 HTML/JSONL/CSV/JSON 提取结构画像，不塞正文。
+  - HTML：重复 class、data-* 属性及样例值（latin1 读，GBK 页面也能拿到 selector）。
+  - JSONL：字段集合 + 样本；CSV：表头 + 样本；JSON：顶层键/数组元素字段。
+  - 上限：最多 8 个文件、单文件读 200KB、单条摘要 800 字符、渲染 6000 字符；优先 data/fixtures/samples 目录，排除测试文件。
+- `Inventory.artifacts` 接入；planner prompt 渲染工件画像；`CoderInput.dataIndex` 接入 tool coder / legacy coder / read phase。
+- 新增 `test/artifacts.test.ts`、inventory/chat prompt 用例；227 tests pass、tsc clean。
+- 新增 `evals/heldout-wzry-stranger.json`：陌生人视角 T3（不写 selector），用于验证画像是否足够让 agent 自己发现 `.skill-name/.skill-desc`。
+- 实际抽查：wzry 页面画像输出 `skill-name×5, skill-desc×5, data-item×2, data-ming×2`；docs.jsonl 输出字段 `doc_id, subject, type, text, source_url, detail_available`。

@@ -18,6 +18,7 @@ import { recordUsage } from "./usage.ts";
 import { listFilesTool, readFileTool, grepTool } from "../tools/fs.ts";
 import { isTestFile } from "../tools/guard.ts";
 import { findSymbols } from "../context/signatures.ts";
+import { renderArtifactIndex } from "../context/artifacts.ts";
 import { renderSchemaIndex } from "../context/schema.ts";
 import { ReadBudget } from "../context/read-budget.ts";
 import type { Coder, CoderInput, CoderSession, Planner, PlannerInput } from "./types.ts";
@@ -209,6 +210,9 @@ export function buildToolCoderPrompt(input: CoderInput, observation?: string): s
     input.constraints.length > 0 ? `约束：${input.constraints.join("；")}` : "",
     input.schemaIndex !== undefined && input.schemaIndex !== ""
       ? `Schema/DDL 索引（写 SQL 前先确认列与方言）：\n${truncate(input.schemaIndex, 5000)}`
+      : "",
+    input.dataIndex !== undefined && input.dataIndex !== ""
+      ? `数据/工件画像（解析输入前先看结构，不要猜字段/选择器）：\n${truncate(input.dataIndex, 5000)}`
       : "",
     input.bootstrapTemplate !== undefined
       ? `同包已有集成测试模板（复用登录/Actor/清理；不要照抄断言）：\n文件：${input.bootstrapTemplate.path}\n${truncate(input.bootstrapTemplate.content, 6000)}`
@@ -721,6 +725,9 @@ function buildReadPrompt(input: CoderInput): string {
         .slice(0, 20)
         .join(", ") || "（无）"
     }`,
+    input.dataIndex !== undefined && input.dataIndex !== ""
+      ? `工件画像：\n${truncate(input.dataIndex, 4000)}`
+      : "",
     input.previousFailure
       ? `上一次失败（${input.previousFailure.code}）：\n${input.previousFailure.diff ?? ""}`
       : "",
@@ -808,6 +815,7 @@ function renderFileList(inventory: PlannerInput["inventory"]): string {
 
 export function buildPlannerPrompt(input: PlannerInput, investigation = ""): string {
   const intelligence = renderRepoIntelligence(input.inventory);
+  const artifacts = renderArtifactIndex(input.inventory.artifacts ?? []);
   return [
     `任务：${input.task}`,
     "",
@@ -817,6 +825,7 @@ export function buildPlannerPrompt(input: PlannerInput, investigation = ""): str
     `- 测试文件：${input.inventory.testFiles.slice(0, 50).join(", ") || "（无）"}`,
     `- 文件清单（路径 | 行数 | 顶层符号）：\n${renderFileList(input.inventory)}`,
     ...(intelligence === "" ? [] : [`- Repo Intelligence：\n${intelligence}`]),
+    ...(artifacts === "" ? [] : [`- 数据/工件画像：\n${artifacts}`]),
     ...(investigation === ""
       ? []
       : [`- 调查笔记（模型自己读仓库得到，优先于猜测）：\n${truncate(investigation, 5000)}`]),
@@ -869,6 +878,11 @@ async function buildCoderPrompt(input: CoderInput, readPhase: ReadPhaseResult): 
   if (input.schemaIndex !== undefined && input.schemaIndex !== "") {
     parts.push(
       `Schema/DDL 索引（写 SQL/断言前先确认列与方言；不要发明列名）：\n${truncate(input.schemaIndex, 5000)}`,
+    );
+  }
+  if (input.dataIndex !== undefined && input.dataIndex !== "") {
+    parts.push(
+      `数据/工件画像（解析输入前先看结构；不要猜字段/选择器）：\n${truncate(input.dataIndex, 5000)}`,
     );
   }
 
