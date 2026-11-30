@@ -778,3 +778,17 @@ message = 预算耗尽：模型调用 120/120
 - 是模型调用预算；需要单变量测试更高上限
 
 下一步实验：`PCT_MAX_MODEL_CALLS=180`，仍 pro/30 分钟/cap 8。
+
+### 3.20 Pro + maxModelCalls=180：API 余额不足中断（2026-11-30）
+
+```
+run 20261130-225828-69d87b
+SCHEMA_VIOLATION
+message = 402 Insufficient Balance
+56 calls, 13.4 分钟, cost 2.1258
+```
+
+- step-1..5 已提交，step-6 连续两次遇到 DeepSeek `402 Insufficient Balance`
+- 这不是 agent/harness 失败；是模型账户余额不足
+- 当前失败归类仍是 `SCHEMA_VIOLATION`（基础设施错误分类尚未完成）
+- 需要充值 API 后再继续 transfer 实验

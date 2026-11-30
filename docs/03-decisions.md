@@ -641,3 +641,10 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 
 - run `20261130-223642-b8364a`：BUDGET_EXHAUSTED（120/120 calls），cost 4.3550、20.4 分钟，step-1..6 已提交，step-7 API 逻辑未完成。
 - 不是时间/structured 输出；是模型调用预算。下一步 `PCT_MAX_MODEL_CALLS=180` 单变量实验，仍 pro/30m/cap 8。
+
+## D88. API 余额不足中断 transfer 实验
+
+- Pro + `PCT_MAX_MODEL_CALLS=180` run `20261130-225828-69d87b`：`402 Insufficient Balance`，56 calls、13.4 分钟、cost 2.1258。
+- step-1..5 已提交；step-6 未执行。不是 agent 能力问题。
+- 402 仍被归成 `SCHEMA_VIOLATION`；基础设施错误分类（如 quota/402）应单独处理，但涉及失败码契约，暂缓。
+- 需充值 API 后再继续 transfer 验证；当前停止真实模型 run。

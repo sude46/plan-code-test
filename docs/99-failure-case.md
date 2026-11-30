@@ -426,3 +426,9 @@ cost 0.9183
 - run `20261130-223642-b8364a`：`BUDGET_EXHAUSTED`，`模型调用 120/120`。
 - 120 calls、20.4 分钟、cost 4.3550；step-1..6 已提交，step-7 API 逻辑失败。
 - 失败不是时间/格式，是 maxModelCalls；下一步单变量提高到 180。
+
+## Pro transfer 第三轮：402 Insufficient Balance（2026-11-30）
+
+- run `20261130-225828-69d87b`：`SCHEMA_VIOLATION`，message `402 Insufficient Balance`。
+- 56 calls、13.4 分钟、cost 2.1258；step-1..5 已提交，step-6 API 因余额不足未执行。
+- 不是能力失败；需充值后重跑。402 被归成 SCHEMA_VIOLATION 是现有基础设施错误分类缺口。
