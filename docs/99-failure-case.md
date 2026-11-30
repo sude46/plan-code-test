@@ -396,3 +396,13 @@ cost 0.9183
 ```
 
 实际只改 `api/v1/import_export.py` + `repositories/transaction.py` + 新测试，**不是 ≥9 文件**；真正的 9 文件跨模块仍未验证。关键修复是路由和 self-check 可观测性，不是模型/重试预算。
+
+## 真正的跨模块 held-out：coinwise transfer（2026-11-30）
+
+任务：转账 + 两条流水 + 余额 + idempotency_key + 审计 API + transfers 迁移。
+
+- run `20261130-211857-3001c0`：`COMPILE_ERROR`，133 calls、17.5 分钟、cost 1.2870。
+- 计划 6 步，实际 5 个生产文件；没有达到 ≥9 文件。
+- 失败阶段：step-5 API 端点整合；重复路由、`AuditLogPage` 未定义、401/400 断言持续失败。
+- model/schema/migration/service 已建立，但 API/审计/幂等整合在 2 attempts 内没有收敛。
+- 结论：真实跨模块能力边界；不是 hidden 路由/收集问题。9 文件目标仍未达成。

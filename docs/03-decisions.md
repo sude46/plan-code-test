@@ -608,3 +608,10 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - 预期改动面：models/transfer、schemas/transfer、repositories/transfer、services/transfer、api/v1/transfers、api/v1/audit_logs、main.py、db_migration.sql、bootstrap test，共 ≥9。
 - 预检：baseline 现有 45 passed；hidden 在新接口上 404（新接口允许），不是 500/收集错误。
 - 这是第一个真正按 ≥9 文件设计的跨模块任务；下一步跑一次 agent。
+
+## D83. 真正的跨模块 transfer 任务失败
+
+- `evals/heldout-coinwise-transfer.json` 首次有效 run `20261130-211857-3001c0`：COMPILE_ERROR、133 calls、17.5 分钟、cost 1.2870。
+- 计划 6 步，实际 5 个生产文件（model/schema/migration/api/service），未达 ≥9 文件；审计端点被塞进 transactions.py。
+- step-5 端点整合反复失败：重复路由、AuditLogPage 未定义、401/400 断言不通过；2 attempts 用尽。
+- 这是真实能力边界，不是 hidden 错误。9 文件跨模块仍未验证；下一步要么在计划层强制文件拆分，要么接受当前 agent 会合并文件。

@@ -48,8 +48,9 @@ PATH="$HOME/.local/node/24/bin:$PATH" node src/cli.ts eval
 | coinwise-account-balance-update | pass | `runs/20261130-181912-e2f169` |
 | coinwise-report-freshness | pass | `runs/20261130-190512-c3c6c9` |
 | coinwise-import-consistency | pass | `runs/20261130-205128-5ed335` |
+| coinwise-transfer-integrity | fail | `runs/20261130-211857-3001c0` |
 
-按任务实测成功率 8/8；T3 的最终通过记录见 3.8。
+按任务实测成功率 8/9；T3 的最终通过记录见 3.8。
 
 按难度分层：
 
@@ -58,7 +59,7 @@ PATH="$HOME/.local/node/24/bin:$PATH" node src/cli.ts eval
 | 简单（T4/T5） | 2/2 |
 | 中等（creator-follow-throttle / creator-dm / coinwise-defect / coinwise-medium） | 4/4 |
 | 不可自动化（T1） | 未纳入（前端无测试，判据不成立） |
-| 困难（T3 / 跨层） | 2/2（见 3.8/3.14；跨层实际 3 个文件，不是 ≥9 文件） |
+| 困难（T3 / 跨层 / 跨模块） | 2/3（跨模块 transfer fail，见 3.16） |
 
 评测输出已按 `difficulty` 字段分层统计，不再只给总数。
 
@@ -679,3 +680,34 @@ attempts=2, replans=0
 | 结果 | COMPILE_ERROR | COMPILE_ERROR |
 
 结论：这次数据是在错误路由下测的，只能说明当时 read_file 下降；不能证明 RepoNotes 对成功率的贡献。有效 run 的 read_file=46，但同时也修了路由/断言抽取，不能做单变量归因。
+
+### 3.16 真正的跨模块 held-out：coinwise transfer（2026-11-30）
+
+任务：`evals/heldout-coinwise-transfer.json`。  
+契约：转账 API、两条流水、余额、idempotency_key、审计日志 API、transfers 表/迁移。预期 ≥9 文件。
+
+预检：baseline 现有 45 passed；hidden 在新接口上 404（新接口允许，不是收集/500 错误）。
+
+第一次有效 run：
+
+```
+run 20261130-211857-3001c0
+COMPILE_ERROR
+attempts=2, replans=0
+133 model calls, 17.5 分钟, cost 1.2870
+```
+
+计划 6 步：
+
+```
+创建 transfer model/schema/migration
+→ transactions.py 加 API 骨架
+→ bootstrap 测试
+→ TransactionService.transfer
+→ transactions.py 实现端点/审计 API
+→ verify
+```
+
+实际只落盘 5 个生产文件（model/schema/migration/api/transactions service），**没有达到 ≥9 文件**；agent 把审计端点也塞进 `transactions.py`。step-5 反复出现重复路由、AuditLogPage 未定义、401/400 断言不通过，2 attempts 用尽。
+
+**结论**：这是真实的跨模块能力边界：agent 能建 model/schema/migration/service，但在 API 端点/审计/幂等整合处无法收敛；同时它不会自然拆成 ≥9 文件。真正的 9 文件任务仍未验证。
