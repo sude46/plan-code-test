@@ -231,3 +231,11 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - 调查笔记进入 `buildPlannerPrompt`，标注“优先于猜测”；planner 不再是纯 one-shot 吃 inventory。
 - 工具调用产生的 usage 会逐条 `recordUsage`，计入 `maxModelCalls` / 成本。
 - 这是 planner 的 agency 增强，不针对具体任务；`src/protocol/schema.ts` 未改。
+
+## D35. coder 循环观察真实目标测试（tool-loop 第一步）
+
+- feature 步的步内自检优先使用 `step.verify[0]`（目标测试），让 coder 在同一 step 内看到真实断言失败并续轮，而不是只跑 `test-compile`。
+- 只有“最后一个 feature 步”（后面没有别的 feature）才用目标测试做步内自检；中间 feature 依赖后续步骤，提前跑必然失败，退回全局 `selfCheckCommand`（compile）。
+- testNode 对“后面还有 feature”的中间 feature 跳过本步 acceptance，避免同一个依赖问题在验收阶段再失败一次。
+- planner 提示同步改为“只有最后一个 feature 带目标测试 verify”。
+- 仍然沿用现有 self-check 预算（`maxSelfChecks`）与 tester 命令执行；`src/protocol/schema.ts` 未改。

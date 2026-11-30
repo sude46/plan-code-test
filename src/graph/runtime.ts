@@ -378,6 +378,9 @@ async function codeNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
 
   const step = run.plan[run.cursor];
   if (step === undefined) return failed(run, "BUDGET_EXHAUSTED");
+  const hasLaterFeature = run.plan
+    .slice(run.cursor + 1)
+    .some((candidate) => candidate.kind === "feature" && candidate.files.length > 0);
 
   // B：计划落地后、进入 code 前校验文件；坏计划立刻回 planner，不消耗 coder。
   const planCheck = validateStepFiles(step, ctx.repoFiles, ctx.inventoryTestFiles);
@@ -502,10 +505,16 @@ async function codeNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
       }
     };
 
-    const baseCheck = ctx.input.config.limits.selfCheckCommand;
+    // 只有最后一个 feature 才用目标测试做步内自检；中间 feature 依赖后续步骤，
+    // 提前跑会必然失败。中间步骤退回 compile 等全局自检。
+    const stepCheck = hasLaterFeature ? undefined : step.verify?.[0];
+    const baseCheck = stepCheck ?? ctx.input.config.limits.selfCheckCommand;
     const selfCheckCommand = baseCheck === undefined
       ? undefined
       : narrowCheck(baseCheck, run.lastFailure);
+    const selfCheckTimeoutMs = stepCheck === undefined
+      ? (ctx.input.config.limits.selfCheckTimeoutMs ?? 60_000)
+      : ctx.input.config.verify.timeoutMs;
 
     if (session !== undefined && selfCheckCommand === undefined) {
       // 有 session 却没有检查命令：不能把“没检查”静默当通过。
@@ -587,7 +596,7 @@ async function codeNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
           repoPath: ctx.workspace.workPath,
           command: selfCheckCommand,
           allowedCommands: [selfCheckCommand],
-          timeoutMs: ctx.input.config.limits.selfCheckTimeoutMs ?? 60_000,
+          timeoutMs: selfCheckTimeoutMs,
         });
         await ctx.emit("self_check", {
           stepId: step.id,
@@ -742,7 +751,10 @@ async function testNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
   // 中间 feature 步不跑全量验收：只有 verify 步、最后一步、或自带 verify 的步才跑。
   const isFinal = run.cursor === run.plan.length - 1;
   const stepVerify = step.verify ?? [];
-  if (step.kind === "feature" && !isFinal && stepVerify.length === 0) {
+  const hasLaterFeature = run.plan
+    .slice(run.cursor + 1)
+    .some((candidate) => candidate.kind === "feature" && candidate.files.length > 0);
+  if (step.kind === "feature" && !isFinal && (stepVerify.length === 0 || hasLaterFeature)) {
     await ctx.emit("verdict", { stepId: step.id, verdict: "pass", skippedAcceptance: true });
     rememberCompleted(ctx, step);
     return {

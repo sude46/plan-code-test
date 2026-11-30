@@ -670,6 +670,188 @@ test("C：bootstrap 自动注入同包已有测试作为模板", async () => {
   });
 });
 
+const TARGET_CHECK_PLAN: Plan = {
+  steps: [
+    {
+      id: "impl",
+      kind: "feature",
+      title: "实现",
+      files: ["src/math.ts"],
+      intent: "修 add",
+      estNewLines: 10,
+      verify: ["node --test test/add.test.ts"],
+    },
+  ],
+  constraints: [],
+  assumptions: [],
+};
+
+test("coder loop：feature 步用 step.verify 做步内自检，而不是只跑 compile", async () => {
+  await withFixture(async ({ repo, root }) => {
+    const observations: Array<string | undefined> = [];
+    let turn = 0;
+    const coder: Coder = {
+      async code(): Promise<never> {
+        throw new Error("session 存在时不应调用 code()");
+      },
+      session(): CoderSession {
+        return {
+          next: async (_input, observation) => {
+            observations.push(observation);
+            turn += 1;
+            if (turn === 1) {
+              return {
+                edits: [
+                  { path: "src/math.ts", op: "replace", oldText: "a - b", newText: "a * b", reason: "先改错" },
+                ],
+                done: false,
+              };
+            }
+            assert.ok((observation?.length ?? 0) > 0, "第二轮必须收到目标测试输出");
+            return {
+              edits: [
+                { path: "src/math.ts", op: "replace", oldText: "a * b", newText: "a + b", reason: "按目标测试修复" },
+              ],
+              done: true,
+            };
+          },
+        };
+      },
+    };
+
+    const result = await runTask({
+      task: "add 2 + 3 应该等于 5",
+      repoPath: repo,
+      mode: "isolated",
+      config: configFor(root, {
+        maxSelfChecks: 2,
+        selfCheckCommand: 'node -e "process.exit(0)"',
+      }),
+      planner: new ScriptedPlanner([TARGET_CHECK_PLAN]),
+      coder,
+      tester: createCommandTester(),
+    });
+
+    assert.equal(result.verdict, "pass");
+    assert.equal(result.attempts, 1, "目标测试失败必须在同一步内续轮，不能靠外层重试");
+    assert.equal(observations.length, 2);
+    assert.equal(await readFile(join(result.workPath, "src", "math.ts"), "utf8"), GOOD_MATH);
+
+    const events = await readEvents(result.runPath);
+    const selfChecks = events.filter((event) => event.type === "self_check");
+    assert.equal(selfChecks.length, 2);
+    assert.equal(selfChecks[0]?.data.command, "node --test test/add.test.ts");
+    assert.equal(selfChecks[1]?.data.command, "node --test test/add.test.ts");
+    assert.equal(selfChecks[0]?.data.passed, false);
+    assert.equal(selfChecks[1]?.data.passed, true);
+  });
+});
+
+const INTERMEDIATE_PLAN: Plan = {
+  steps: [
+    {
+      id: "repo",
+      kind: "feature",
+      title: "先加仓储",
+      files: ["src/math.ts"],
+      intent: "仓储",
+      estNewLines: 10,
+      verify: ["node --test test/add.test.ts"],
+    },
+    {
+      id: "impl",
+      kind: "feature",
+      title: "再接服务",
+      files: ["src/math.ts"],
+      intent: "服务",
+      estNewLines: 10,
+      verify: ["node --test test/add.test.ts"],
+    },
+    { id: "check", kind: "verify", title: "验收", files: [], intent: "跑测试", estNewLines: 0 },
+  ],
+  constraints: [],
+  assumptions: [],
+};
+
+test("coder loop：中间 feature 不提前跑后续目标测试，最后一个 feature 才跑", async () => {
+  await withFixture(async ({ repo, root }) => {
+    const observations: Array<string | undefined> = [];
+    let turn = 0;
+    let repoCalls = 0;
+    const coder: Coder = {
+      async code(): Promise<never> {
+        throw new Error("session 存在时不应调用 code()");
+      },
+      session(): CoderSession {
+        return {
+          next: async (_input, observation) => {
+            observations.push(observation);
+            turn += 1;
+            if (turn === 1) {
+              repoCalls += 1;
+              return {
+                edits: [
+                  { path: "src/math.ts", op: "replace", oldText: "a - b", newText: "a * b", reason: "仓储先用错实现" },
+                ],
+                done: false,
+              };
+            }
+            if (turn === 2) {
+              return {
+                edits: [
+                  { path: "src/math.ts", op: "replace", oldText: "a * b", newText: "a / b", reason: "服务先改错" },
+                ],
+                done: false,
+              };
+            }
+            assert.ok((observation?.length ?? 0) > 0, "最后一个 feature 必须看到目标测试输出");
+            return {
+              edits: [
+                { path: "src/math.ts", op: "replace", oldText: "a / b", newText: "a + b", reason: "按目标测试修复" },
+              ],
+              done: true,
+            };
+          },
+        };
+      },
+    };
+
+    const result = await runTask({
+      task: "add 2 + 3 应该等于 5",
+      repoPath: repo,
+      mode: "isolated",
+      config: configFor(root, {
+        maxSelfChecks: 2,
+        selfCheckCommand: 'node -e "process.exit(0)"',
+      }),
+      planner: new ScriptedPlanner([INTERMEDIATE_PLAN]),
+      coder,
+      tester: createCommandTester(),
+    });
+
+    assert.equal(result.verdict, "pass");
+    assert.equal(result.attempts, 1);
+    assert.equal(repoCalls, 1);
+    assert.equal(observations.length, 3);
+    assert.equal(await readFile(join(result.workPath, "src", "math.ts"), "utf8"), GOOD_MATH);
+
+    const events = await readEvents(result.runPath);
+    const selfChecks = events.filter((event) => event.type === "self_check");
+    assert.deepEqual(
+      selfChecks.map((event) => event.data.command),
+      [
+        'node -e "process.exit(0)"',
+        "node --test test/add.test.ts",
+        "node --test test/add.test.ts",
+      ],
+    );
+    assert.deepEqual(
+      selfChecks.map((event) => event.data.passed),
+      [true, false, true],
+    );
+  });
+});
+
 test("orchestrator：两次都失败且 replans=0 → 判 TEST_FAILED，工作副本被回滚", async () => {
   await withFixture(async ({ repo, root }) => {
     const config = configFor(root, { maxReplans: 0 });
