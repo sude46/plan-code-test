@@ -1,0 +1,23 @@
+{
+  "tasks": [
+    {
+      "id": "coinwise-transaction-summary",
+      "repo": "${HOME}/coinwise-ai",
+      "task": "新增 GET /api/v1/transactions/summary?start_date=...&end_date=...：必须登录；start_date/end_date 必填且为闭区间；返回 income、expense、net 和支出分类明细 categories（category_id、category_name、amount、count）；未分类交易 category_id=null、category_name=未分类；categories 按 amount 降序、amount 相同按 category_id；只统计当前用户、未软删除的交易；空区间返回 0 和空数组；现有测试不能回归。",
+      "verify": "cd backend && JWT_SECRET=test-jwt-secret-0123456789abcdef0123456789abcdef ENCRYPTION_KEY=test-encryption-key-0123456789abcdef DATA_ENCRYPTION_KEY=test-data-encryption-key-0123456789abcdef ${HOME}/coinwise-ai/backend/.venv/bin/python -m pytest -q tests/integration -k \"not dashboard\"",
+      "difficulty": "medium",
+      "exclude": [
+        ".git",
+        ".venv",
+        "__pycache__",
+        ".pytest_cache"
+      ],
+      "hidden": [
+        {
+          "from": "evals/coinwise/transaction_summary_hidden.py",
+          "to": "backend/tests/integration/test_transaction_summary_hidden.py"
+        }
+      ]
+    }
+  ]
+}

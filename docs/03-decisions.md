@@ -331,3 +331,10 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - 当前代码的 compile/setup 失败仍判 INVALID_TEST（测试本身坏了）；H1 冻结不变。
 - 不强制 planner 顺序，不误杀 Java skeleton/stub；新增 scripted 测试覆盖 feature-first 场景。
 - 未改 `src/protocol/schema.ts`。
+
+## D49. coinwise held-out 固化
+
+- 新增 `evals/heldout-coinwise.json` + `evals/coinwise/transaction_summary_hidden.py` + `evals/coinwise/README.md`，不修改默认 `evals/tasks.json`。
+- 仓库路径 `${HOME}/coinwise-ai`，verify 使用该仓库 backend/.venv；bcrypt==4.0.1 是环境要求，dashboard 测试用 `-k "not dashboard"` 排除。
+- 真实 run `20261130-140117-735ad7` pass：attempts=1、replans=1、cost=1.8841、约 6.7 分钟；隐藏测试通过。
+- 该任务用于跨语言/新 API 的 held-out 验证，不进入默认 eval 循环。

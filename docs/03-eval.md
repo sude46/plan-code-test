@@ -215,6 +215,43 @@ run `20261130-125536-59f325`：
 
 **结论**：creator-dm 这个新的 medium 功能任务由 agent 自己完成并通过验收。T2 + creator-dm 说明当前系统能处理“新文件/新表/新服务/测试”的真实任务，但仍不能外推到 T1/T3。
 
+### 3.7 Held-out：coinwise transaction summary（2026-11-30）
+
+独立 held-out，不进入默认 `evals/tasks.json`：
+
+- 任务：`evals/heldout-coinwise.json`
+- 隐藏测试：`evals/coinwise/transaction_summary_hidden.py`
+- 准备说明：`evals/coinwise/README.md`
+- 仓库：`~/coinwise-ai`（Python 3.12 / FastAPI / SQLite integration fixtures）
+
+Baseline：
+
+```bash
+cd ~/coinwise-ai/backend
+JWT_SECRET=... ENCRYPTION_KEY=... DATA_ENCRYPTION_KEY=... \
+.venv/bin/python -m pytest -q tests/integration -k "not dashboard"
+```
+
+结果：`45 passed, 2 deselected`。
+
+Agent run（用等价的临时 task 跑通，内容已固化到 `evals/heldout-coinwise.json`）：
+
+```
+[eval] coinwise-transaction-summary: pass (run 20261130-140117-735ad7)
+```
+
+- `attempts=1`、`replans=1`、`costCNY=1.8841`
+- 约 6.7 分钟
+- `tool_call=61`、`edit_applied=6`
+- coder 自己改 `schemas/transaction.py`、`services/transaction.py`、`api/v1/transactions.py`
+- 隐藏测试通过
+
+说明：
+
+- 首次计划有 bootstrap 测试但触发 `OUTPUT_TOO_LARGE`，replan 后没有 bootstrap，最终由隐藏测试验收。
+- `bcrypt==4.0.1` 是环境要求；`test_dashboard_api` 是仓库既有失败，本任务 verify 用 `-k "not dashboard"`。
+- 这是跨语言/新 API 的 held-out 证据，但仍不能外推到 T3 的大数据/模糊任务。
+
 ## 4. 已知局限
 
 - T2（3.5）和 creator-dm（3.6）已跑通，但 T4/T5 是玩具任务、T1 不可自动化、T3 仍是边界；**不能外推到通用任务**（01-criteria §5 的分层要求）。
