@@ -792,3 +792,15 @@ message = 402 Insufficient Balance
 - 这不是 agent/harness 失败；是模型账户余额不足
 - 当前失败归类仍是 `SCHEMA_VIOLATION`（基础设施错误分类尚未完成）
 - 需要充值 API 后再继续 transfer 实验
+
+### 3.21 Pro 180 第三轮：6/8 步，step-7 append 冲突（2026-11-30）
+
+```
+run 20261130-234520-4aa86f
+COMPILE_ERROR
+132 calls, 31.7 分钟, cost 5.9853
+```
+
+step-1..6 pass；step-7（注册 audit/transfers 路由）对已有 `backend/api/v1/__init__.py` 使用 `append`，被 PATCH_CONFLICT 拒绝；重试后 6 条新测试仍失败，未完成 step-7/step-8。
+
+**结论**：这次不是时间/模型调用上限；是 coder 对已有文件使用了 append。任务仍未通过。

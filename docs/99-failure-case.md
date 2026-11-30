@@ -432,3 +432,9 @@ cost 0.9183
 - run `20261130-225828-69d87b`：`SCHEMA_VIOLATION`，message `402 Insufficient Balance`。
 - 56 calls、13.4 分钟、cost 2.1258；step-1..5 已提交，step-6 API 因余额不足未执行。
 - 不是能力失败；需充值后重跑。402 被归成 SCHEMA_VIOLATION 是现有基础设施错误分类缺口。
+
+## Pro transfer 第三轮：step-7 append 到已有文件（2026-11-30）
+
+- run `20261130-234520-4aa86f`：COMPILE_ERROR，132 calls、31.7 分钟、cost 5.9853。
+- step-1..6 pass；step-7 对已有 `api/v1/__init__.py` 用 append，PATCH_CONFLICT；重试后 6 条测试仍失败。
+- 不是时间/调用上限；是 append 语义/模型行为。task 仍未通过。

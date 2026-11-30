@@ -656,3 +656,9 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - 同一 run 的 hidden 404：计划“注册路由”步骤没有把 `main.py` 放进 files；planner prompt 增加“注册 main.py/`__init__.py` 必须同/紧接步骤”。
 - 250 tests pass、tsc clean。
 - 复跑 pro transfer 做最后验证。
+
+## D90. Transfer 第三轮：step-7 append 冲突，仍未通过
+
+- run `20261130-234520-4aa86f`：COMPILE_ERROR，132 calls、31.7 分钟、cost 5.9853；step-1..6 pass，step-7 路由注册对已有 `__init__.py` 使用 append，被拒后重试仍失败。
+- 已修 stepsRun 重试计数和 router 注册提示，但仍未让 agent 完成最后两步。
+- 10 元充值已被 4.0279 + 5.9853 用尽；当前停止模型 run。transfer 仍记为未通过。
