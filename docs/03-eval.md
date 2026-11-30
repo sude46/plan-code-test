@@ -735,3 +735,27 @@ attempts=1, replans=0
 实际完成到 step-4（transfer 路由），step-5（audit API）因 20 分钟总超时被时间预算停止；step-5 的改动被回滚。
 
 **结论**：这次不是模型“不会写”，而是长任务时间预算不足。它已经跑完 4/6 步、成本 3.79 元；这是第一个明确的 **resume 触发案例**：完成一半以上、因时间停止、重跑成本明显高。
+
+### 3.18 Pro 30 分钟：跑到 step-5，step-6 结构化输出失败（2026-11-30）
+
+```
+run 20261130-221045-09cb2a
+SCHEMA_VIOLATION
+message = 代码输出连续 3 次不合法：replace 必须提供非空 oldText
+attempts=2, replans=0
+108 calls, 20.8 分钟, cost 3.6900
+```
+
+计划 8 步，首次真正 9 文件级：
+
+- transfer model/schema
+- TransferRepository
+- TransferService（余额/两条流水）
+- TransferService（幂等/审计/错误）
+- API routes（transfers + audit-logs + __init__）
+- Alembic migration
+- verify
+
+step-1..5 已提交；step-6（API 路由）因 legacy structured 输出连续不合法失败，不是时间/预算。
+
+**结论**：5/8 步完成、20.8 分钟、3.69 元；这是最明确的 resume 触发案例。重跑会重复前 5 步。

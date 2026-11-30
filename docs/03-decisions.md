@@ -622,3 +622,10 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - 计划首次真正 9 文件级：model/schema/migration/repo/service/transfer API/audit API/main/test；step-1..4 已提交，step-5 回滚。
 - 这是第一个“完成 >50% 步骤、因时间停止、重跑成本明显高”的 run，满足之前约定的 resume 触发条件；resume 不再只是推测需求。
 - 下一步选项：实现 checkpoint/resume，或再用 30 分钟超时重跑一次。按成本/时间，resume 更合适。
+
+## D85. Pro 30 分钟 transfer：5/8 步，step-6 structured 输出失败
+
+- run `20261130-221045-09cb2a`：SCHEMA_VIOLATION（replace 缺 oldText 连续 3 次），108 calls、20.8 分钟、cost 3.6900。
+- step-1..5 已提交；step-6 API 路由失败；计划 8 步、8 个生产文件 + 测试，首次达到 9 文件级设计。
+- 不是时间预算，也不是 hidden；是 structured 输出稳定性。
+- 5/8 步 + 20.8 分钟 + 3.69 元，满足 resume 触发条件；下一步应实现 checkpoint/resume，而不是再重跑。

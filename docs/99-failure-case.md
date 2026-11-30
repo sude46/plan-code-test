@@ -413,3 +413,10 @@ cost 0.9183
 - 97 calls、22.5 分钟、cost 3.7931；step-1..4 已提交，step-5 audit API 未完成。
 - 计划包含 model/schema/migration/repository/service/transfer API/audit API/main，真正 9 文件级。
 - 结论：不是能力失败，是长任务时间预算不足；这是 resume 的首个有效触发案例。
+
+## Pro 30 分钟 transfer：step-6 结构化输出失败（2026-11-30）
+
+- run `20261130-221045-09cb2a`：`SCHEMA_VIOLATION`，108 calls、20.8 分钟、cost 3.6900。
+- step-1..5 已提交，step-6 API 路由；错误是连续 3 次 `replace` 缺 `oldText`，不是时间或 hidden。
+- 计划 8 步、8 个生产文件 + 测试，首次真正达到 9 文件级。
+- 结论：5/8 步完成，重跑浪费大；resume 触发条件成立。
