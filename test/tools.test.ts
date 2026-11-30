@@ -151,6 +151,16 @@ test("guardWrite：bootstrap 允许新建测试文件，但禁止修改已有测
       op: "delete",
     });
     assert.equal(remove.ok, false);
+
+    const source = await guardWrite({
+      repoRoot: repo,
+      authorizedFiles: ["src/math.ts"],
+      stage: "bootstrap",
+      path: "src/math.ts",
+      op: "replace",
+    });
+    assert.equal(source.ok, false);
+    assert.match(source.ok ? "" : source.reason, /bootstrap 阶段只允许/u);
   });
 });
 

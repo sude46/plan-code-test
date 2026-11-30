@@ -106,6 +106,12 @@ function checkStagePolicy(
     if (stage !== "bootstrap" || op !== "create" || exists) {
       return `CI 配置只允许在 bootstrap 阶段新建：${relPath}`;
     }
+    return undefined;
+  }
+
+  // bootstrap 只负责补测试（以及上面的 CI 新建），不能顺手改生产代码。
+  if (stage === "bootstrap" && !isTestFile(relPath)) {
+    return `bootstrap 阶段只允许新建测试/CI 文件：${relPath}`;
   }
 
   if (!isTestFile(relPath)) return undefined;

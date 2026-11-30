@@ -520,3 +520,10 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - planner/coder 提示：bootstrap 测试用户名/邮箱/ID 必须唯一，可带 runId/时间戳，不要复用固定账号。
 - 新增 test-quality 断言；247 tests pass、tsc clean。
 - 复跑同任务验证。
+
+## D71. bootstrap 阶段禁止修改生产代码
+
+- Coinwise medium run `20261130-184929-5e0100` 虽然 hidden pass，但 step-1（bootstrap）的 commit 同时改了 `backend/services/report.py`：`applyEditWithGuards` 的自动扩权绕过了 stage 提示，bootstrap 可以改生产文件。
+- `guardWrite` 增加硬限制：bootstrap 阶段只允许新建测试/CI 文件；生产源码一律拒绝。这是设计里既有的“bootstrap 只补测试”约束，之前只在提示词里。
+- 新增 guardWrite 测试；247 tests pass、tsc clean。
+- 复跑 medium 验证修复仍能通过，且生产改动只发生在 feature 步。
