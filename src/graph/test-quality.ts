@@ -11,8 +11,30 @@ export function formatCheckObservation(
   const failures = result.failures
     .slice(0, 12)
     .map((failure) => `- ${failure.test}${failure.message ? `：${failure.message}` : ""}`);
-  const output = (result.output ?? "").slice(-maxOutputChars);
-  return [...failures, output].filter((line) => line !== "").join("\n");
+  const output = result.output ?? "";
+  const failureSection = selectFailureSection(output);
+  const tail = output.slice(-maxOutputChars);
+  return [...failures, failureSection, failureSection === "" ? tail : ""]
+    .filter((line) => line !== "")
+    .join("\n")
+    .slice(0, 6000);
+}
+
+/** pytest/Node/Maven 的失败详情常在输出中段，不能只截 tail。 */
+function selectFailureSection(output: string): string {
+  const markers = [
+    /^=+ FAILURES =+/m,
+    /^✖ failing tests:/m,
+    /^\[ERROR\]/m,
+  ];
+  for (const marker of markers) {
+    const match = marker.exec(output);
+    if (match === null) continue;
+    const rest = output.slice(match.index);
+    const end = rest.search(/^=+ (short test summary info|warnings summary)/m);
+    return (end > 0 ? rest.slice(0, end) : rest).slice(0, 4000);
+  }
+  return "";
 }
 
 /**

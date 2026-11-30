@@ -26,20 +26,27 @@ test("test-quality：SQL/登录 setup 错误不能当成有效红测试", () => 
   );
 });
 
-test("formatCheckObservation：失败用例优先，长 warning 不会挤掉 FAILED", () => {
+test("formatCheckObservation：抽取 pytest FAILURES 段，warning 不挤掉断言", () => {
   const observation = formatCheckObservation({
     command: "pytest",
     exitCode: 1,
     passed: false,
-    failures: [
-      { test: "tests/integration/test_import_api.py::test_x", message: "expected 2 but was 1" },
-    ],
+    failures: [{ test: "tests/integration/test_import_api.py::test_x", message: "" }],
     durationMs: 1,
-    output: "warning\n".repeat(2000),
+    output: [
+      "warning line\n".repeat(2000),
+      "=================================== FAILURES ===================================",
+      "def test_x():",
+      ">       assert 1000.0 == 1400.0",
+      "E       AssertionError: assert 1000.0 == 1400.0",
+      "=========================== short test summary info ============================",
+      "FAILED tests/integration/test_import_api.py::test_x",
+      "warning line\n".repeat(2000),
+    ].join("\n"),
   });
   assert.match(observation, /test_import_api\.py::test_x/);
-  assert.match(observation, /expected 2 but was 1/);
-  assert.ok(observation.length < 2000);
+  assert.match(observation, /assert 1000\.0 == 1400\.0/);
+  assert.ok(observation.length < 6000);
 });
 
 test("test-quality：普通断言失败仍是有效红测试", () => {

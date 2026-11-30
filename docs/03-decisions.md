@@ -579,3 +579,10 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - 修正 hidden 为真实路由；在 `heldout-coinwise-cross.json` 的 task 文本写明现有接口路径（不新建别名）；planner prompt 要求 URL 从 include_router prefix + router path 推导。
 - 修正后基线 hidden 因真实行为失败（余额仍 1000、重复导入 4 条）。
 - 249 tests pass、tsc clean；接下来做第一次有效跨模块 run。
+
+## D79. self-check observation 抽取 FAILURES 段
+
+- 有效跨模块 run `20261130-204210-88b79c`（路由已修正）仍失败：step-2 的 self-check 只看到 pytest warning 尾部，看不到 `assert 1000 == 1400`；agent 在 noop/restore 之间乱改，2 attempts 用尽。
+- `formatCheckObservation` 增加 `selectFailureSection`：优先抽取 pytest `FAILURES`、Node `✖ failing tests`、Maven `[ERROR]` 段，而不是只 `slice(-1500)`。
+- 新增断言段单测；249 tests pass、tsc clean。
+- 再次复跑跨模块验证。
