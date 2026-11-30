@@ -459,3 +459,11 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - 测试：`plan-audit` 三种计划；planner/coder prompt 断言；orchestrator `plan_proposed` 审计字段。
 - 232 tests pass、tsc clean；未改协议/状态机。
 - 下一步用一个真实任务验证 planner 是否真的排 bootstrap（先看 T3 contract，成本较低；若无效再升级 B1 acceptance）。
+
+## D64. B0 真实验证：planner 自己排 bootstrap（run 20261130-162959-4c5840）
+
+- D63 后复跑 T3 contract：pass、attempts=1、replans=0、cost=2.6525、约 4 分钟。
+- 计划 7 步：skeleton → bootstrap → 3 feature → generate → verify；`plan_proposed.hasBootstrap=true`、`bootstrapFiles=["tests/test_update_hero_docs.py"]`、`verificationGap=false`、`redGreen=1`。
+- bootstrap 测试不是代理断言：逐页跑 `parse_hero_html`，断言 16 页每页 ≥3 技能、`hero_<id>_skill_<n>` doc_id/source_url/text≥30 字/subject=cname、basic 无“暂未收录”、`build_docs` 幂等。隐藏测试 24 项全过。
+- 对比无 bootstrap 版本：计划 6 步、cost 1.7676；B0 多 1 步/0.8849 元，换来真实行为检查，值得。
+- 仍未验证 defect/遗漏类任务；下一步找一个基线绿但未覆盖的真实缺陷，确认 B0 同样触发。

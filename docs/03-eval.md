@@ -337,6 +337,36 @@ data-*：..., data-item×2（样例=1423|1233|...）, data-ming×2（样例=1514
 
 **结论**：这是比 3.8 更强的通用性证据；但仍依赖固定的 16 页输入、GBK、docs/chunks 契约，不能外推到任意数据任务。
 
+### 3.10 B0 验证：planner 自己排 bootstrap（2026-11-30）
+
+在 D63（B0：新行为自证）后复跑 T3 contract（明确 selector 契约，成本较低）：
+
+```
+[eval] wzry-16-heroes-contract: pass (run 20261130-162959-4c5840)
+```
+
+- `attempts=1`、`replans=0`、`costCNY=2.6525`、约 4 分钟
+- 7 步计划：`feature skeleton → bootstrap → 3 个 feature → generate → verify`
+- `plan_proposed.hasBootstrap=true`、`bootstrapFiles=["tests/test_update_hero_docs.py"]`、`verificationGap=false`
+- bootstrap 红-绿：`redGreen=1`
+- 隐藏测试 24 项全过
+
+agent 自己写的 bootstrap 测试覆盖了真实契约，不是永真断言：
+
+- 读取 16 个 GBK 页面，逐个断言 `parse_hero_html` 至少解析出 3 个技能
+- 断言 `hero_<id>_skill_<n>` 的 doc_id、source_url、text ≥30 字、subject=cname
+- 断言 `hero_<id>_basic` 的 `detail_available=true` 且不含“暂未收录”
+- 断言 `build_docs` 不产生重复 doc_id
+
+对比 D60 的无 bootstrap 版本：
+
+| 版本 | 计划 | bootstrap | costCNY | 结果 |
+| :--- | :--- | :--- | ---: | :--- |
+| D60 | 6 步 | 无 | 1.7676 | pass |
+| D63 B0 | 7 步 | 有，红-绿 | 2.6525 | pass |
+
+**结论**：B0 在真实任务上生效：planner 不再依赖“现有 8 个测试文件全绿”作为完成证据，而是为新增数据契约写了自己的红-绿检查。下一步仍需一个 **defect/遗漏类** 任务验证 B0 对“未覆盖缺陷”同样有效。
+
 ## 4. 已知局限
 
 - T2（3.5）、creator-dm（3.6）、coinwise（3.7）、T3（3.8）已跑通，但 T4/T5 是玩具任务、T1 不可自动化；**不能因此外推到任意模糊任务**（01-criteria §5 的分层要求）。T3 的通过依赖已确认的页面 selector 契约与固定 16 页输入。
