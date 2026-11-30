@@ -78,6 +78,16 @@ test("planner 提示：调查笔记进入最终计划提示", async () => {
   assert.match(text, /src\/ReviewService\.java/);
 });
 
+test("planner 系统提示：基线绿时要求 bootstrap 覆盖新行为", async () => {
+  const { buildPlannerSystemPrompt } = await import("../src/roles/chat.ts");
+  const text = buildPlannerSystemPrompt(8);
+  assert.match(text, /基线测试必须是绿的/u);
+  assert.match(text, /现有测试只能证明/u);
+  assert.match(text, /即使已有测试也要排 bootstrap/u);
+  assert.match(text, /现有测试全绿不等于覆盖新行为/u);
+  assert.match(text, /数据任务优先测解析\/转换函数/u);
+});
+
 test("planner 提示：工件画像进入最终计划提示", async () => {
   const { buildPlannerPrompt } = await import("../src/roles/chat.ts");
   const text = buildPlannerPrompt({
@@ -135,6 +145,8 @@ test("coder tool loop 提示：带 schema、模板、observation 和工具说明
   assert.match(text, /run_check/);
   assert.match(text, /不要重建整个文件/);
   assert.match(text, /同一 pattern 不要重复 grep/);
+  assert.match(text, /现有测试全绿只证明没回归/u);
+  assert.match(text, /必须让覆盖该行为的测试变绿/u);
 });
 
 test("trimAgentHistory：保留 system/初始 human，裁剪点避开孤立 tool", async () => {

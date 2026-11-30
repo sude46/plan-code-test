@@ -13,6 +13,7 @@ import { openRunLog } from "../log/events.ts";
 import type { EventType } from "../log/events.ts";
 import type { Edit, FailureCode, PlanStep, VerifyResult, WarningCode } from "../protocol/schema.ts";
 import { classifyVerifyFailure, decideAfterTest } from "./decide.ts";
+import { auditPlan } from "./plan-audit.ts";
 import {
   bumpAttempt,
   bumpReplan,
@@ -403,6 +404,7 @@ async function planNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
       ...(step.outputs === undefined ? {} : { outputs: step.outputs }),
     })),
     constraints: plan.constraints,
+    ...auditPlan(plan, ctx.inventoryTestFiles),
   });
 
   ctx.constraints = [...plan.constraints];

@@ -160,25 +160,32 @@ async function investigate(
   }
 }
 
+export function buildPlannerSystemPrompt(maxSteps: number | undefined): string {
+  return [
+    "你是规划器。只输出一个 JSON 对象，不要解释，不要 Markdown。",
+    `JSON 结构：{"steps":[{"id":"step-1","kind":"bootstrap|feature|verify|generate","title":"...","files":["相对路径"],"intent":"...","estNewLines":20,"verify":["命令"],"command":["python","scripts/x.py"],"outputs":["data/x.jsonl"],"network":false}],"constraints":["..."],"assumptions":["..."]}`,
+    "规则：单步最多 3 个文件；文件必须来自 inventory 的文件清单；最后一步用 verify 跑验收命令。",
+    "重要：feature/verify 阶段测试文件只读，files 里不要放测试文件（test/、*.test.*、__tests__/、spec/）；需要补测试时只能排 bootstrap 步骤。",
+    "基线测试必须是绿的，所以现有测试只能证明“没回归”，不能证明新增/修改的行为。任务新增或修改可观察行为、API、数据契约，或修未覆盖的缺陷时，即使已有测试也要排 bootstrap；纯重构可以不排。",
+    "bootstrap 步骤只能“新建”测试文件（路径必须尚不存在），不能修改已有测试；只有当已有测试确实断言了目标新行为（能在改动前红、改动后绿）时才跳过 bootstrap；现有测试全绿不等于覆盖新行为。",
+    "bootstrap 测试要断言任务可见行为，并且能在 generate 之前运行；数据任务优先测解析/转换函数或样本输入，不要测尚未生成的最终产物。",
+    "每个 bootstrap 的 intent 要写清覆盖哪条任务要求；不要写只断言现状的测试。",
+    "如果任务需要新建生产类/表/接口：先排 feature 步骤创建最小 skeleton（空类/接口/迁移），让新测试可以编译；再排 bootstrap 测试；最后排实现。不要先写引用尚不存在类的测试。",
+    "只有最后一个 feature 步骤（后面没有别的 feature）才带目标测试 verify；中间 feature 步骤不要带需要后续步骤才能通过的目标测试，否则会提前失败。最后一个 feature 或独立 verify 步负责最终验收。",
+    "每个步骤必须填 estNewLines（预估新增行数）：≤60 时 files 最多 3 个；>60 时 files 最多 1 个且必须拆步（骨架 → 函数 → 错误处理 → 主流程）。",
+    `计划总步数不能超过 maxSteps（当前 ${maxSteps ?? 8}）；步骤过多时先合并/压缩，再输出。`,
+    "新建大文件建议先 skeleton 再 append；小文件允许一步写完。不要为了拆分而把步数堆高。",
+    "generate 步骤：command 是 argv 数组（不走 shell），outputs 是允许变化的路径；优先用项目已有命令（Makefile target / package script / scripts/*.py），确实没有才排新脚本。network 默认 false。",
+  ].join("\n");
+}
+
 function createPlanner(model: ModelConfig, apiKey: string | undefined): Planner {
   return {
     async plan(input: PlannerInput): Promise<Plan> {
       // 先让 planner 自己用只读工具调查仓库；失败就退回静态 inventory。
       const investigation = await investigate(model, apiKey, input);
       const chat = makeChat(model, apiKey, true);
-      const system = [
-        "你是规划器。只输出一个 JSON 对象，不要解释，不要 Markdown。",
-        `JSON 结构：{"steps":[{"id":"step-1","kind":"bootstrap|feature|verify|generate","title":"...","files":["相对路径"],"intent":"...","estNewLines":20,"verify":["命令"],"command":["python","scripts/x.py"],"outputs":["data/x.jsonl"],"network":false}],"constraints":["..."],"assumptions":["..."]}`,
-        "规则：单步最多 3 个文件；文件必须来自 inventory 的文件清单；没有测试时先排 bootstrap 步骤补测试；最后一步用 verify 跑验收命令。",
-        "重要：feature/verify 阶段测试文件只读，files 里不要放测试文件（test/、*.test.*、__tests__/、spec/）；需要补测试时只能排 bootstrap 步骤。",
-        "bootstrap 步骤只能“新建”测试文件（路径必须尚不存在），不能修改已有测试；如果已有测试已经覆盖目标行为，就不要排 bootstrap。",
-        "如果任务需要新建生产类/表/接口：先排 feature 步骤创建最小 skeleton（空类/接口/迁移），让新测试可以编译；再排 bootstrap 测试；最后排实现。不要先写引用尚不存在类的测试。",
-        "只有最后一个 feature 步骤（后面没有别的 feature）才带目标测试 verify；中间 feature 步骤不要带需要后续步骤才能通过的目标测试，否则会提前失败。最后一个 feature 或独立 verify 步负责最终验收。",
-        "每个步骤必须填 estNewLines（预估新增行数）：≤60 时 files 最多 3 个；>60 时 files 最多 1 个且必须拆步（骨架 → 函数 → 错误处理 → 主流程）。",
-        `计划总步数不能超过 maxSteps（当前 ${input.maxSteps ?? 8}）；步骤过多时先合并/压缩，再输出。`,
-        "新建大文件建议先 skeleton 再 append；小文件允许一步写完。不要为了拆分而把步数堆高。",
-        "generate 步骤：command 是 argv 数组（不走 shell），outputs 是允许变化的路径；优先用项目已有命令（Makefile target / package script / scripts/*.py），确实没有才排新脚本。network 默认 false。",
-      ].join("\n");
+      const system = buildPlannerSystemPrompt(input.maxSteps);
       const user = buildPlannerPrompt(input, investigation);
       return invokeStructured(chat, system, user, {
         parse: (value: unknown) => planSchema.parse(sanitizePlan(value)),
@@ -229,6 +236,7 @@ export function buildToolCoderPrompt(input: CoderInput, observation?: string): s
     "先用工具读、查、确认签名与 schema，再 apply_edit 修改，再 run_check 看真实测试结果；失败就继续改。",
     "同一文件不要重复读；每轮最多读 8 个不同文件，read_file 会提示已缓存，优先用 grep/find_symbol 精确定位。",
     "同一 pattern 不要重复 grep；无匹配就换关键词或直接编辑，不要机械重试。",
+    "现有测试全绿只证明没回归；新增/修改行为必须让覆盖该行为的测试变绿，不能只跑旧测试就宣布完成。",
     "单次 newText 不超过 6000 字符；本次 run 新建的大文件可用 append 分段，已存在文件必须用 replace（oldText 精确匹配）或 create 新文件，不要对已存在文件用 append。",
     "step.files 里的文件已经授权；bootstrap 目标测试直接用 apply_edit create，不需要 authorize。authorize 只用于 step.files 之外、inventory 内的非测试文件。",
     "新增引用 user_account 的外键时，考虑 ON DELETE CASCADE 或现有测试 cleanup 顺序，避免 DELETE FROM user_account 失败。",
@@ -254,6 +262,7 @@ function createCoder(model: ModelConfig, apiKey: string | undefined): Coder {
         "bootstrap 测试必须断言当前尚未实现的行为，并且必须在现有代码上失败（红）；只断言现状的测试会被判 INVALID_TEST。",
         "bootstrap 测试优先用 service/repository API；必须写 SQL 时先读 db/migration 和 src/test/resources，只使用已有列和项目 SQL 方言，不要发明列名/函数。",
         "bootstrap 测试只覆盖任务要求的新行为，不要顺手锁定无关聚合/内部细节；测试应能在现有代码上因目标行为失败。",
+        "新增/修改行为时，现有测试全绿不算完成；必须让覆盖新行为的测试变绿，不能只跑旧测试就宣布完成。",
         "新增引用 user_account 的外键时，考虑 ON DELETE CASCADE 或现有测试 cleanup 顺序，避免 DELETE FROM user_account 失败。",
         "文件未授权只能用 {\"authorize\":[\"路径\"]}（repo map 内、≤3、非测试文件）；禁止用 needMoreInfo 表达授权问题。",
         "API/方法签名/表结构/测试脚手架可以用 find_symbol/read_file/grep 查到，不要用 needMoreInfo 表达；needMoreInfo 只用于业务规则/产品契约缺失。",

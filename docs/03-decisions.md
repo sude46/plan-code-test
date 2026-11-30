@@ -449,3 +449,13 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - 首次 generate 的 outputs 漏了脚本间接重建的 chunks，`output_denied` 后 replan 补齐；D51 回传生效，说明这是可恢复的规划缺口而不是硬失败。
 - 对比 contract 变体（D60：1.7676 元、0 replan）：stranger 代价更高（7.9424 元、1 replan），但不再依赖 selector 提示。
 - 边界：仍是固定 16 页/GBK/docs+chunks 契约，不能外推到任意数据任务。
+
+## D63. B0：新行为自证（prompt + 计划审计）
+
+- planner 系统提示：基线必须绿，所以现有测试只证明“没回归”；新增/修改行为、API、数据契约、未覆盖缺陷都要排 bootstrap，纯重构可不排。
+- bootstrap 要求：测试断言任务可见行为、能在 generate 前运行；数据任务测解析/转换函数或样本输入，不测尚未生成的最终产物；intent 写清覆盖哪条要求。
+- coder 提示：现有测试全绿不算完成新行为，必须让覆盖新行为的测试变绿；tool coder 与 legacy coder 都加这条。
+- 新增 `src/graph/plan-audit.ts`：`auditPlan` 计算 `hasBootstrap/featureFiles/bootstrapFiles/existingTestFiles/verificationGap`；`plan_proposed` 记录这些字段，但不阻塞执行。
+- 测试：`plan-audit` 三种计划；planner/coder prompt 断言；orchestrator `plan_proposed` 审计字段。
+- 232 tests pass、tsc clean；未改协议/状态机。
+- 下一步用一个真实任务验证 planner 是否真的排 bootstrap（先看 T3 contract，成本较低；若无效再升级 B1 acceptance）。

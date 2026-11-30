@@ -1003,6 +1003,37 @@ test("codeNode：非 ToolError 不吞消息，写入 schema_violation", async ()
   });
 });
 
+test("plan_proposed：记录 bootstrap 审计字段", async () => {
+  await withFixture(async ({ repo, root }) => {
+    const result = await runTask({
+      task: "修复 add",
+      repoPath: repo,
+      mode: "isolated",
+      config: configFor(root),
+      planner: new ScriptedPlanner([PLAN]),
+      coder: new ScriptedCoder({
+        "step-1": [
+          {
+            edits: [
+              { path: "src/math.ts", op: "replace", oldText: "a - b", newText: "a + b", reason: "fix" },
+            ],
+          },
+        ],
+      }),
+      tester: createCommandTester(),
+    });
+
+    assert.equal(result.verdict, "pass");
+    const events = await readEvents(result.runPath);
+    const plan = events.find((event) => event.type === "plan_proposed");
+    assert.equal(plan?.data.hasBootstrap, false);
+    assert.deepEqual(plan?.data.featureFiles, ["src/math.ts"]);
+    assert.deepEqual(plan?.data.bootstrapFiles, []);
+    assert.equal(plan?.data.existingTestFiles, 1);
+    assert.equal(plan?.data.verificationGap, true);
+  });
+});
+
 test("plan_guard：feature 可在已有包下新建源码并落盘", async () => {
   await withFixture(async ({ repo, root }) => {
     const result = await runTask({
