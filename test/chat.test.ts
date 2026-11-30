@@ -89,6 +89,7 @@ test("planner 系统提示：基线绿时要求 bootstrap 覆盖新行为", asyn
   assert.match(text, /verify 命令会实际收集/u);
   assert.match(text, /用户名\/邮箱\/ID 必须唯一/u);
   assert.match(text, /include_router prefix \+ router path/u);
+  assert.match(text, /main\.py \/ api\/v1\/__init__\.py 必须出现/u);
 });
 
 test("planner 提示：工件画像进入最终计划提示", async () => {

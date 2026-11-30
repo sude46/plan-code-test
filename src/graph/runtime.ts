@@ -554,7 +554,8 @@ async function codeNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
   let run = state.run;
   const stepsRun = state.stepsRun + 1;
 
-  if (stepsRun > ctx.input.config.limits.maxSteps) return failed(run, "BUDGET_EXHAUSTED");
+  // maxSteps 限制的是计划步数，不是 step 的重试次数；重试不能偷走下一步预算。
+  if (run.cursor >= ctx.input.config.limits.maxSteps) return failed(run, "BUDGET_EXHAUSTED");
 
   const step = run.plan[run.cursor];
   if (step === undefined) return failed(run, "BUDGET_EXHAUSTED");

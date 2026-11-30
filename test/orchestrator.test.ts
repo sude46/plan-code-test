@@ -1061,6 +1061,44 @@ test("codeNode：非 ToolError 不吞消息，写入 schema_violation", async ()
   });
 });
 
+test("maxSteps：step 重试不占用下一步的步数预算", async () => {
+  await withFixture(async ({ repo, root }) => {
+    const plan: Plan = {
+      steps: [
+        {
+          id: "fix",
+          kind: "feature",
+          title: "修",
+          files: ["src/math.ts"],
+          intent: "修",
+          estNewLines: 10,
+          verify: ["node --test test/add.test.ts"],
+        },
+        { id: "verify", kind: "verify", title: "验收", files: [], intent: "跑", estNewLines: 0 },
+      ],
+      constraints: [],
+      assumptions: [],
+    };
+    const result = await runTask({
+      task: "修复 add",
+      repoPath: repo,
+      mode: "isolated",
+      config: configFor(root, { maxSteps: 2 }),
+      planner: new ScriptedPlanner([plan]),
+      coder: new ScriptedCoder({
+        fix: [
+          { edits: [{ path: "src/math.ts", op: "replace", oldText: "a - b", newText: "a * b", reason: "先错" }] },
+          { edits: [{ path: "src/math.ts", op: "replace", oldText: "a * b", newText: "a + b", reason: "修" }] },
+        ],
+      }),
+      tester: createCommandTester(),
+    });
+
+    assert.equal(result.verdict, "pass");
+    assert.equal(result.terminatedReason, undefined);
+  });
+});
+
 test("plan_proposed：记录 bootstrap 审计字段", async () => {
   await withFixture(async ({ repo, root }) => {
     const result = await runTask({

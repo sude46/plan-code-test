@@ -187,6 +187,7 @@ export function buildPlannerSystemPrompt(maxSteps: number | undefined): string {
     `计划总步数不能超过 maxSteps（当前 ${maxSteps ?? 8}）；步骤过多时先合并/压缩，再输出。`,
     "新建大文件建议先 skeleton 再 append；小文件允许一步写完。不要为了拆分而把步数堆高。",
     "generate 步骤：command 是 argv 数组（不走 shell），outputs 是允许变化的路径；优先用项目已有命令（Makefile target / package script / scripts/*.py），确实没有才排新脚本。network 默认 false。",
+    "新增 API router 时，注册它的 main.py / api/v1/__init__.py 必须出现在同一步或紧接步骤的 files 里；不要只创建 router 文件而不注册。",
   ].join("\n");
 }
 

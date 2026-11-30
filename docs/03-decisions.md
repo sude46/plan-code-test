@@ -648,3 +648,11 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - step-1..5 已提交；step-6 未执行。不是 agent 能力问题。
 - 402 仍被归成 `SCHEMA_VIOLATION`；基础设施错误分类（如 quota/402）应单独处理，但涉及失败码契约，暂缓。
 - 需充值 API 后再继续 transfer 验证；当前停止真实模型 run。
+
+## D89. maxSteps 不计重试；API router 必须注册
+
+- Pro 180 run `20261130-231818-c3e205` 已跑完 step-7，step-8 verify 未开始就 BUDGET：`stepsRun` 把 step-5 的 retry 也算一步，`maxSteps=8` 被重试偷走。
+- 修复：codeNode 用 `run.cursor >= maxSteps` 判断计划步数，step 重试不再消耗步数预算；新增 2 步 + step1 retry 的回归测试。
+- 同一 run 的 hidden 404：计划“注册路由”步骤没有把 `main.py` 放进 files；planner prompt 增加“注册 main.py/`__init__.py` 必须同/紧接步骤”。
+- 250 tests pass、tsc clean。
+- 复跑 pro transfer 做最后验证。
