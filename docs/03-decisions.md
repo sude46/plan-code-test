@@ -505,3 +505,10 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - planner prompt 增加：bootstrap 测试必须放在现有 verify 命令会实际收集的目录/命名下。
 - 新增 `addedTestObserved` 单测 + orchestrator exit-4 回归；247 tests pass、tsc clean。
 - 这说明 B0 的提示还不够，测试收集范围是另一个通用缺口；后续 defect 复跑验证。
+
+## D69. Defect held-out 与 bootstrap 收集范围
+
+- 新增 `evals/heldout-coinwise-defect.json` + `evals/coinwise/test_account_balance_update_hidden.py`：真实缺陷（编辑关联账户交易金额后余额未按差额调整），基线 45 passed，hidden 2 failed。
+- 第一次 run `20261130-180959-8841af` pass（cost 0.4033），但 bootstrap 在 `tests/unit`，verify 只跑 `tests/integration`；pytest exit 4 被误当红。D68 修收集判定。
+- 第二次 run `20261130-181912-e2f169` pass：bootstrap 在 `tests/integration`，3 条新测试先失败，修复后 48 passed，最终 50 passed；cost 0.3777、attempts=1、replans=0。
+- 结论：B0 + D68 在 defect/遗漏类任务上生效；仍需更多缺陷/跨模块任务验证泛化。

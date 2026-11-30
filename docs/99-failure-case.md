@@ -326,3 +326,17 @@ cp evals/wzry/test_new_heroes.py tests/test_new_heroes.py
 - 带隐藏测试的 pytest 24 项全过
 
 **结论**：T3 通过 held-out 判据。失败链的价值在于：前 7 次分别暴露并修掉了 generate 落盘、失败回传、只读调查、工具循环成本、append 语义、可见契约缺口；第 8 次没有新增代码修复，只补了契约。T3 的通过仍依赖已确认的 16 页结构和 selector 契约，不能外推到任意模糊任务。
+
+## Defect held-out：coinwise 账户余额差额（2026-11-30）
+
+任务：编辑关联账户的交易金额后，账户余额不对。基线 `45 passed`，隐藏测试 2 条失败。
+
+| # | run | 结果 | 成本 | 说明 |
+| --- | --- | --- | ---: | --- |
+| 1 | `runs/20261130-180959-8841af` | pass / hidden pass | 0.4033 | bootstrap 写到 `tests/unit`，verify 只跑 `tests/integration`；baseline-red 是 pytest exit 4，被误当红 |
+| 2 | `runs/20261130-181912-e2f169` | pass | 0.3777 | bootstrap 在 `tests/integration`，3 条新测试先失败；修复后 48 passed，最终 50 passed |
+
+第一次暴露的通用缺口：**“测试没被验收命令收集”会被当成红**。D68 增加 `addedTestObserved` 和 pytest exit 4 判定，planner 也要求把 bootstrap 写到 verify 会收集的目录。
+
+第二次的真实修复：同一账户按新旧金额差额调整；换账户分别反冲/计入；未关联账户不动。  
+这说明 B0 在缺陷类任务上能触发 bootstrap，但测试收集范围仍需要运行时兜底。
