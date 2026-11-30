@@ -36,6 +36,47 @@ test("sanitizePlan：清掉非 generate 步骤里的空 command/outputs", async 
   assert.equal("command" in cleaned.steps[0]!, false);
 });
 
+const PLANNER_INPUT = {
+  task: "修复 decide 的签名",
+  repoPath: "/repo",
+  inventory: {
+    files: [
+      {
+        path: "src/ReviewService.java",
+        lines: 10,
+        symbols: ["ReviewService"],
+        references: [],
+        signatures: ["public CreatorVideo decide(Actor actor, long id)"],
+        testPatterns: [],
+      },
+    ],
+    truncated: false,
+    testFiles: [],
+    testFileCount: 0,
+    hasTests: false,
+    buildConfigs: [],
+    verifyCandidates: [],
+    totals: { files: 1, scanned: 1, tokensEstimate: 0 },
+  },
+  failure: { code: "INFO_INSUFFICIENT", summary: "需要确认 decide 的签名" },
+};
+
+test("planner 调查阶段：提示里带任务、候选文件和失败上下文", async () => {
+  const { buildInvestigationPrompt } = await import("../src/roles/chat.ts");
+  const text = buildInvestigationPrompt(PLANNER_INPUT);
+  assert.match(text, /修复 decide 的签名/);
+  assert.match(text, /src\/ReviewService\.java/);
+  assert.match(text, /INFO_INSUFFICIENT/);
+  assert.match(text, /只读工具/);
+});
+
+test("planner 提示：调查笔记进入最终计划提示", async () => {
+  const { buildPlannerPrompt } = await import("../src/roles/chat.ts");
+  const text = buildPlannerPrompt(PLANNER_INPUT, "调查笔记：decide 存在，NotificationService 依赖它");
+  assert.match(text, /调查笔记：decide 存在/);
+  assert.match(text, /src\/ReviewService\.java/);
+});
+
 test("renderRepoIntelligence：签名、调用方、测试脚手架进入 planner 文本", async () => {
   const { renderRepoIntelligence } = await import("../src/roles/chat.ts");
   const text = renderRepoIntelligence({

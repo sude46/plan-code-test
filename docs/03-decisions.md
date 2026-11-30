@@ -223,3 +223,11 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - planner 提示新增 `renderRepoIntelligence`：按相关性取最多 30 个非测试文件的签名，附 `references` 调用方；再取最多 5 个测试文件的脚手架行。上限 6000 字符。
 - coder 读阶段新增只读工具 `find_symbol(query)`：按方法名查签名，传类名返回该类的全部方法；写代码前先确认 API，不再靠猜 `ReviewService.approve` 这种不存在的签名。工具走现有只读工具预算与 guard。
 - 这是能力型改动，不针对 T2 领域词；`src/protocol/schema.ts` 未改。
+
+## D34. planner 只读调查阶段（让它自己先看仓库）
+
+- `createPlanner` 在出计划前先跑一次只读调查：`read_file` / `list_files` / `grep` / `find_symbol`，最多 10 次工具调用，输出一段调查笔记。
+- 调查模型临时关闭 thinking（避免 reasoning + tool 混用），失败或工具不可用时返回空字符串，planner 退回静态 inventory，不阻断 run。
+- 调查笔记进入 `buildPlannerPrompt`，标注“优先于猜测”；planner 不再是纯 one-shot 吃 inventory。
+- 工具调用产生的 usage 会逐条 `recordUsage`，计入 `maxModelCalls` / 成本。
+- 这是 planner 的 agency 增强，不针对具体任务；`src/protocol/schema.ts` 未改。

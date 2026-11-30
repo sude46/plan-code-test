@@ -39,9 +39,129 @@ export async function createChatRoles(config: Config, env: NodeJS.ProcessEnv): P
   };
 }
 
+export function buildInvestigationPrompt(input: PlannerInput): string {
+  return [
+    `任务：${input.task}`,
+    `仓库：${input.repoPath}`,
+    `文件数：${input.inventory.totals.files}；测试文件数：${input.inventory.testFileCount}`,
+    `相关文件（按任务相关性排序）：`,
+    ...input.inventory.files.slice(0, 40).map((file) => `- ${file.path}`),
+    input.failure !== undefined
+      ? `上一轮失败：${input.failure.code}${input.failure.summary ? `（${input.failure.summary}）` : ""}`
+      : "",
+    input.completed !== undefined && input.completed.length > 0
+      ? `已完成：${input.completed.join("；")}`
+      : "",
+    "请用只读工具确认：真正要改的文件、调用链（谁依赖谁）、现有测试脚手架。",
+    "只输出调查笔记，不要输出计划 JSON。",
+  ]
+    .filter((line) => line !== "")
+    .join("\n");
+}
+
+async function investigate(
+  model: ModelConfig,
+  apiKey: string | undefined,
+  input: PlannerInput,
+): Promise<string> {
+  if (input.inventory.files.length === 0) return "";
+  const files = input.inventory.files.map((file) => file.path);
+  let toolCalls = 0;
+  const guard = <T>(fn: () => Promise<T>): Promise<T | string> => {
+    if (toolCalls >= 10) return Promise.resolve("工具调用次数已达上限（10）");
+    toolCalls += 1;
+    return fn();
+  };
+
+  const readFile = tool(
+    async (args: { path: string }) => guard(async () => {
+      const result = await readFileTool({ repoRoot: input.repoPath, path: args.path, numbered: true });
+      return result.content;
+    }),
+    {
+      name: "read_file",
+      description: "读取仓库内一个文件（带行号，便于按行修改）",
+      schema: {
+        type: "object",
+        properties: { path: { type: "string" } },
+        required: ["path"],
+      },
+    },
+  );
+
+  const listFiles = tool(async () => guard(async () => {
+    const result = await listFilesTool({ repoRoot: input.repoPath });
+    return result.files.slice(0, 500).join("\n");
+  }), {
+    name: "list_files",
+    description: "列出仓库内文件（相对路径）",
+    schema: { type: "object", properties: {} },
+  });
+
+  const grep = tool(
+    async (args: { pattern: string }) => guard(async () => {
+      const result = await grepTool({ repoRoot: input.repoPath, pattern: args.pattern, maxMatches: 50 });
+      return result.matches.map((match) => `${match.path}:${match.line}: ${match.text}`).join("\n");
+    }),
+    {
+      name: "grep",
+      description: "按正则搜索仓库内容，返回 路径:行号: 内容",
+      schema: {
+        type: "object",
+        properties: { pattern: { type: "string" } },
+        required: ["pattern"],
+      },
+    },
+  );
+
+  const findSymbol = tool(
+    async (args: { query: string }) => guard(async () => {
+      const matches = await findSymbols(input.repoPath, files, args.query, 30);
+      return matches.length === 0
+        ? "（没有匹配的签名）"
+        : matches.map((match) => `${match.path}: ${match.signature}`).join("\n");
+    }),
+    {
+      name: "find_symbol",
+      description: "按类名/方法名查签名（参数、返回类型）；传类名返回该类的全部方法",
+      schema: {
+        type: "object",
+        properties: { query: { type: "string" } },
+        required: ["query"],
+      },
+    },
+  );
+
+  try {
+    const toolModel: ModelConfig = { ...model, thinking: false, reasoningEffort: undefined };
+    const chat = makeChat(toolModel, apiKey, false);
+    const agent = createReactAgent({ llm: chat, tools: [readFile, listFiles, grep, findSymbol] });
+    const result = await agent.invoke({
+      messages: [
+        new SystemMessage(
+          "你是仓库调查器。只用只读工具；不要修改任何文件。最多 8 次工具调用。只输出调查笔记。",
+        ),
+        new HumanMessage(buildInvestigationPrompt(input)),
+      ],
+    });
+    const messages = (result as { messages?: unknown[] }).messages ?? [];
+    for (const message of messages) {
+      if ((message as { usage_metadata?: unknown }).usage_metadata !== undefined) {
+        recordUsage(message, model.model ?? "unknown");
+      }
+    }
+    return textOf(messages.at(-1)).slice(0, 5000);
+  } catch {
+    // 调查是增强项；模型/工具不可用时退回静态 inventory，不阻断 run。
+    return "";
+  }
+}
+
 function createPlanner(model: ModelConfig, apiKey: string | undefined): Planner {
   return {
     async plan(input: PlannerInput): Promise<Plan> {
+      // 先让 planner 自己用只读工具调查仓库；失败就退回静态 inventory。
+      const investigation = await investigate(model, apiKey, input);
       const chat = makeChat(model, apiKey, true);
       const system = [
         "你是规划器。只输出一个 JSON 对象，不要解释，不要 Markdown。",
@@ -55,7 +175,7 @@ function createPlanner(model: ModelConfig, apiKey: string | undefined): Planner 
         "新建大文件建议先 skeleton 再 append；小文件允许一步写完。不要为了拆分而把步数堆高。",
         "generate 步骤：command 是 argv 数组（不走 shell），outputs 是允许变化的路径；优先用项目已有命令（Makefile target / package script / scripts/*.py），确实没有才排新脚本。network 默认 false。",
       ].join("\n");
-      const user = buildPlannerPrompt(input);
+      const user = buildPlannerPrompt(input, investigation);
       return invokeStructured(chat, system, user, {
         parse: (value: unknown) => planSchema.parse(sanitizePlan(value)),
       }, model.model ?? "unknown");
@@ -296,7 +416,7 @@ function renderFileList(inventory: PlannerInput["inventory"]): string {
   return truncate(lines.join("\n"), 16000);
 }
 
-function buildPlannerPrompt(input: PlannerInput): string {
+export function buildPlannerPrompt(input: PlannerInput, investigation = ""): string {
   const intelligence = renderRepoIntelligence(input.inventory);
   return [
     `任务：${input.task}`,
@@ -307,6 +427,9 @@ function buildPlannerPrompt(input: PlannerInput): string {
     `- 测试文件：${input.inventory.testFiles.slice(0, 50).join(", ") || "（无）"}`,
     `- 文件清单（路径 | 行数 | 顶层符号）：\n${renderFileList(input.inventory)}`,
     ...(intelligence === "" ? [] : [`- Repo Intelligence：\n${intelligence}`]),
+    ...(investigation === ""
+      ? []
+      : [`- 调查笔记（模型自己读仓库得到，优先于猜测）：\n${truncate(investigation, 5000)}`]),
     `- 构建配置：${input.inventory.buildConfigs.map((config) => config.path).join(", ") || "（无）"}`,
     ...(input.failure !== undefined
       ? [`- 上一轮失败：${input.failure.code}${input.failure.summary ? `（${input.failure.summary}）` : ""}`, input.failure.diff ? `- 失败时的 diff：\n${truncate(input.failure.diff, 3000)}` : ""]
