@@ -781,14 +781,15 @@ async function codeNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
     }
   } catch (error) {
     codeFailure = error instanceof ToolError ? error.code : "SCHEMA_VIOLATION";
-    if (error instanceof ToolError) {
-      await ctx.emit("schema_violation", {
-        stepId: step.id,
-        code: error.code,
-        message: error.message,
-        details: error.details ?? {},
-      });
-    }
+    const message = error instanceof Error ? error.message : String(error);
+    await ctx.emit("schema_violation", {
+      stepId: step.id,
+      phase: "code",
+      code: codeFailure,
+      message,
+      details: error instanceof ToolError ? (error.details ?? {}) : {},
+    });
+    run = { ...run, lastFailure: { code: codeFailure, message } };
   }
 
   if (codeFailure !== null) {
@@ -820,7 +821,10 @@ async function codeNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
         ...run,
         lastFailure: {
           code: codeFailure,
-          message: codeFailure === "INFO_INSUFFICIENT" ? ctx.lastNeedMoreInfo : undefined,
+          message:
+            codeFailure === "INFO_INSUFFICIENT"
+              ? ctx.lastNeedMoreInfo
+              : run.lastFailure?.message,
         },
       };
     }

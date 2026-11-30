@@ -362,3 +362,12 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - 连续步骤写同一文件时，tool coder 提示必须“先读当前内容，直接补全，不要重建整个文件”。
 - wzry held-out setup 增加 `${HOME}/wzry-rag/data/raw/heroes.json`；`data/raw/` 被 gitignore，clone 不会带过来。
 - 新增 scripted 测试：多次 apply_edit 不累计误杀；OUTPUT_TOO_LARGE 原因回传 planner；prompt 断言。
+
+## D53. 只读调查阶段失败不拖死 coder + 非 ToolError 可见
+
+- T3 第三次失败：step-1 在 coder 只读调查阶段直接抛错，没有工具调用/usage，runtime 把任意异常吞成 `SCHEMA_VIOLATION` 且无 message。
+- `runReadPhase` 设置 `recursionLimit = 8*2+10`，工具上限 12→8；调查是可选增强，`agent.invoke` 失败时忽略并继续阶段 2，不再终止整步。
+- 只读调查的 usage 现在也记录，避免成本审计漏算。
+- runtime 的 code 异常一律 emit `schema_violation`（phase=code，带 message），并写入 `lastFailure.message`；非 INFO_INSUFFICIENT 不再被后续逻辑覆盖。
+- 新增 scripted 测试：coder 抛错时事件里有原始 message。
+- T3 复跑用 `PCT_MAX_EDIT_CHARS_PER_CALL=20000` 的 per-run 覆盖：新脚本约 12k 字符，默认 8000 是通用安全线；机制默认值不变，只是该 hard 任务显式放宽。

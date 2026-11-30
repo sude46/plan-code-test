@@ -927,6 +927,33 @@ test("OUTPUT_TOO_LARGE：失败原因回传 planner 后允许缩小编辑", asyn
   });
 });
 
+test("codeNode：非 ToolError 不吞消息，写入 schema_violation", async () => {
+  await withFixture(async ({ repo, root }) => {
+    const coder: Coder = {
+      async code() {
+        throw new Error("boom from coder");
+      },
+    };
+    const result = await runTask({
+      task: "修复 add",
+      repoPath: repo,
+      mode: "isolated",
+      config: configFor(root),
+      planner: new ScriptedPlanner(() => PLAN),
+      coder,
+      tester: createCommandTester(),
+    });
+
+    assert.equal(result.verdict, "fail");
+    const events = await readEvents(result.runPath);
+    const failure = events.find(
+      (event) => event.type === "schema_violation" && event.data.phase === "code",
+    );
+    assert.ok(failure);
+    assert.match(String(failure?.data.message), /boom from coder/);
+  });
+});
+
 test("plan_guard：feature 可在已有包下新建源码并落盘", async () => {
   await withFixture(async ({ repo, root }) => {
     const result = await runTask({

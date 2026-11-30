@@ -580,9 +580,12 @@ async function runReadPhase(
     },
   };
 
+  const MAX_READ_CALLS = 8;
   let toolCalls = 0;
   const guard = <T>(fn: () => Promise<T>): Promise<T | string> => {
-    if (toolCalls >= 12) return Promise.resolve("工具调用次数已达上限（12）");
+    if (toolCalls >= MAX_READ_CALLS) {
+      return Promise.resolve(`工具调用次数已达上限（${MAX_READ_CALLS}），请直接给代码`);
+    }
     toolCalls += 1;
     return fn();
   };
@@ -645,16 +648,29 @@ async function runReadPhase(
 
   const chat = makeChat(model, apiKey, false);
   const agent = createReactAgent({ llm: chat, tools: [readFile, listFiles, grep, findSymbol] });
-  const result = await agent.invoke({
-    messages: [
-      new SystemMessage(
-        "你可以用只读工具查看仓库。最多 6 次工具调用；不要修改任何文件。写代码前先用 find_symbol 确认相关方法/构造器签名。",
-      ),
-      new HumanMessage(buildReadPrompt(input)),
-    ],
-  });
-
-  const messages = (result as { messages?: unknown[] }).messages ?? [];
+  let messages: unknown[] = [];
+  try {
+    const result = await agent.invoke(
+      {
+        messages: [
+          new SystemMessage(
+            `你可以用只读工具查看仓库。最多 ${MAX_READ_CALLS} 次工具调用；不要修改任何文件。写代码前先用 find_symbol 确认相关方法/构造器签名。`,
+          ),
+          new HumanMessage(buildReadPrompt(input)),
+        ],
+      },
+      // 每次工具调用约 2 个 superstep；调查阶段失败不能拖死整个 coder。
+      { recursionLimit: MAX_READ_CALLS * 2 + 10 },
+    );
+    messages = (result as { messages?: unknown[] }).messages ?? [];
+  } catch {
+    // 只读调查是可选增强：失败就跳过，阶段 2 仍然可以基于 inventory/工具循环编码。
+  }
+  for (const message of messages) {
+    if ((message as { usage_metadata?: unknown }).usage_metadata !== undefined) {
+      recordUsage(message, model.model ?? "unknown");
+    }
+  }
   const last = messages.at(-1);
   const summary = textOf(last).slice(0, 4000);
 
