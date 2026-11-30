@@ -403,3 +403,13 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - 离线模拟（不花 API）：把第 6 次 work 副本 reset 到 `e8d83e7`（step-2 完成态），用当前 `runScript` 依次跑 `scripts/parse_pages.py`（outputs=docs）和 `ingest/chunkers.py`（outputs=三个 chunks）；两次都 `ok:true`，changedPaths 与 outputs 完全一致；随后带隐藏测试 pytest 输出 `........................` 全过。
 - 结论：第 6 次的实现是正确的，D56 修掉了唯一的 generate 落盘阻塞；完整 T3 复跑属于验证性花费，不是再改实现。
 - 221 tests pass、tsc clean。
+
+## D58. T3 第 7 次：harness 全通，隐藏断言暴露解析契约缺口
+
+- D56 后 agent run `20261130-154728-ba314c` 首次 `verdict=pass`：attempts=1、replans=0、cost=2.8930、2.23 分钟；generate 写 docs/chunks 都成功。
+- 隐藏测试失败：`parse_hero_pages.py` 用 `「([^」]{1,20})」` 在清洗文本里找技能名，实际页面技能在 `.skill-name/.skill-desc`；16 个英雄 15 个技能 0 条，`影` 只有 2 条 >=30 字。
+- step-2 的 self-check 是现有 23 条测试，全绿；没有任何测试覆盖“新英雄技能文档”契约，所以错误实现被判 pass。
+- 两条可选路径（本次未改代码/契约，等确认）：
+  - A：把页面 selector 与技能文档形状写进 `evals/heldout-wzry-contract.json` 的 task 文本；T3 仍考集成/幂等/chunks，但不再要求模型逆向 HTML。
+  - B：保持契约模糊，强化 planner/coder：新增数据契约时即使已有测试也排 bootstrap，覆盖新行为；更通用，但可能多步/多次复跑。
+- 推荐 A 先验证 T3 端到端，B 作为后续通用改进单独做。

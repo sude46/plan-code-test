@@ -266,7 +266,7 @@ T2 同日的通过记录：`runs/20261130-101038-98547f`，`attempts=1`、`repla
 
 ## T3 held-out 诊断：wzry-16-heroes-contract（2026-11-30）
 
-任务：`evals/heldout-wzry-contract.json`，16 个 GBK 详情页补技能/出装/铭文，更新 `docs.jsonl` 并重建 chunks。baseline `23 passed`，隐藏测试在基线上红。连续 6 次真实 run 均未 pass，成本合计约 **44.44 元**；每次都修掉了一个通用缺口。
+任务：`evals/heldout-wzry-contract.json`，16 个 GBK 详情页补技能/出装/铭文，更新 `docs.jsonl` 并重建 chunks。baseline `23 passed`，隐藏测试在基线上红。连续 7 次真实 run 均未通过 held-out，成本合计约 **47.33 元**；前 6 次每次都修掉了一个通用缺口，第 7 次 agent run 已 pass，但实现没满足隐藏契约。
 
 | # | run | 结果 | 直接原因 | 对应修复 |
 | --- | --- | --- | --- | --- |
@@ -276,6 +276,7 @@ T2 同日的通过记录：`runs/20261130-101038-98547f`，`attempts=1`、`repla
 | 4 | `runs/20261130-150751-8b4391` | `BUDGET_EXHAUSTED` | 跑到 step-2 结束，成本 11.87 元超过 10 元上限；3.15M flash 输入 token | D54：工具历史裁剪 + 调查/tool loop 预算压缩 |
 | 5 | `runs/20261130-151506-d9cbef` | `PATCH_CONFLICT` | step-2 读了 28 次耗尽工具预算；fallback 对已存在的 `scripts/clean_docs.py` 用 `append` | D55：append 只限本 run 新建文件 + 只读预算 12 + 失败 edit 去重 |
 | 6 | `runs/20261130-153629-d98431` | `SCRIPT_FAILED` | step-1/2 pass；generate 写已跟踪的 `docs.jsonl`，再被 `gitStatus` 前缀 bug 判成越界 | D56：按 porcelain 固定两列剥状态前缀 |
+| 7 | `runs/20261130-154728-ba314c` | agent pass / hidden fail | agent run 已 pass；parser 用 `「」` 找技能名，实际技能在 `.skill-name/.skill-desc`，15/16 英雄技能 0 条；没有 bootstrap 测试覆盖新契约 | 待定：补可见契约或强制新增契约测试 |
 
 关键数字：
 
@@ -287,6 +288,7 @@ T2 同日的通过记录：`runs/20261130-101038-98547f`，`attempts=1`、`repla
 | 150751 | 4.16 min | 11.8678 | 0 | 0 | step-1/2 pass；85 次模型调用 |
 | 151506 | 3.84 min | 5.1629 | 2 | 0 | 87 次 tool_call，只有 1 次 edit |
 | 153629 | 4.48 min | 5.0887 | 2 | 1 | step-1/2 pass；generate 被 `gitStatus` 前缀 bug 拦住 |
+| 154728 | 2.23 min | 2.8930 | 1 | 0 | agent run pass；hidden 断言失败（技能解析错误） |
 
 正向证据：`runs/20261130-153629-d98431/work` 是第 6 次的 work 副本，step-1/2 已 pass。手动执行：
 
@@ -300,4 +302,14 @@ cp evals/wzry/test_new_heroes.py tests/test_new_heroes.py
 
 结果：脚本对 16/16 英雄输出 `skills=4/5`、`equips=2`、`mingwen=3`，pytest 输出 `........................` 全过。也就是说，**第 6 次的实现本身已经正确**，只差 generate 能真正落盘。
 
-**结论**：T3 不是“完全不会做”，但当前仍未通过 held-out 判据；第 6 次失败是 harness 的 `gitStatus` 前缀 bug，不是模型实现。D56 已修复并补了“修改已跟踪文件”的红-绿测试；是否复跑留给下一次单独决定。
+**第 7 次（D56 后）**：harness 侧全通，`verdict=pass`、`attempts=1`、`replans=0`、`costCNY=2.8930`、2.23 分钟；generate 写已跟踪的 docs/chunks 都成功。但隐藏测试失败：
+
+```
+王维: 技能文档 0 条（要求 >=3）
+...
+影: 技能描述过短（2 条 >=30 字）
+```
+
+它的 `parse_hero_pages.py` 用 `「([^」]{1,20})」` 在清洗后的文本里找技能名，而页面技能实际在 `.skill-name/.skill-desc` 元素里；16 个英雄里 15 个技能解析为 0。step-2 的 self-check 跑的是现有 23 条测试，全部通过，没有任何检查覆盖新技能契约。
+
+**结论**：T3 的 harness 阻塞已经清掉；当前剩余问题是“模型实现没对齐可见契约，且没有自测兜底”。下一步有两条路：把页面 selector/文档形状写进可见契约（低风险、一次复跑），或强化 planner/coder：新增数据契约时即使已有测试也排 bootstrap 覆盖。按成本约定先不自动复跑。

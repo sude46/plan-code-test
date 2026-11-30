@@ -264,7 +264,7 @@ cd ~/wzry-rag && .venv/bin/python -m pytest -q -p no:cacheprovider
 
 结果：`23 passed`；隐藏测试在基线上红（16 个英雄技能文档 0 条）。
 
-真实 agent run（6 次，全部 fail）：
+真实 agent run（7 次，均未通过 held-out）：
 
 | run | 结果 | costCNY | 直接原因 |
 | --- | --- | ---: | --- |
@@ -274,12 +274,15 @@ cd ~/wzry-rag && .venv/bin/python -m pytest -q -p no:cacheprovider
 | `runs/20261130-150751-8b4391` | `BUDGET_EXHAUSTED` | 11.8678 | 成本超 10 元；3.15M flash 输入 |
 | `runs/20261130-151506-d9cbef` | `PATCH_CONFLICT` | 5.1629 | 对已存在文件 `append` |
 | `runs/20261130-153629-d98431` | `SCRIPT_FAILED` | 5.0887 | step-1/2 pass；generate 再撞 `gitStatus` 前缀 bug |
+| `runs/20261130-154728-ba314c` | agent pass / hidden fail | 2.8930 | parser 用 `「」` 而非 `.skill-name/.skill-desc`；15/16 英雄技能 0 条 |
 
-累计约 **44.44 元**。逐次根因与修复见 `99-failure-case.md`；对应决策 D51–D56。
+累计约 **47.33 元**。逐次根因与修复见 `99-failure-case.md`；对应决策 D51–D56。
 
 离线核验：`runs/20261130-153629-d98431/work` 是第 6 次 work 副本，step-1/2 已 pass。手动执行其 `scripts/parse_pages.py` + `ingest/chunkers.py`，`docs.jsonl` 1167 → 1280 条，三个 chunks 重建，带隐藏测试的 pytest 输出 `........................` 全过。实现本身正确，失败只在 generate 落盘判定。
 
-**结论**：T3 仍未通过 held-out 判据，不能计入成功率；但第 6 次已证明实现正确，唯一阻塞是已修复的 `gitStatus` 前缀 bug（D56）。按成本约定暂停自动复跑。
+第 7 次（D56 后）harness 侧全通：`verdict=pass`、`attempts=1`、`replans=0`、2.23 分钟；generate 写已跟踪文件成功。隐藏测试失败原因见上表。
+
+**结论**：T3 harness 阻塞已清；当前剩余问题是模型实现没对齐可见契约（技能 selector），且没有自测覆盖新数据契约。T3 仍不能计入成功率；下一步是补契约或强制 bootstrap 测试，按成本约定暂停自动复跑。
 
 ## 4. 已知局限
 
