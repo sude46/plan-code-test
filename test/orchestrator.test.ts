@@ -589,6 +589,63 @@ test("needMoreInfo：终止原因写入 run_finished.message", async () => {
   });
 });
 
+const LONG_PLAN: Plan = {
+  steps: Array.from({ length: 9 }, (_, index) => ({
+    id: `long-${index + 1}`,
+    kind: "verify" as const,
+    title: `步骤 ${index + 1}`,
+    files: [],
+    intent: "占位",
+    estNewLines: 0,
+  })),
+  constraints: [],
+  assumptions: [],
+};
+
+test("plan：超过 maxSteps 先免费压缩一次，而不是直接 BUDGET_EXHAUSTED", async () => {
+  await withFixture(async ({ repo, root }) => {
+    const inputs: PlannerInput[] = [];
+    const planner = new ScriptedPlanner((input) => {
+      inputs.push(input);
+      return inputs.length === 1 ? LONG_PLAN : PLAN;
+    });
+
+    const result = await runTask({
+      task: "add 2 + 3 应该等于 5",
+      repoPath: repo,
+      mode: "isolated",
+      config: configFor(root, { maxSteps: 8 }),
+      planner,
+      coder: new ScriptedCoder({
+        "step-1": [
+          {
+            edits: [
+              { path: "src/math.ts", op: "replace", oldText: "a - b", newText: "a + b", reason: "fix" },
+            ],
+          },
+        ],
+      }),
+      tester: createCommandTester(),
+    });
+
+    assert.equal(result.verdict, "pass");
+    assert.equal(result.replans, 0);
+    assert.equal(inputs.length, 2);
+    assert.equal(inputs[1]?.compaction, true);
+    assert.equal(inputs[1]?.maxSteps, 8);
+
+    const events = await readEvents(result.runPath);
+    assert.ok(
+      events.some(
+        (event) =>
+          event.type === "replan" &&
+          event.data.free === true &&
+          /maxSteps/.test(String(event.data.reason ?? "")),
+      ),
+    );
+  });
+});
+
 const NEW_FILE_PLAN: Plan = {
   steps: [
     {

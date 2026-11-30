@@ -290,6 +290,7 @@ async function planNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
 
   let plan;
   let failure = run.lastFailure;
+  let compaction = false;
   for (;;) {
     try {
       const inventory = await inventoryOf(ctx.workspace.workPath, ctx.verifyCommand);
@@ -302,6 +303,8 @@ async function planNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
         repoPath: ctx.workspace.workPath,
         inventory: ranked,
         completed: ctx.completed,
+        compaction,
+        maxSteps: ctx.input.config.limits.maxSteps,
         failure: failure
           ? { code: failure.code, summary: failure.message }
           : undefined,
@@ -312,6 +315,24 @@ async function planNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
         message: error instanceof Error ? error.message : String(error),
       });
       return failed(run, "SCHEMA_VIOLATION");
+    }
+
+    if (plan.steps.length === 0) return failed(run, "BUDGET_EXHAUSTED");
+    if (plan.steps.length > ctx.input.config.limits.maxSteps) {
+      const reason = `计划 ${plan.steps.length} 步超过 maxSteps ${ctx.input.config.limits.maxSteps}`;
+      if (!compaction) {
+        // 先免费让 planner 压缩重排一次，不直接把复杂任务判死。
+        compaction = true;
+        failure = { code: "BUDGET_EXHAUSTED", message: reason };
+        await ctx.emit("replan", {
+          code: "BUDGET_EXHAUSTED",
+          replans: run.replans,
+          reason,
+          free: true,
+        });
+        continue;
+      }
+      return failed(run, "BUDGET_EXHAUSTED");
     }
 
     // B：整份计划先校验文件，坏计划不执行任何一步。
@@ -356,10 +377,6 @@ async function planNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
     steps: plan.steps.map((step) => ({ id: step.id, kind: step.kind, files: step.files })),
     constraints: plan.constraints,
   });
-
-  if (plan.steps.length === 0 || plan.steps.length > ctx.input.config.limits.maxSteps) {
-    return failed(run, "BUDGET_EXHAUSTED");
-  }
 
   ctx.constraints = [...plan.constraints];
   ctx.verifyRetried.clear();

@@ -20,6 +20,8 @@ export interface PlannerInput {
   failure?: { code: string; diff?: string; summary?: string };
   /** 上一次计划超长时，提示 planner 压缩重排。 */
   compaction?: boolean;
+  /** 本次允许的最大步数，避免 planner 按过期默认值规划。 */
+  maxSteps?: number;
 }
 
 export interface Planner {

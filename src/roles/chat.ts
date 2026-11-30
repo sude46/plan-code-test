@@ -172,7 +172,7 @@ function createPlanner(model: ModelConfig, apiKey: string | undefined): Planner 
         "bootstrap 步骤只能“新建”测试文件（路径必须尚不存在），不能修改已有测试；如果已有测试已经覆盖目标行为，就不要排 bootstrap。",
         "只有最后一个 feature 步骤（后面没有别的 feature）才带目标测试 verify；中间 feature 步骤不要带需要后续步骤才能通过的目标测试，否则会提前失败。最后一个 feature 或独立 verify 步负责最终验收。",
         "每个步骤必须填 estNewLines（预估新增行数）：≤60 时 files 最多 3 个；>60 时 files 最多 1 个且必须拆步（骨架 → 函数 → 错误处理 → 主流程）。",
-        "计划总步数不能超过 maxSteps（默认 12）；步骤过多时先合并/压缩，再输出。",
+        `计划总步数不能超过 maxSteps（当前 ${input.maxSteps ?? 8}）；步骤过多时先合并/压缩，再输出。`,
         "新建大文件建议先 skeleton 再 append；小文件允许一步写完。不要为了拆分而把步数堆高。",
         "generate 步骤：command 是 argv 数组（不走 shell），outputs 是允许变化的路径；优先用项目已有命令（Makefile target / package script / scripts/*.py），确实没有才排新脚本。network 默认 false。",
       ].join("\n");

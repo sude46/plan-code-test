@@ -278,3 +278,10 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - `bootstrap` 允许在已有测试根下新建包（例如 `com/creator/message`），只要某个祖先目录已有测试文件；仍拒绝与仓库无关的路径。
 - 测试文件在 feature/verify 阶段仍只读；父目录完全不存在的新文件仍拒绝。
 - 这是 creator-dm held-out 诊断暴露的通用缺口：T2 只改已有文件，新功能任务必须能新建文件。
+
+## D41. 计划超步数先压缩重排
+
+- `PlannerInput.maxSteps` 传入真实配置，planner 提示不再写死“默认 12”；当前默认 8。
+- `planNode` 发现计划步数 > maxSteps 时，先用 `compaction: true` 免费让 planner 合并一次；仍超长才 `BUDGET_EXHAUSTED`。
+- replan 事件带 `free: true`，不消耗内容 replan。
+- creator-dm 诊断暴露：planner 产出 9 步（重复 MessageService）直接被 maxSteps=8 判死；该修复不针对具体任务。
