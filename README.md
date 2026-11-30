@@ -20,8 +20,16 @@ node src/cli.ts eval [--task <id>]
 - `docs/02-design.md` 机制与决策
 - `docs/03-decisions.md` 实现决策
 - `docs/03-eval.md` 评测与结果
+- `docs/05-scorecard.md` 当前成绩单与下一步
 - `docs/99-failure-case.md` 真实失败案例
 
 ## 环境
 
 Node 24（本机在 `~/.local/node/24`），密钥走 `DEEPSEEK_API_KEY` 或 `apiKeyFile`（仓库外，权限 `600/400`）。
+
+## 当前状态
+
+已通过：T2、creator-dm、coinwise summary、T3（contract/stranger/B0）、coinwise defect/medium/cross-layer、T4/T5。
+未通过：coinwise transfer（9 文件跨模块，6/8 步，卡在 step-7 append/replace）。
+
+代码：`251 tests pass`，`tsc exit 0`。

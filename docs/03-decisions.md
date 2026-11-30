@@ -669,3 +669,10 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - `validatePlanFiles` 增加 router 注册校验：新建 `api/v1/*.py`（非 __init__）时，计划必须包含 `main.py`；否则计划阶段直接拒绝/免费 replan。
 - 新增 plan-guard 单测；251 tests pass、tsc clean。
 - 这两项针对 transfer 最后的 step-7 失败；当前 API 余额已用尽，暂不跑模型。
+
+## D92. 成绩单与文档去重
+
+- 新增 `docs/05-scorecard.md`：通过任务、transfer 失败 run、无效实验、harness 修复、局限、下一次 run。
+- `docs/03-eval.md` 去重：删除重复的 §4/§5 和 3.11–3.14 旧副本；保留修正后的 3.14（跨层 pass）与 3.15–3.21。
+- README 增加当前状态与 scorecard 链接。
+- 当前代码 251 tests pass、tsc clean；下一步等充值后只跑一次 transfer。

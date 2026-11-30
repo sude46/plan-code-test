@@ -1,0 +1,114 @@
+# 成绩单（2026-12-01）
+
+> 只记录真实 run。`pass` 以隐藏测试/验收命令为准；失败与无效实验分开写。
+
+## 1. 已通过
+
+| 任务 | 类型 | run | attempts | replans | costCNY | 备注 |
+| :--- | :--- | :--- | ---: | ---: | ---: | :--- |
+| T2 creator-follow-throttle | Java 新行为 | `20261130-101038-98547f` | 1 | 0 | 2.2713 | |
+| creator-dm | Java 新功能/新表 | `20261130-125536-59f325` | 1 | 0 | 1.6387 | 12.9 分钟 |
+| coinwise transaction summary | Python 新 API | `20261130-140117-735ad7` | 1 | 1 | 1.8841 | 6.7 分钟 |
+| T3 contract | 数据任务 | `20261130-155243-fd14f0` | 1 | 0 | 1.7676 | 65 技能 / 1280 docs |
+| T3 stranger（不给 selector） | 数据/陌生人视角 | `20261130-161137-aea497` | 1 | 1 | 7.9424 | 靠工件画像 |
+| T3 contract + B0 bootstrap | 新行为自证 | `20261130-162959-4c5840` | 1 | 0 | 2.6525 | redGreen=1 |
+| coinwise defect（账户余额差额） | defect/遗漏 | `20261130-181912-e2f169` | 1 | 0 | 0.3777 | 50 passed |
+| coinwise medium（月报刷新） | medium | `20261130-190512-c3c6c9` | 1 | 0 | 0.2359 | 51 passed |
+| coinwise cross-layer（导入一致性） | 跨层 API→service→账户/月报 | `20261130-205128-5ed335` | 1 | 0 | 0.9183 | 2 生产文件 + 1 测试 |
+| T4 off-by-one | 玩具 | `20251129-120354-96dde5` | - | - | - | 早期未记成本 |
+| T5 async-config | 玩具 | `20251129-120459-2e15ab` | - | - | - | 早期未记成本 |
+
+## 2. 未通过：coinwise transfer（9 文件跨模块）
+
+任务：`evals/heldout-coinwise-transfer.json`。  
+契约：转账 API、两条流水、余额、幂等键、审计日志、transfers 迁移。
+
+| run | 模型 | 结果 | cost | 说明 |
+| :--- | :--- | :--- | ---: | :--- |
+| `20261130-211857-3001c0` | flash | COMPILE_ERROR | 1.2870 | 5 文件；API 整合失败 |
+| `20261130-213842-9c986b` | pro | BUDGET_EXHAUSTED | 3.7931 | 4/6 步；20 分钟时间 |
+| `20261130-221045-09cb2a` | pro | SCHEMA_VIOLATION | 3.6900 | 5/8 步；step-6 空 oldText |
+| `20261130-223642-b8364a` | pro | BUDGET_EXHAUSTED | 4.3550 | 6/8 步；120/120 模型调用 |
+| `20261130-225828-69d87b` | pro | SCHEMA_VIOLATION | 2.1258 | 402 余额不足 |
+| `20261130-234520-4aa86f` | pro | COMPILE_ERROR | 5.9853 | 6/8 步；step-7 append 冲突 |
+
+合计约 **21.24 元**。
+
+当前结论：
+
+- agent 能建 model/schema/migration/repository/service
+- 能到 6/8 步
+- 最后一公里卡在：已有文件 append/replace、路由注册、verify
+- **不能声称 9 文件跨模块已支持**
+
+最近已修但尚未用 agent 复验：
+
+- append 到已有文件时返回 replace 建议（D91）
+- plan guard：新 `api/v1/*.py` 必须包含 `main.py` 注册（D91）
+- `maxSteps` 不再把 retry 算一步（D89）
+
+## 3. 无效实验（不计能力）
+
+跨层导入早期 4 次 run 使用了不存在的 `/api/v1/import...`；实际路由是 `/api/v1/import-export/import`。这些 run 不计入失败分布：
+
+- `20261130-191828-49b57f`
+- `20261130-194003-d9e8e8`
+- `20261130-195842-2ac1e9`
+- `20261130-202217-b94db9`
+
+修正 hidden 路由 + self-check 断言段后，有效 run `20261130-205128-5ed335` pass。
+
+## 4. 已修 harness 缺口
+
+| 决策 | 内容 |
+| :--- | :--- |
+| D56 | `gitStatus` 不再把 `" M path"` 变成 `"M path"` |
+| D68 | bootstrap 测试必须被 verify 实际收集；pytest exit 4 不算红 |
+| D70 | bootstrap 测试使用唯一账号，setup 冲突判 INVALID_TEST |
+| D71 | bootstrap 阶段只能新建测试/CI，不能改生产代码 |
+| D73/D79 | self-check observation 先列失败用例/抽取 FAILURES 段 |
+| D74 | PATCH_CONFLICT 回传当前文件内容 |
+| D78 | hidden 路由必须从 `include_router` 推导 |
+| D86 | 新建文件必须 `create`；replace 必须有非空 oldText |
+| D89 | `maxSteps` 只计计划步数，不计重试 |
+| D91 | append 冲突给 replace 建议；新 router 必须注册 main.py |
+
+## 5. 已知局限
+
+- transfer / 真正 9 文件跨模块：未通过
+- 没有 checkpoint/resume：长任务只能重跑
+- 402/配额错误仍被归成 `SCHEMA_VIOLATION`
+- 多语言/环境：主要验证 TS、Java、Python；未覆盖 Go/Rust/前端
+- T1 前端不可自动化
+- 测试集仍以自建 held-out 为主，不是外部 benchmark
+
+## 6. 下一次 run（仅一次）
+
+前置：
+
+- 充值后余额 ≥ 10 元（预计 5–8 元）
+- 避开北京时间 9–12 / 14–18 高峰
+- `~/coinwise-ai` 工作区干净
+
+```bash
+PCT_MODEL_CODER=deepseek-v4-pro \
+PCT_MAX_MODEL_CALLS=180 \
+PCT_TIMEOUT_MS=1800000 \
+PCT_MAX_COST_PER_RUN=8 \
+node src/cli.ts eval \
+  --tasks evals/heldout-coinwise-transfer.json \
+  --task coinwise-transfer-integrity
+```
+
+判定：
+
+- pass → 9 文件跨模块证据；进入 5 任务评分卡
+- fail → 停止 transfer，记录边界，不再连续重跑
+
+## 7. 当前代码
+
+```
+251 tests pass
+tsc exit 0
+commit f2e440b
+```

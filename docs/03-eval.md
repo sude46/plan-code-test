@@ -371,40 +371,6 @@ agent 自己写的 bootstrap 测试覆盖了真实契约，不是永真断言：
 
 **结论**：B0 在真实任务上生效：planner 不再依赖“现有 8 个测试文件全绿”作为完成证据，而是为新增数据契约写了自己的红-绿检查。下一步仍需一个 **defect/遗漏类** 任务验证 B0 对“未覆盖缺陷”同样有效。
 
-## 4. 已知局限
-
-- T2（3.5）、creator-dm（3.6）、coinwise（3.7）、T3（3.8）已跑通，但 T4/T5 是玩具任务、T1 不可自动化；**不能因此外推到任意模糊任务**（01-criteria §5 的分层要求）。T3 的通过依赖已确认的页面 selector 契约与固定 16 页输入。
-- 同一任务重复跑会因模型非确定性出现不同结果；2026-11-29 曾出现两次真实失败（`TOOL_DENIED`、`INFO_INSUFFICIENT`），已通过 planner/coder 提示词约束修复，详见 `99-failure-case.md`。
-- 早期评测未统计 token/费用；T2 的 `run_finished` 已记录 `usage` 与 `costCNY`，后续 run 沿用。
-
-## 5. T3 数据验证与最终状态（2026-11-29）
-
-本地快照逐页解析结果（`fixtures/wzry-pages/`，GBK）：
-
-| 页面 | 技能数 | 描述字数 |
-| :--- | ---: | ---: |
-| 138 王维 | 4 | 499 |
-| 151 孙权 | 4 | 488 |
-| 172 蚩奼 | 4 | 418 |
-| 188 大禹 | 4 | 636 |
-| 517 大司命 | 4 | 1050 |
-| 519 敖隐 | 5 | 1250 |
-| 547 卢雅那 | 4 | 444 |
-| 549 心魔六耳 | 4 | 524 |
-| 550 空空儿 | 4 | 767 |
-| 558 影 | 4 | 966 |
-| 577 少司缘 | 4 | 960 |
-| 581–585 元流之子 ×5 | 各 4 | 501–772 |
-
-**16/16 页面都有技能名与描述**，任务输入有效。仓库里之所以是空壳，是旧爬虫用了数字 URL（已 404）且 `if out.exists(): continue`，不是官网没有数据。
-
-最终状态（2026-11-30）：
-
-- 协议层问题已修：中间步不再跑全量、重规划从最后成功步继续、失败上下文（diff/失败码/用例）已传给 coder/planner、失败路由收敛为一个入口。
-- generate 落盘 bug（`gitStatus` 前缀）已修，并有“修改已跟踪文件”的单测与 orchestrator 回归。
-- T3 最终 run `20261130-155243-fd14f0` **pass**：65 条技能、docs 1280 条、chunks 重建、隐藏测试 24 项全过。
-- 早前的 `spawn python ENOENT` 已修；当前 T3 不再复跑。
-
 ### 3.11 预算硬闸验证（2026-11-30）
 
 用低预算跑 T3 contract，确认 tool loop/planner 内部也会停，而不是等 step 结束：
@@ -515,149 +481,6 @@ attempts=0, replans=0
 - 新增集成测试
 
 **结论**：跨层导入链路（API → service/repository → 账户/月报）通过。但它只改 2 个生产文件 + 1 个测试，**不满足“≥9 文件”的跨模块标准**；真正的 9 文件任务仍未验证。关键修复是 hidden 路由（D78）和 self-check 断言段（D79），不是 RepoNotes。
-
-## 4. 已知局限
-
-- T2（3.5）、creator-dm（3.6）、coinwise（3.7）、T3（3.8）已跑通，但 T4/T5 是玩具任务、T1 不可自动化；**不能因此外推到任意模糊任务**（01-criteria §5 的分层要求）。T3 的通过依赖已确认的页面 selector 契约与固定 16 页输入。
-- 同一任务重复跑会因模型非确定性出现不同结果；2026-11-29 曾出现两次真实失败（`TOOL_DENIED`、`INFO_INSUFFICIENT`），已通过 planner/coder 提示词约束修复，详见 `99-failure-case.md`。
-- 早期评测未统计 token/费用；T2 的 `run_finished` 已记录 `usage` 与 `costCNY`，后续 run 沿用。
-
-## 5. T3 数据验证与最终状态（2026-11-29）
-
-本地快照逐页解析结果（`fixtures/wzry-pages/`，GBK）：
-
-| 页面 | 技能数 | 描述字数 |
-| :--- | ---: | ---: |
-| 138 王维 | 4 | 499 |
-| 151 孙权 | 4 | 488 |
-| 172 蚩奼 | 4 | 418 |
-| 188 大禹 | 4 | 636 |
-| 517 大司命 | 4 | 1050 |
-| 519 敖隐 | 5 | 1250 |
-| 547 卢雅那 | 4 | 444 |
-| 549 心魔六耳 | 4 | 524 |
-| 550 空空儿 | 4 | 767 |
-| 558 影 | 4 | 966 |
-| 577 少司缘 | 4 | 960 |
-| 581–585 元流之子 ×5 | 各 4 | 501–772 |
-
-**16/16 页面都有技能名与描述**，任务输入有效。仓库里之所以是空壳，是旧爬虫用了数字 URL（已 404）且 `if out.exists(): continue`，不是官网没有数据。
-
-最终状态（2026-11-30）：
-
-- 协议层问题已修：中间步不再跑全量、重规划从最后成功步继续、失败上下文（diff/失败码/用例）已传给 coder/planner、失败路由收敛为一个入口。
-- generate 落盘 bug（`gitStatus` 前缀）已修，并有“修改已跟踪文件”的单测与 orchestrator 回归。
-- T3 最终 run `20261130-155243-fd14f0` **pass**：65 条技能、docs 1280 条、chunks 重建、隐藏测试 24 项全过。
-- 早前的 `spawn python ENOENT` 已修；当前 T3 不再复跑。
-
-### 3.11 预算硬闸验证（2026-11-30）
-
-用低预算跑 T3 contract，确认 tool loop/planner 内部也会停，而不是等 step 结束：
-
-```bash
-PCT_MAX_COST_PER_RUN=1 \
-PCT_TIMEOUT_MS=1800000 \
-node src/cli.ts eval \
-  --tasks evals/heldout-wzry-contract.json \
-  --task wzry-16-heroes-contract \
-  --allow-unisolated
-```
-
-结果：
-
-```
-[eval] wzry-16-heroes-contract: fail (run 20261130-170624-994b11)
-reason = BUDGET_EXHAUSTED
-message = 成本 1.1298/1 元
-attempts=0, replans=0
-```
-
-- 2.09 分钟
-- `calls=5`，`costCNY=1.1298`
-- 停在 `plan_proposed` 之后、step-1 之前
-- 单次在途模型调用仍可能让成本略超上限（这里 1.1298 > 1），但不会继续进入下一步；这是“硬停”而不是“精确不超一厘”
-
-这次也验证了 B0：planner 在计划里排了 bootstrap（`tests/test_hero_details.py`），只是预算先耗尽，未执行。
-
-### 3.12 Defect held-out：coinwise 账户余额差额（2026-11-30）
-
-任务：`evals/heldout-coinwise-defect.json`。  
-现象：编辑一笔关联账户的交易金额后，账户余额不对。隐藏测试只断言支出/收入金额更新后的账户余额，不提示函数名。
-
-基线：`45 passed, 2 deselected`；隐藏测试 2 条在基线上失败。
-
-第一次 run `20261130-180959-8841af`：
-
-- agent run pass，cost `0.4033`，hidden pass
-- 但 bootstrap 测试写到了 `backend/tests/unit/`，verify 只跑 `tests/integration`
-- baseline-red 是 pytest exit 4（没收集到测试），被误当成“红”
-- 结论：hidden 碰巧通过，但 agent 的自测没有真正执行；D68 修了这个收集缺口
-
-第二次 run `20261130-181912-e2f169`（D68 后）：
-
-```
-[eval] coinwise-account-balance-update: pass (run 20261130-181912-e2f169)
-```
-
-- `attempts=1`、`replans=0`、`costCNY=0.3777`、约 4 分钟
-- 计划 2 步：bootstrap（`backend/tests/integration/test_transaction_update_balance.py`）→ feature（`backend/services/transaction.py`）
-- `hasBootstrap=true`、`bootstrapFiles` 在 `tests/integration`、`redGreen=1`
-- 当前 bootstrap 3 条测试失败 → 修复后 48 passed
-- 最终工作副本：`50 passed, 2 deselected`（45 原有 + 3 新增 + 2 hidden）
-
-修复逻辑：同一账户按新旧金额差额调整；换账户分别反冲旧账户/计入新账户；未关联账户不调整。
-
-**结论**：这是第一个 deposit/缺陷类 held-out，且 agent 自己写了会被 verify 执行的集成测试。B0 + D68 在缺陷类任务上生效；但仍不能说明所有缺陷类任务都能通过。
-
-### 3.13 Medium held-out：coinwise 月报刷新（2026-11-30）
-
-任务：`evals/heldout-coinwise-medium.json`。  
-现象：生成月报后新增/修改/删除交易，再次查看仍是旧数字。隐藏测试断言最新收入/支出/结余，并排除已删除交易。
-
-基线：`45 passed, 2 deselected`；隐藏测试 2 条失败。
-
-| run | 结果 | 成本 | 说明 |
-| --- | --- | ---: | --- |
-| `runs/20261130-182842-89d814` | `COMPILE_ERROR` | 0.8412 | bootstrap 用固定账号，与现有测试邮箱冲突；D70 |
-| `runs/20261130-184929-5e0100` | agent pass / hidden pass | 0.5276 | bootstrap 阶段同时改了生产文件，违反 stage；D71 |
-| `runs/20261130-185730-41a6a9` | agent pass / hidden fail | 0.2786 | 隐藏断言把 `"0"` 和 `"0.00"` 当字符串比较；测试本身修正 |
-| `runs/20261130-190512-c3c6c9` | **pass** | 0.2359 | 最终验证 |
-
-最终 run：
-
-- `attempts=1`、`replans=0`、cost `0.2359`、约 1 分钟
-- bootstrap 在 `backend/tests/integration/test_monthly_report_refresh.py`，使用唯一用户名/邮箱
-- feature 只改 `backend/services/report.py`
-- 当前 4 条新测试先失败，修复后通过
-- 最终工作副本：`51 passed, 2 deselected`（45 原有 + 4 新增 + 2 hidden）
-
-**结论**：这是第一个 medium 任务验证，成本很低；过程中修掉两个通用缺口：bootstrap 测试数据冲突（D70）和 bootstrap 阶段改生产代码（D71）。三次任务（defect、medium、stranger data）都没有出现“跑到一半预算耗尽”的情况，resume 继续暂缓。
-
-### 3.14 Cross-module held-out：coinwise CSV 导入一致性（2026-11-30）
-
-任务：`evals/heldout-coinwise-cross.json`。  
-现象：CSV 导入后账户余额/月报不更新；同一文件重复导入会重复记账。隐藏测试覆盖余额、月报、幂等。
-
-基线：`45 passed, 2 deselected`；隐藏测试 2 条失败。
-
-| run | 结果 | 成本 | 说明 |
-| --- | --- | ---: | --- |
-| `runs/20261130-191828-49b57f` | `COMPILE_ERROR` | 1.1529 | self-check tail 被 warning 挤掉，agent 看不到失败用例 |
-| `runs/20261130-194003-d9e8e8` | `BUDGET_EXHAUSTED` | 1.3879 | 139/120 模型调用；只读预算耗尽 + PATCH_CONFLICT；INFO_INSUFFICIENT replan |
-| `runs/20261130-195842-2ac1e9` | `COMPILE_ERROR` | 1.1489 | 123 调用、13.3 分钟；失败用例已可见，但 2 次 attempts 内没修好 |
-
-已修通用问题：
-
-- D73：self-check observation 先列 failures，避免 warning 挤掉 FAILED
-- D74：PATCH_CONFLICT 直接回传当前文件内容，绕过只读预算
-
-仍未解决：
-
-- 跨模块任务需要更多探索/更多步，当前 agent 在 5 步内不能收敛
-- 模型调用预算 120 会先耗尽，且没有 RepoNotes 这类跨轮记忆
-- 这不是 resume 问题：run 是在预算/重试内结束，不是被中断
-
-**结论**：3-task 验证集（defect/medium/stranger data）通过，但跨模块任务失败。**不能声称跨模块已支持**；下一步应先做 RepoNotes/自适应探索或计划 DAG，而不是继续重跑这个任务。
 
 ### 3.15 RepoNotes 单变量实验（2026-11-30）
 
@@ -804,3 +627,37 @@ COMPILE_ERROR
 step-1..6 pass；step-7（注册 audit/transfers 路由）对已有 `backend/api/v1/__init__.py` 使用 `append`，被 PATCH_CONFLICT 拒绝；重试后 6 条新测试仍失败，未完成 step-7/step-8。
 
 **结论**：这次不是时间/模型调用上限；是 coder 对已有文件使用了 append。任务仍未通过。
+## 4. 已知局限
+
+- T2（3.5）、creator-dm（3.6）、coinwise（3.7）、T3（3.8）已跑通，但 T4/T5 是玩具任务、T1 不可自动化；**不能因此外推到任意模糊任务**（01-criteria §5 的分层要求）。T3 的通过依赖已确认的页面 selector 契约与固定 16 页输入。
+- 同一任务重复跑会因模型非确定性出现不同结果；2026-11-29 曾出现两次真实失败（`TOOL_DENIED`、`INFO_INSUFFICIENT`），已通过 planner/coder 提示词约束修复，详见 `99-failure-case.md`。
+- 早期评测未统计 token/费用；T2 的 `run_finished` 已记录 `usage` 与 `costCNY`，后续 run 沿用。
+
+## 5. T3 数据验证与最终状态（2026-11-29）
+
+本地快照逐页解析结果（`fixtures/wzry-pages/`，GBK）：
+
+| 页面 | 技能数 | 描述字数 |
+| :--- | ---: | ---: |
+| 138 王维 | 4 | 499 |
+| 151 孙权 | 4 | 488 |
+| 172 蚩奼 | 4 | 418 |
+| 188 大禹 | 4 | 636 |
+| 517 大司命 | 4 | 1050 |
+| 519 敖隐 | 5 | 1250 |
+| 547 卢雅那 | 4 | 444 |
+| 549 心魔六耳 | 4 | 524 |
+| 550 空空儿 | 4 | 767 |
+| 558 影 | 4 | 966 |
+| 577 少司缘 | 4 | 960 |
+| 581–585 元流之子 ×5 | 各 4 | 501–772 |
+
+**16/16 页面都有技能名与描述**，任务输入有效。仓库里之所以是空壳，是旧爬虫用了数字 URL（已 404）且 `if out.exists(): continue`，不是官网没有数据。
+
+最终状态（2026-11-30）：
+
+- 协议层问题已修：中间步不再跑全量、重规划从最后成功步继续、失败上下文（diff/失败码/用例）已传给 coder/planner、失败路由收敛为一个入口。
+- generate 落盘 bug（`gitStatus` 前缀）已修，并有“修改已跟踪文件”的单测与 orchestrator 回归。
+- T3 最终 run `20261130-155243-fd14f0` **pass**：65 条技能、docs 1280 条、chunks 重建、隐藏测试 24 项全过。
+- 早前的 `spawn python ENOENT` 已修；当前 T3 不再复跑。
+
