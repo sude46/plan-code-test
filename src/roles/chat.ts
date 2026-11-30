@@ -177,6 +177,7 @@ export function buildPlannerSystemPrompt(maxSteps: number | undefined): string {
     "基线测试必须是绿的，所以现有测试只能证明“没回归”，不能证明新增/修改的行为。任务新增或修改可观察行为、API、数据契约，或修未覆盖的缺陷时，即使已有测试也要排 bootstrap；纯重构可以不排。",
     "bootstrap 步骤只能“新建”测试文件（路径必须尚不存在），不能修改已有测试；只有当已有测试确实断言了目标新行为（能在改动前红、改动后绿）时才跳过 bootstrap；现有测试全绿不等于覆盖新行为。",
     "bootstrap 测试要断言任务可见行为，并且能在 generate 之前运行；数据任务优先测解析/转换函数或样本输入，不要测尚未生成的最终产物。",
+    "bootstrap 测试必须放在现有 verify 命令会实际收集的目录/命名下；如果验收只跑 tests/integration，不要把新测试写到 tests/unit。",
     "每个 bootstrap 的 intent 要写清覆盖哪条任务要求；不要写只断言现状的测试。",
     "如果任务需要新建生产类/表/接口：先排 feature 步骤创建最小 skeleton（空类/接口/迁移），让新测试可以编译；再排 bootstrap 测试；最后排实现。不要先写引用尚不存在类的测试。",
     "只有最后一个 feature 步骤（后面没有别的 feature）才带目标测试 verify；中间 feature 步骤不要带需要后续步骤才能通过的目标测试，否则会提前失败。最后一个 feature 或独立 verify 步负责最终验收。",

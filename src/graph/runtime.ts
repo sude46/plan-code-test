@@ -47,7 +47,7 @@ import {
   type Workspace,
   type WorkspaceMode,
 } from "./workspace.ts";
-import { inventoryOf, runRedCheck } from "./run-helpers.ts";
+import { addedTestObserved, inventoryOf, runRedCheck } from "./run-helpers.ts";
 import { looksLikeSetupFailure } from "./test-quality.ts";
 import { renderArtifactIndex } from "../context/artifacts.ts";
 import { rankInventoryFromRepo } from "../context/relevance.ts";
@@ -1166,7 +1166,18 @@ async function testBootstrap(
       timeoutMs: ctx.input.config.verify.timeoutMs,
       emit: ctx.emit,
     });
-    if (red.passed) bootstrapFailure = { code: "INVALID_TEST", detail: red };
+    // pytest 的 exit 4 表示“没收集到测试/用法错误”，不能当成红。
+    // 其它 runner 的普通断言失败可能只报测试名，不报文件路径，不能一概拒绝。
+    const notCollected = red.exitCode === 4 && !addedTestObserved(red, addedTests);
+    if (red.passed || notCollected) {
+      bootstrapFailure = {
+        code: "INVALID_TEST",
+        ...(notCollected
+          ? { message: "新增测试未被验收命令收集（baseline 没有真正跑到新增测试）" }
+          : {}),
+        detail: red,
+      };
+    }
   }
 
   if (bootstrapFailure !== undefined) {

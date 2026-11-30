@@ -496,3 +496,12 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - 新增 budgetSoft 单元测试 + orchestrator“软闸记录、硬闸停止”测试；243 tests pass、tsc clean。
 - 默认 cap 仍 5 元，hard 任务显式 10；1 元只用于验证闸门，不作为日常默认。
 - 未改状态机、未做 resume。
+
+## D68. bootstrap 测试必须被验收命令真正收集
+
+- Defect held-out `coinwise-account-balance-update` 首次 run `20261130-180959-8841af` 通过（cost 0.4033），但它的 bootstrap 测试写到了 `backend/tests/unit/`，而 verify 只跑 `tests/integration`。
+- 结果：baseline-red 的 pytest exit code 4（没收集到测试）被当成“红”，bootstrap 被判 valid；agent 实际上没有跑自己的新测试，只是 hidden test 恰好通过。
+- 修复：`testBootstrap` 对 `red.exitCode === 4` 且输出没有出现新增测试路径/文件名的情况判 `INVALID_TEST`；其它 runner 的普通断言失败（只报测试名）不误杀。
+- planner prompt 增加：bootstrap 测试必须放在现有 verify 命令会实际收集的目录/命名下。
+- 新增 `addedTestObserved` 单测 + orchestrator exit-4 回归；247 tests pass、tsc clean。
+- 这说明 B0 的提示还不够，测试收集范围是另一个通用缺口；后续 defect 复跑验证。

@@ -1,0 +1,23 @@
+{
+  "tasks": [
+    {
+      "id": "coinwise-account-balance-update",
+      "repo": "${HOME}/coinwise-ai",
+      "task": "编辑一笔关联账户的交易金额后，账户余额不对。期望：修改支出或收入金额时，关联账户余额只按新旧金额的差额调整；未关联账户的交易不受影响；现有测试不能回归。",
+      "verify": "cd backend && JWT_SECRET=test-jwt-secret-0123456789abcdef0123456789abcdef ENCRYPTION_KEY=test-encryption-key-0123456789abcdef DATA_ENCRYPTION_KEY=test-data-encryption-key-0123456789abcdef ${HOME}/coinwise-ai/backend/.venv/bin/python -m pytest -q tests/integration -k \"not dashboard\"",
+      "difficulty": "medium",
+      "exclude": [
+        ".git",
+        ".venv",
+        "__pycache__",
+        ".pytest_cache"
+      ],
+      "hidden": [
+        {
+          "from": "evals/coinwise/test_account_balance_update_hidden.py",
+          "to": "backend/tests/integration/test_account_balance_update_hidden.py"
+        }
+      ]
+    }
+  ]
+}

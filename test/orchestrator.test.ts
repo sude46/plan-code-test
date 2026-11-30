@@ -1857,6 +1857,50 @@ test("bootstrap：先实现后写测试，当前通过但 baseline 失败 → �
   });
 });
 
+test("bootstrap：验收命令没收集到新测试（exit 4）→ INVALID_TEST", async () => {
+  await withUntestedFixture(async ({ repo, root }) => {
+    const tester: Tester = {
+      async verify(input) {
+        return {
+          command: input.command,
+          exitCode: 4,
+          passed: false,
+          failures: [],
+          durationMs: 1,
+          output: "no tests ran",
+        };
+      },
+    };
+    const result = await runTask({
+      task: "add 结果不对",
+      repoPath: repo,
+      mode: "isolated",
+      config: configFor(root, { maxReplans: 0 }),
+      planner: new ScriptedPlanner([BOOTSTRAP_PLAN]),
+      coder: new ScriptedCoder({
+        boot: [
+          { edits: [{ path: "test/math.test.ts", op: "create", newText: MATH_TEST, reason: "补测试" }] },
+          { edits: [{ path: "test/math.test.ts", op: "create", newText: MATH_TEST, reason: "补测试" }] },
+        ],
+        fix: [{ edits: [{ path: "src/math.ts", op: "replace", oldText: "a - b", newText: "a + b", reason: "修" }] }],
+      }),
+      tester,
+    });
+
+    assert.equal(result.verdict, "fail");
+    assert.equal(result.terminatedReason, "INVALID_TEST");
+    const events = await readEvents(result.runPath);
+    assert.ok(
+      events.some(
+        (event) =>
+          event.type === "verdict" &&
+          event.data.stepId === "boot" &&
+          event.data.code === "INVALID_TEST",
+      ),
+    );
+  });
+});
+
 test("bootstrap：新测试在坏代码上就通过 → INVALID_TEST", async () => {
   await withUntestedFixture(async ({ repo, root }) => {
     const config = configFor(root, { maxReplans: 0, maxAttemptsPerStep: 1 }, "node --test test/math.test.ts");
