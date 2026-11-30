@@ -512,6 +512,7 @@ test("coder tool loop：session 可以直接 apply_edit + run_check", async () =
           reason: string;
         }): Promise<void>;
         runCheck(): Promise<{ passed: boolean }>;
+        trace?(name: string, data: Record<string, unknown>): Promise<void>;
       };
     };
     const coder: Coder = {
@@ -523,6 +524,7 @@ test("coder tool loop：session 可以直接 apply_edit + run_check", async () =
           next: async () => {
             const tools = (input as CoderInput & ToolAccess).coderTools;
             assert.ok(tools, "runtime 必须给 session 提供 coderTools");
+            await tools.trace?.("test_tool", { ok: true });
             await tools.applyEdit({
               path: "src/math.ts",
               op: "replace",
@@ -557,6 +559,9 @@ test("coder tool loop：session 可以直接 apply_edit + run_check", async () =
       events.some(
         (event) => event.type === "self_check" && event.data.source === "coder_tool",
       ),
+    );
+    assert.ok(
+      events.some((event) => event.type === "tool_call" && event.data.name === "test_tool"),
     );
   });
 });

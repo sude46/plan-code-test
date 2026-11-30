@@ -207,7 +207,8 @@ export function buildToolCoderPrompt(input: CoderInput, observation?: string): s
     `仓库文件（最多 50 条）：\n${(input.repoFiles ?? []).slice(0, 50).join("\n") || "（无）"}`,
     "可用工具：read_file / list_files / grep / find_symbol / apply_edit / run_check / authorize。",
     "先用工具读、查、确认签名与 schema，再 apply_edit 修改，再 run_check 看真实测试结果；失败就继续改。",
-    "不要修改未授权文件或测试文件；需要新文件时先 authorize。",
+    "step.files 里的文件已经授权；bootstrap 目标测试直接用 apply_edit create，不需要 authorize。authorize 只用于 step.files 之外、inventory 内的非测试文件。",
+    "不要修改未授权文件或测试文件。",
     '完成时只输出 JSON：{"done":true}；只有业务规则/产品契约缺失才输出 {"needMoreInfo":"..."}。',
   ];
   const base = parts.filter((part) => part !== "").join("\n\n");
@@ -254,38 +255,88 @@ function createCoder(model: ModelConfig, apiKey: string | undefined): Coder {
 
   const runWithTools = async (
     input: CoderInput,
-    observation?: string,
+    observation: string | undefined,
+    readCache: Map<string, string>,
   ): Promise<Awaited<ReturnType<CoderSession["next"]>>> => {
     const coderTools = input.coderTools;
-    if (coderTools === undefined) return legacyTurn(input, observation);
+    const fallback = async (): Promise<Awaited<ReturnType<CoderSession["next"]>>> => {
+      readCache.clear();
+      return legacyTurn(input, observation);
+    };
+    if (coderTools === undefined) return fallback();
 
+    const MAX_TOOL_CALLS = 40;
     let appliedEdits = 0;
     let toolCalls = 0;
-    const guard = <T>(fn: () => Promise<T>): Promise<T | string> => {
-      if (toolCalls >= 20) return Promise.resolve("工具调用次数已达上限（20）");
+    let budgetExhausted = false;
+    const guard = async <T>(
+      name: string,
+      target: string,
+      fn: () => Promise<T>,
+    ): Promise<T | string> => {
+      if (budgetExhausted || toolCalls >= MAX_TOOL_CALLS) {
+        if (!budgetExhausted) {
+          budgetExhausted = true;
+          await coderTools.trace?.("budget_exhausted", { limit: MAX_TOOL_CALLS });
+        }
+        return `工具预算耗尽（${MAX_TOOL_CALLS}）；不要再调用工具，直接输出 done 或 needMoreInfo`;
+      }
       toolCalls += 1;
-      return fn();
+      try {
+        const result = await fn();
+        await coderTools.trace?.(name, { target, ok: true, index: toolCalls });
+        return result;
+      } catch (error) {
+        await coderTools.trace?.(name, {
+          target,
+          ok: false,
+          index: toolCalls,
+          error: error instanceof Error ? error.message : String(error),
+        });
+        throw error;
+      }
     };
 
     const readFile = tool(
-      async (args: { path: string }) => guard(async () => {
-        const result = await readFileTool({ repoRoot: input.repoPath, path: args.path, numbered: true });
-        return result.content;
-      }),
+      async (args: { path: string; offset?: number; limit?: number }) =>
+        guard("read_file", args.path, async () => {
+          let content = readCache.get(args.path);
+          if (content === undefined) {
+            const result = await readFileTool({
+              repoRoot: input.repoPath,
+              path: args.path,
+              numbered: false,
+            });
+            content = result.content;
+            readCache.set(args.path, content);
+          }
+          const lines = content.split("\n");
+          const offset = Math.max(1, args.offset ?? 1);
+          const limit = Math.max(1, Math.min(args.limit ?? 200, 400));
+          const slice = lines.slice(offset - 1, offset - 1 + limit);
+          const numbered = slice
+            .map((line, index) => `${String(offset + index).padStart(4, " ")}| ${line}`)
+            .join("\n");
+          return truncate(numbered, 6000);
+        }),
       {
         name: "read_file",
-        description: "读取仓库内一个文件（带行号）",
+        description: "读取仓库内一个文件（默认前 200 行、最多 6000 字符）；支持 offset/limit",
         schema: {
           type: "object",
-          properties: { path: { type: "string" } },
+          properties: {
+            path: { type: "string" },
+            offset: { type: "number" },
+            limit: { type: "number" },
+          },
           required: ["path"],
         },
       },
     );
 
-    const listFiles = tool(async () => guard(async () => {
+    const listFiles = tool(async () => guard("list_files", "*", async () => {
       const result = await listFilesTool({ repoRoot: input.repoPath });
-      return result.files.slice(0, 500).join("\n");
+      return truncate(result.files.slice(0, 500).join("\n"), 6000);
     }), {
       name: "list_files",
       description: "列出仓库内文件（相对路径）",
@@ -293,9 +344,12 @@ function createCoder(model: ModelConfig, apiKey: string | undefined): Coder {
     });
 
     const grep = tool(
-      async (args: { pattern: string }) => guard(async () => {
+      async (args: { pattern: string }) => guard("grep", args.pattern, async () => {
         const result = await grepTool({ repoRoot: input.repoPath, pattern: args.pattern, maxMatches: 50 });
-        return result.matches.map((match) => `${match.path}:${match.line}: ${match.text}`).join("\n");
+        return truncate(
+          result.matches.map((match) => `${match.path}:${match.line}: ${match.text}`).join("\n"),
+          6000,
+        );
       }),
       {
         name: "grep",
@@ -309,11 +363,14 @@ function createCoder(model: ModelConfig, apiKey: string | undefined): Coder {
     );
 
     const findSymbol = tool(
-      async (args: { query: string }) => guard(async () => {
+      async (args: { query: string }) => guard("find_symbol", args.query, async () => {
         const matches = await findSymbols(input.repoPath, input.repoFiles ?? [], args.query, 30);
-        return matches.length === 0
-          ? "（没有匹配的签名）"
-          : matches.map((match) => `${match.path}: ${match.signature}`).join("\n");
+        return truncate(
+          matches.length === 0
+            ? "（没有匹配的签名）"
+            : matches.map((match) => `${match.path}: ${match.signature}`).join("\n"),
+          6000,
+        );
       }),
       {
         name: "find_symbol",
@@ -333,7 +390,7 @@ function createCoder(model: ModelConfig, apiKey: string | undefined): Coder {
         oldText?: string;
         newText?: string;
         reason: string;
-      }) => guard(async () => {
+      }) => guard("apply_edit", args.path, async () => {
         try {
           await coderTools.applyEdit({
             path: args.path,
@@ -343,6 +400,7 @@ function createCoder(model: ModelConfig, apiKey: string | undefined): Coder {
             reason: args.reason,
           });
           appliedEdits += 1;
+          readCache.delete(args.path);
           return `applied: ${args.op} ${args.path}`;
         } catch (error) {
           const code = (error as { code?: string }).code ?? "ERROR";
@@ -366,7 +424,7 @@ function createCoder(model: ModelConfig, apiKey: string | undefined): Coder {
       },
     );
 
-    const runCheck = tool(async () => guard(async () => {
+    const runCheck = tool(async () => guard("run_check", "", async () => {
       const check = await coderTools.runCheck();
       return `passed=${check.passed} exitCode=${check.exitCode}\n${truncate(check.output ?? "", 1500)}`;
     }), {
@@ -376,7 +434,7 @@ function createCoder(model: ModelConfig, apiKey: string | undefined): Coder {
     });
 
     const authorize = tool(
-      async (args: { paths: string[] }) => guard(async () => {
+      async (args: { paths: string[] }) => guard("authorize", args.paths.join(","), async () => {
         const decision = await coderTools.authorize(args.paths);
         return `accepted=${decision.accepted.join(", ") || "-"} rejected=${decision.rejected.join(", ") || "-"}`;
       }),
@@ -401,12 +459,12 @@ function createCoder(model: ModelConfig, apiKey: string | undefined): Coder {
         {
           messages: [
             new SystemMessage(
-              "你是编码器。用工具读、查、改、跑目标测试；不要修改未授权文件或测试文件。最后只输出 JSON：{\"done\":true} 或 {\"needMoreInfo\":\"...\"}。",
+              "你是编码器。用工具读、查、改、跑目标测试；不要修改未授权文件或测试文件。最多 40 次工具调用；read_file 默认 200 行/6000 字符，优先 grep/find_symbol，避免重复读整文件。最后只输出 JSON：{\"done\":true} 或 {\"needMoreInfo\":\"...\"}。",
             ),
             new HumanMessage(buildToolCoderPrompt(input, observation)),
           ],
         },
-        { recursionLimit: 30 },
+        { recursionLimit: 50 },
       );
       const messages = (result as { messages?: unknown[] }).messages ?? [];
       for (const message of messages) {
@@ -414,6 +472,13 @@ function createCoder(model: ModelConfig, apiKey: string | undefined): Coder {
           recordUsage(message, model.model ?? "unknown");
         }
       }
+      if (budgetExhausted) {
+        // 预算耗尽不是业务 needMoreInfo：改过文件就交给 harness 验收，
+        // 没改过就退回旧的结构化路径，避免整个 step 被机械性终止。
+        if (appliedEdits > 0) return { edits: [], done: true };
+        return fallback();
+      }
+
       const text = textOf(messages.at(-1));
       try {
         const value = parseJson(text) as { needMoreInfo?: unknown };
@@ -423,25 +488,28 @@ function createCoder(model: ModelConfig, apiKey: string | undefined): Coder {
       } catch {
         // edits 已经通过工具落盘；最终文字不是 JSON 时按完成处理。
       }
-      if (appliedEdits === 0) return legacyTurn(input, observation);
+      if (appliedEdits === 0) return fallback();
       return { edits: [], done: true };
     } catch {
       // 工具循环失败：没改过文件就退回旧的结构化路径；改过则交给 harness 验收。
-      if (appliedEdits === 0) return legacyTurn(input, observation);
+      if (appliedEdits === 0) return fallback();
       return { edits: [], done: true };
     }
   };
 
   return {
     code: (input) => run(input),
-    session: (input) => ({
-      next: async (nextInput, observation) => {
-        if (nextInput.coderTools !== undefined) {
-          return runWithTools(nextInput, observation);
-        }
-        return legacyTurn(nextInput, observation);
-      },
-    }),
+    session: (input) => {
+      const readCache = new Map<string, string>();
+      return {
+        next: async (nextInput, observation) => {
+          if (nextInput.coderTools !== undefined) {
+            return runWithTools(nextInput, observation, readCache);
+          }
+          return legacyTurn(nextInput, observation);
+        },
+      };
+    },
   };
 }
 

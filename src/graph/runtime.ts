@@ -586,6 +586,9 @@ async function codeNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
         });
         return decision;
       },
+      trace: async (name, data) => {
+        await ctx.emit("tool_call", { stepId: step.id, name, ...data });
+      },
     };
 
     const coderInput = {

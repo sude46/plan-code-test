@@ -77,6 +77,8 @@ export interface CoderTools {
   applyEdit(edit: Edit): Promise<void>;
   runCheck(): Promise<VerifyResult>;
   authorize(paths: readonly string[]): Promise<{ accepted: string[]; rejected: string[] }>;
+  /** 工具调用审计；旧 coder 可忽略。 */
+  trace?(name: string, data: Record<string, unknown>): Promise<void>;
 }
 
 export interface CoderSession {

@@ -24,6 +24,7 @@ export const EVENT_TYPES = [
   "script_run",
   "self_check",
   "self_check_continue",
+  "tool_call",
   "authorize",
   "run_finished",
 ] as const;

@@ -262,3 +262,12 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - 工具循环最后只输出 JSON `{"done":true}` 或 `{"needMoreInfo":"..."}`；edits 已经通过回调落盘。
 - 安全网：工具循环没有实际 applyEdit 或抛错时，退回旧的结构化 coder 路径；有实际编辑则交给 harness 的 self-check/验收。
 - 单轮 tool edits 仍受 `maxEditCharsPerCall` 约束；测试文件只读、未授权文件仍走原 guard。未改 `src/protocol/schema.ts`。
+
+## D39. Tool loop 预算与读取优化
+
+- coder tool loop 预算 20→40，recursionLimit 30→50。
+- `read_file` 默认 200 行 / 6000 字符，支持 offset/limit；session 内缓存已读文件，apply_edit 成功后失效对应路径。
+- 工具预算耗尽不再当业务 `needMoreInfo`：改过文件就交给 harness 验收；没改过就退回旧结构化 coder，避免整个 step 被机械终止。
+- 新增 `tool_call` 事件（`CoderTools.trace`）：记录 name/target/ok/index，预算耗尽也记录；`EVENT_TYPES` 同步。
+- 提示词明确 step.files 已授权，bootstrap 目标测试直接 create，不要浪费 authorize；read_file 优先用 grep/find_symbol，避免重复读整文件。
+- `src/protocol/schema.ts` 未改。

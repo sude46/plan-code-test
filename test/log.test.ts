@@ -37,6 +37,7 @@ test("事件类型与设计 §5 一致", () => {
     "script_run",
     "self_check",
     "self_check_continue",
+    "tool_call",
     "authorize",
     "run_finished",
   ]);
