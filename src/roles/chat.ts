@@ -526,7 +526,13 @@ function createCoder(model: ModelConfig, apiKey: string | undefined): Coder {
               path: args.path,
               numbered: false,
             });
-            return `${base}\n当前文件内容（按此修正 oldText；已截断）：\n${truncate(current.content, 5000)}`;
+            const lines = current.content.split("\n").filter((line) => line.trim() !== "");
+            const tail = lines.at(-1) ?? "";
+            const suggestion =
+              args.op === "append"
+                ? `\n提示：append 只允许本次 run 新建文件。请改用 op=replace，oldText 取末尾一行（例如 ${JSON.stringify(truncate(tail, 160))}），newText = 该行 + 你要追加的内容。`
+                : "";
+            return `${base}${suggestion}\n当前文件内容（按此修正 oldText；已截断）：\n${truncate(current.content, 5000)}`;
           } catch {
             return base;
           }

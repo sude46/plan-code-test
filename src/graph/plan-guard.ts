@@ -24,6 +24,9 @@ export function validatePlanFiles(
   inventory: readonly string[],
   testFiles: readonly string[],
 ): PlanCheck {
+  const routerCheck = validateRouterRegistration(plan, inventory);
+  if (!routerCheck.ok) return routerCheck;
+
   for (const step of plan.steps) {
     const check = validateStepFiles(step, inventory, testFiles);
     if (!check.ok) {
@@ -31,6 +34,40 @@ export function validatePlanFiles(
     }
   }
   return { ok: true };
+}
+
+const API_V1_ROUTER = /(?:^|\/)api\/v1\/[^/]+\.py$/u;
+const API_V1_INIT = /(?:^|\/)api\/v1\/__init__\.py$/u;
+const MAIN_FILE = /(?:^|\/)main\.py$/u;
+
+/**
+ * FastAPI 常见缺口：新建了 api/v1/xxx.py router，却没有把 main.py 放进计划。
+ * 只对明确的新 router 文件生效；已有文件不限制。
+ */
+function validateRouterRegistration(
+  plan: { steps: readonly PlanStep[] },
+  inventory: readonly string[],
+): PlanCheck {
+  const newRouters = plan.steps
+    .flatMap((step) => step.files)
+    .filter(
+      (path) =>
+        API_V1_ROUTER.test(path) && !API_V1_INIT.test(path) && !inventory.includes(path),
+    );
+  if (newRouters.length === 0) return { ok: true };
+  const hasRegistration = plan.steps.some((step) =>
+    step.files.some((path) => MAIN_FILE.test(path)),
+  );
+  if (hasRegistration) return { ok: true };
+  const owner = plan.steps.find((step) =>
+    step.files.some((path) => newRouters.includes(path)),
+  );
+  return {
+    ok: false,
+    stepId: owner?.id ?? "plan",
+    files: newRouters,
+    reason: `新增 API router 必须在计划中包含 main.py 注册步骤：${newRouters.join(", ")}`,
+  };
 }
 
 export function validateStepFiles(

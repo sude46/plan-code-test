@@ -662,3 +662,10 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - run `20261130-234520-4aa86f`：COMPILE_ERROR，132 calls、31.7 分钟、cost 5.9853；step-1..6 pass，step-7 路由注册对已有 `__init__.py` 使用 append，被拒后重试仍失败。
 - 已修 stepsRun 重试计数和 router 注册提示，但仍未让 agent 完成最后两步。
 - 10 元充值已被 4.0279 + 5.9853 用尽；当前停止模型 run。transfer 仍记为未通过。
+
+## D91. append 冲突给 replace 建议；计划必须注册新 router
+
+- `apply_edit` 对已有文件误用 append 时，除 PATCH_CONFLICT 和当前内容外，额外给出建议：改用 replace，oldText 取末尾一行，newText=该行+追加内容。
+- `validatePlanFiles` 增加 router 注册校验：新建 `api/v1/*.py`（非 __init__）时，计划必须包含 `main.py`；否则计划阶段直接拒绝/免费 replan。
+- 新增 plan-guard 单测；251 tests pass、tsc clean。
+- 这两项针对 transfer 最后的 step-7 失败；当前 API 余额已用尽，暂不跑模型。

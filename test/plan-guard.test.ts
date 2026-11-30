@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { validateStepFiles } from "../src/graph/plan-guard.ts";
+import { validatePlanFiles, validateStepFiles } from "../src/graph/plan-guard.ts";
 import type { PlanStep } from "../src/protocol/schema.ts";
 
 const INVENTORY = [
@@ -37,6 +37,24 @@ test("plan_guard：feature 可在已有包下新建源码/迁移", () => {
     ),
     { ok: true },
   );
+});
+
+test("plan_guard：新增 api/v1 router 必须包含 main.py 注册步骤", () => {
+  const inventory = ["backend/main.py", "backend/api/v1/transactions.py"];
+  const unregistered = {
+    steps: [step("feature", ["backend/api/v1/transfers.py"])],
+  };
+  const noMain = validatePlanFiles(unregistered, inventory, []);
+  assert.equal(noMain.ok, false);
+  assert.match(noMain.ok ? "" : noMain.reason, /main\.py/u);
+
+  const registered = {
+    steps: [
+      step("feature", ["backend/api/v1/transfers.py"]),
+      step("feature", ["backend/main.py"]),
+    ],
+  };
+  assert.deepEqual(validatePlanFiles(registered, inventory, []), { ok: true });
 });
 
 test("plan_guard：feature 不允许父目录都不存在的新文件", () => {
