@@ -11,7 +11,7 @@ import { runTask } from "../src/graph/orchestrator.ts";
 import { readEvents } from "../src/log/events.ts";
 import { ScriptedCoder, ScriptedPlanner } from "../src/roles/scripted.ts";
 import { createCommandTester } from "../src/roles/tester.ts";
-import type { Coder, CoderInput, CoderSession, PlannerInput } from "../src/roles/types.ts";
+import type { Coder, CoderInput, CoderSession, PlannerInput, Tester } from "../src/roles/types.ts";
 import type { Plan } from "../src/protocol/schema.ts";
 
 const exec = promisify(execFile);
@@ -848,6 +848,172 @@ test("coder loop：中间 feature 不提前跑后续目标测试，最后一个 
     assert.deepEqual(
       selfChecks.map((event) => event.data.passed),
       [true, false, true],
+    );
+  });
+});
+
+const FALLBACK_PLAN: Plan = {
+  steps: [
+    { id: "impl", kind: "feature", title: "实现", files: ["src/math.ts"], intent: "修 add", estNewLines: 10 },
+    { id: "check", kind: "verify", title: "验收", files: [], intent: "跑测试", estNewLines: 0 },
+  ],
+  constraints: [],
+  assumptions: [],
+};
+
+test("coder loop：最后一个 feature 没有 step.verify 时回退到最终 verify 命令", async () => {
+  await withFixture(async ({ repo, root }) => {
+    const observations: Array<string | undefined> = [];
+    let turn = 0;
+    const coder: Coder = {
+      async code(): Promise<never> {
+        throw new Error("session 存在时不应调用 code()");
+      },
+      session(): CoderSession {
+        return {
+          next: async (_input, observation) => {
+            observations.push(observation);
+            turn += 1;
+            if (turn === 1) {
+              return {
+                edits: [
+                  { path: "src/math.ts", op: "replace", oldText: "a - b", newText: "a * b", reason: "先改错" },
+                ],
+                done: false,
+              };
+            }
+            assert.ok((observation?.length ?? 0) > 0, "回退到最终 verify 后必须收到测试输出");
+            return {
+              edits: [
+                { path: "src/math.ts", op: "replace", oldText: "a * b", newText: "a + b", reason: "按测试修复" },
+              ],
+              done: true,
+            };
+          },
+        };
+      },
+    };
+
+    const result = await runTask({
+      task: "add 2 + 3 应该等于 5",
+      repoPath: repo,
+      mode: "isolated",
+      config: configFor(root, {
+        maxSelfChecks: 2,
+        selfCheckCommand: 'node -e "process.exit(0)"',
+      }),
+      planner: new ScriptedPlanner([FALLBACK_PLAN]),
+      coder,
+      tester: createCommandTester(),
+    });
+
+    assert.equal(result.verdict, "pass");
+    assert.equal(result.attempts, 1);
+    assert.equal(observations.length, 2);
+    const events = await readEvents(result.runPath);
+    const selfChecks = events.filter((event) => event.type === "self_check");
+    assert.equal(selfChecks.length, 2);
+    assert.equal(selfChecks[0]?.data.command, "node --test test/add.test.ts");
+    assert.equal(selfChecks[1]?.data.command, "node --test test/add.test.ts");
+    assert.equal(selfChecks[0]?.data.passed, false);
+    assert.equal(selfChecks[1]?.data.passed, true);
+  });
+});
+
+const SETUP_FAILURE_PLAN: Plan = {
+  steps: [
+    { id: "boot", kind: "bootstrap", title: "补测试", files: ["test/probe.test.ts"], intent: "补测试", estNewLines: 10 },
+    { id: "fix", kind: "feature", title: "修", files: ["src/math.ts"], intent: "修 add", estNewLines: 10 },
+    { id: "verify", kind: "verify", title: "验收", files: [], intent: "跑测试", estNewLines: 0 },
+  ],
+  constraints: [],
+  assumptions: [],
+};
+
+test("bootstrap：SQL/401 setup 失败判 INVALID_TEST，回同一步修测试", async () => {
+  await withFixture(async ({ repo, root }) => {
+    let bootCalls = 0;
+    const coder: Coder = {
+      async code(input: CoderInput) {
+        if (input.step.id === "boot") {
+          bootCalls += 1;
+          if (bootCalls === 1) {
+            return {
+              edits: [
+                { path: "test/probe.test.ts", op: "create", newText: "export {};\n", reason: "先写坏测试" },
+              ],
+            };
+          }
+          assert.equal(input.previousFailure?.code, "INVALID_TEST");
+          return {
+            edits: [
+              { path: "test/probe.test.ts", op: "create", newText: MATH_TEST, reason: "修测试" },
+            ],
+          };
+        }
+        return {
+          edits: [
+            { path: "src/math.ts", op: "replace", oldText: "a - b", newText: "a + b", reason: "修" },
+          ],
+        };
+      },
+    };
+
+    let testerCalls = 0;
+    const tester: Tester = {
+      async verify(input) {
+        testerCalls += 1;
+        if (testerCalls === 1) {
+          return {
+            command: input.command,
+            exitCode: 1,
+            passed: false,
+            failures: [],
+            durationMs: 1,
+            output: "BadSqlGrammar: SELECT count FROM notification",
+          };
+        }
+        if (testerCalls === 2 || testerCalls === 3) {
+          return {
+            command: input.command,
+            exitCode: 1,
+            passed: false,
+            failures: [{ test: "add", message: "expected 5" }],
+            durationMs: 1,
+            output: "expected: <5> but was: <6>",
+          };
+        }
+        return {
+          command: input.command,
+          exitCode: 0,
+          passed: true,
+          failures: [],
+          durationMs: 1,
+          output: "",
+        };
+      },
+    };
+
+    const result = await runTask({
+      task: "add 2 + 3 应该等于 5",
+      repoPath: repo,
+      mode: "isolated",
+      config: configFor(root, { maxReplans: 0 }),
+      planner: new ScriptedPlanner([SETUP_FAILURE_PLAN]),
+      coder,
+      tester,
+    });
+
+    assert.equal(result.verdict, "pass");
+    assert.equal(bootCalls, 2, "setup 失败后必须回到 bootstrap 修测试");
+    const events = await readEvents(result.runPath);
+    assert.ok(
+      events.some(
+        (event) =>
+          event.type === "verdict" &&
+          event.data.stepId === "boot" &&
+          event.data.code === "INVALID_TEST",
+      ),
     );
   });
 });

@@ -45,6 +45,7 @@ import {
   type WorkspaceMode,
 } from "./workspace.ts";
 import { inventoryOf, runRedCheck } from "./run-helpers.ts";
+import { looksLikeSetupFailure } from "./test-quality.ts";
 import { rankInventoryFromRepo } from "../context/relevance.ts";
 import { findBootstrapTemplate } from "../context/template.ts";
 import { validatePlanFiles, validateStepFiles } from "./plan-guard.ts";
@@ -507,7 +508,9 @@ async function codeNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
 
     // 只有最后一个 feature 才用目标测试做步内自检；中间 feature 依赖后续步骤，
     // 提前跑会必然失败。中间步骤退回 compile 等全局自检。
-    const stepCheck = hasLaterFeature ? undefined : step.verify?.[0];
+    const stepCheck = step.kind === "feature" && !hasLaterFeature && session !== undefined
+      ? (step.verify?.[0] ?? ctx.verifyCommand)
+      : undefined;
     const baseCheck = stepCheck ?? ctx.input.config.limits.selfCheckCommand;
     const selfCheckCommand = baseCheck === undefined
       ? undefined
@@ -902,8 +905,13 @@ async function testBootstrap(
   const compileBroken =
     verifyResult.output !== undefined &&
     /COMPILATION ERROR|cannot find symbol/i.test(verifyResult.output);
+  const setupBroken = looksLikeSetupFailure(
+    [verifyResult.output, ...verifyResult.failures.map((failure) => failure.message)]
+      .filter((line): line is string => line !== undefined && line !== "")
+      .join("\n"),
+  );
 
-  if (addedTests.length > 0 && compileBroken) {
+  if (addedTests.length > 0 && (compileBroken || setupBroken)) {
     bootstrapFailure = { code: "INVALID_TEST", detail: verifyResult };
   } else if (addedTests.length === 0) {
     if (!verifyResult.passed) {

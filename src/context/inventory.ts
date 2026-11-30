@@ -37,6 +37,8 @@ export interface Inventory {
   testFileCount: number;
   hasTests: boolean;
   buildConfigs: BuildConfig[];
+  /** migration / DDL / 测试配置的摘要，供 planner/coder 写 SQL 前确认列。 */
+  schemas: BuildConfig[];
   /** 从 scripts / pom / Makefile 推断出的可执行验收命令。 */
   verifyCandidates: string[];
   totals: { files: number; scanned: number; tokensEstimate: number };
@@ -125,6 +127,7 @@ export async function buildInventory(
   await attachReferences(repoPath, files);
   const testFiles = listed.filter((path) => isTestFile(path));
   const buildConfigs = await readBuildConfigs(repoPath, maxExcerptLines);
+  const schemas = await readSchemaFiles(repoPath, listed, maxExcerptLines);
 
   return {
     files,
@@ -133,6 +136,7 @@ export async function buildInventory(
     testFileCount: testFiles.length,
     hasTests: testFiles.length > 0,
     buildConfigs,
+    schemas,
     verifyCandidates: verifyCandidates(buildConfigs),
     totals: {
       files: listed.length,
@@ -229,6 +233,53 @@ async function readBuildConfigs(repoPath: string, maxLines: number): Promise<Bui
     found.push({ path: name, excerpt });
   }
   return found;
+}
+
+const SCHEMA_PATH =
+  /(?:^|\/)(?:db\/migration\/.*\.sql|schema[^/]*\.sql|application-test\.ya?ml)$/i;
+
+async function readSchemaFiles(
+  repoPath: string,
+  paths: readonly string[],
+  maxLines: number,
+): Promise<BuildConfig[]> {
+  const found: BuildConfig[] = [];
+  for (const path of paths.filter((file) => SCHEMA_PATH.test(file)).slice(0, 60)) {
+    let text: string;
+    try {
+      text = await readFile(join(repoPath, path), "utf8");
+    } catch {
+      continue;
+    }
+    const excerpt = path.toLowerCase().endsWith(".sql")
+      ? summarizeSql(text)
+      : text.split("\n").slice(0, maxLines).join("\n");
+    found.push({ path, excerpt: excerpt.slice(0, 2000) });
+  }
+  return found;
+}
+
+/** SQL migration → `table(col, col, ...)` 摘要；让 agent 不用猜列名。 */
+function summarizeSql(text: string): string {
+  const tables: string[] = [];
+  const pattern =
+    /CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?[`"']?([A-Za-z0-9_]+)[`"']?\s*\(([\s\S]*?)\)\s*;/gi;
+  for (const match of text.matchAll(pattern)) {
+    const name = match[1] ?? "";
+    const body = match[2] ?? "";
+    const columns: string[] = [];
+    for (const rawLine of body.split("\n")) {
+      const line = rawLine.trim();
+      if (line === "" || /^(?:PRIMARY|CONSTRAINT|FOREIGN|UNIQUE|KEY|INDEX|CHECK)\b/iu.test(line)) {
+        continue;
+      }
+      const column = /^[`"']?([A-Za-z_][A-Za-z0-9_]*)[`"']?\s+/u.exec(line)?.[1];
+      if (column !== undefined && !columns.includes(column)) columns.push(column);
+    }
+    tables.push(`${name}(${columns.join(", ")})`);
+    if (tables.join("; ").length > 1800) break;
+  }
+  return tables.length > 0 ? tables.join("; ") : text.slice(0, 500);
 }
 
 /** 从构建配置推断候选验收命令，顺序固定、去重。 */

@@ -85,6 +85,40 @@ test("inventory：签名与测试脚手架进入 InventoryFile", async () => {
   });
 });
 
+test("inventory：migration DDL 与测试配置进入 schemas", async () => {
+  await withRepo(async (repo) => {
+    await mkdir(join(repo, "backend/src/main/resources/db/migration"), { recursive: true });
+    await mkdir(join(repo, "backend/src/test/resources"), { recursive: true });
+    await writeFile(
+      join(repo, "backend/src/main/resources/db/migration/V17__notifications.sql"),
+      [
+        "CREATE TABLE notification (",
+        "  id BIGINT NOT NULL AUTO_INCREMENT,",
+        "  user_id BIGINT NOT NULL,",
+        "  type VARCHAR(16) NOT NULL,",
+        "  title VARCHAR(120) NOT NULL,",
+        "  created_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),",
+        "  PRIMARY KEY (id)",
+        ");",
+      ].join("\n"),
+    );
+    await writeFile(
+      join(repo, "backend/src/test/resources/application-test.yml"),
+      "spring:\n  datasource:\n    url: jdbc:h2:mem:test\n",
+    );
+
+    const inventory = await buildInventory(repo);
+    const migration = inventory.schemas.find((schema) =>
+      schema.path.endsWith("V17__notifications.sql"),
+    );
+    assert.ok(migration);
+    assert.match(migration.excerpt, /notification\(id, user_id, type, title, created_at\)/);
+    assert.ok(
+      inventory.schemas.some((schema) => schema.path.endsWith("application-test.yml")),
+    );
+  });
+});
+
 test("inventory：构建配置与 verify 候选", async () => {
   await withRepo(async (repo) => {
     const inventory = await buildInventory(repo);

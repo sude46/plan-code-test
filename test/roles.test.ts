@@ -21,6 +21,7 @@ const inventory = {
   testFileCount: 1,
   hasTests: true,
   buildConfigs: [],
+  schemas: [],
   verifyCandidates: ["npm test"],
   totals: { files: 1, scanned: 1, tokensEstimate: 0 },
 };

@@ -239,3 +239,10 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - testNode 对“后面还有 feature”的中间 feature 跳过本步 acceptance，避免同一个依赖问题在验收阶段再失败一次。
 - planner 提示同步改为“只有最后一个 feature 带目标测试 verify”。
 - 仍然沿用现有 self-check 预算（`maxSelfChecks`）与 tester 命令执行；`src/protocol/schema.ts` 未改。
+
+## D36. 目标测试兜底、bootstrap setup 失败、Schema/DDL 索引
+
+- 最后一个 feature 没有 `step.verify` 时，步内自检回退到 `ctx.verifyCommand`（有 session 的 coder 才启用；无 session 的旧 coder 仍走原路径，避免回滚破坏增量修复）。
+- bootstrap 红-绿新增 setup 质量判断：`bad SQL grammar` / `SQLSyntaxErrorException` / `401` 等属于测试 setup 失败，判 `INVALID_TEST`，回同一步修测试，不能当成有效红。普通断言失败不受影响。
+- `Inventory.schemas` 收集 `db/migration/*.sql`、`schema*.sql`、`application-test.y*ml`；SQL 生成 `table(col, col, ...)` 摘要。planner 的 Repo Intelligence 最前面放 Schema/DDL 索引，coder 读提示列出 schema 路径，并在系统提示里要求写 SQL 前先读 migration/test config。
+- `src/protocol/schema.ts` 未改。

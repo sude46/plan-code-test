@@ -193,6 +193,7 @@ function createCoder(model: ModelConfig, apiKey: string | undefined): Coder {
         "replace 的 oldText 必须与目标文件当前内容逐字符唯一匹配；不要改测试文件；只改授权文件。",
         "bootstrap 步骤只能 create 新测试文件；feature/verify 阶段的测试文件只读，不要尝试 replace 它们。",
         "bootstrap 测试必须断言当前尚未实现的行为，并且必须在现有代码上失败（红）；只断言现状的测试会被判 INVALID_TEST。",
+        "bootstrap 测试优先用 service/repository API；必须写 SQL 时先读 db/migration 和 src/test/resources，只使用已有列和项目 SQL 方言，不要发明列名/函数。",
         "文件未授权只能用 {\"authorize\":[\"路径\"]}（repo map 内、≤3、非测试文件）；禁止用 needMoreInfo 表达授权问题。",
         "needMoreInfo 只用于业务信息缺失（例如表结构、接口契约），不要猜。",
       ].join("\n");
@@ -339,6 +340,12 @@ function buildReadPrompt(input: CoderInput): string {
     `意图：${input.step.intent}`,
     `授权文件：${input.step.files.join(", ") || "（无）"}`,
     `仓库文件（最多列 300 条）：\n${(input.repoFiles ?? []).slice(0, 300).join("\n") || "（无）"}`,
+    `schema/测试配置：${
+      (input.repoFiles ?? [])
+        .filter((file) => /(?:db\/migration|schema[^/]*\.sql|application-test\.ya?ml)$/iu.test(file))
+        .slice(0, 20)
+        .join(", ") || "（无）"
+    }`,
     input.previousFailure
       ? `上一次失败（${input.previousFailure.code}）：\n${input.previousFailure.diff ?? ""}`
       : "",
@@ -380,6 +387,28 @@ export function formatFailures(
 
 /** planner 的 Repo Intelligence：签名 + 调用方 + 测试脚手架。 */
 export function renderRepoIntelligence(inventory: PlannerInput["inventory"]): string {
+  const lines: string[] = [];
+
+  // DDL 放最前：写测试/SQL 时列名和方言是硬约束，不能被签名段落挤掉。
+  const ddl = inventory.schemas
+    .filter((schema) => schema.path.toLowerCase().endsWith(".sql"))
+    .map((schema) => schema.excerpt)
+    .join("; ");
+  if (ddl !== "") {
+    lines.push("Schema/DDL 索引（写 SQL/断言前先确认列与方言）：", truncate(ddl, 6000));
+  }
+  const configs = inventory.schemas.filter(
+    (schema) => !schema.path.toLowerCase().endsWith(".sql"),
+  );
+  if (configs.length > 0) {
+    lines.push("测试/运行配置：");
+    for (const config of configs.slice(0, 5)) {
+      lines.push(
+        `- ${config.path}: ${truncate(config.excerpt.replace(/\n/gu, " ; "), 800)}`,
+      );
+    }
+  }
+
   const production = inventory.files
     .filter((file) => !isTestFile(file.path) && file.signatures.length > 0)
     .slice(0, 30);
@@ -387,7 +416,6 @@ export function renderRepoIntelligence(inventory: PlannerInput["inventory"]): st
     .filter((file) => isTestFile(file.path) && file.testPatterns.length > 0)
     .slice(0, 5);
 
-  const lines: string[] = [];
   if (production.length > 0) {
     lines.push("关键签名（参数/返回类型，写代码前先确认）：");
     for (const file of production) {
@@ -402,7 +430,7 @@ export function renderRepoIntelligence(inventory: PlannerInput["inventory"]): st
       lines.push(`- ${file.path}: ${file.testPatterns.slice(0, 3).join(" ; ")}`);
     }
   }
-  return truncate(lines.join("\n"), 6000);
+  return truncate(lines.join("\n"), 12000);
 }
 
 function renderFileList(inventory: PlannerInput["inventory"]): string {

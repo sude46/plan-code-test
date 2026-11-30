@@ -55,6 +55,7 @@ const PLANNER_INPUT = {
     testFileCount: 0,
     hasTests: false,
     buildConfigs: [],
+    schemas: [],
     verifyCandidates: [],
     totals: { files: 1, scanned: 1, tokensEstimate: 0 },
   },
@@ -103,12 +104,14 @@ test("renderRepoIntelligence：签名、调用方、测试脚手架进入 planne
     testFileCount: 1,
     hasTests: true,
     buildConfigs: [],
+    schemas: [{ path: "db/migration/V17__notifications.sql", excerpt: "notification(id, created_at)" }],
     verifyCandidates: [],
     totals: { files: 2, scanned: 2, tokensEstimate: 0 },
   });
   assert.match(text, /decide\(id: number\): boolean/);
   assert.match(text, /callers: test\/review\.test\.ts/);
   assert.match(text, /@BeforeEach/);
+  assert.match(text, /notification\(id, created_at\)/);
 });
 
 test("formatFailures：把断言消息一起回传", async () => {
