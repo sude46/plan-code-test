@@ -10,6 +10,7 @@ import type { Config } from "../src/config.ts";
 import { runTask } from "../src/graph/orchestrator.ts";
 import { readEvents } from "../src/log/events.ts";
 import { ScriptedCoder, ScriptedPlanner } from "../src/roles/scripted.ts";
+import { recordUsage } from "../src/roles/usage.ts";
 import { createCommandTester } from "../src/roles/tester.ts";
 import type { Coder, CoderInput, CoderSession, PlannerInput, Tester } from "../src/roles/types.ts";
 import type { Plan } from "../src/protocol/schema.ts";
@@ -973,6 +974,36 @@ test("OUTPUT_TOO_LARGE：失败原因回传 planner 后允许缩小编辑", asyn
     assert.equal(result.verdict, "pass");
     assert.equal(seen.length, 2);
     assert.match(seen[1]?.failure?.summary ?? "", /8000/);
+  });
+});
+
+test("budget_soft：80% 软闸记录事件，hard cap 仍然停止", async () => {
+  await withFixture(async ({ repo, root }) => {
+    const planner = {
+      async plan() {
+        recordUsage(
+          { usage_metadata: { input_tokens: 1000, output_tokens: 0, total_tokens: 1000 } },
+          "deepseek-v4-pro",
+        );
+        return PLAN;
+      },
+    };
+    const result = await runTask({
+      task: "修复 add",
+      repoPath: repo,
+      mode: "isolated",
+      config: configFor(root, { maxCostPerRun: 0.0001 }),
+      planner,
+      coder: new ScriptedCoder({}),
+      tester: createCommandTester(),
+    });
+
+    assert.equal(result.verdict, "fail");
+    assert.equal(result.terminatedReason, "BUDGET_EXHAUSTED");
+    const events = await readEvents(result.runPath);
+    const soft = events.find((event) => event.type === "budget_soft");
+    assert.ok(soft);
+    assert.match(String(soft?.data.reason), /成本/u);
   });
 });
 

@@ -39,6 +39,7 @@ test("事件类型与设计 §5 一致", () => {
     "self_check_continue",
     "tool_call",
     "authorize",
+    "budget_soft",
     "run_finished",
   ]);
 });

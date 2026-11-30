@@ -485,3 +485,14 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - 停在 plan_proposed 之后、step-1 之前；没有继续执行 coder/generate。
 - 单次在途模型调用可能让成本略超上限（1.1298 > 1），但之后立即终止；这是可接受的硬停语义。
 - 计划里已有 bootstrap（B0 生效），只是预算未执行到。
+
+
+## D67. 预算软闸 + generate/verify 收尾豁免
+
+- `budgetSoftReason` 默认 80%：达到时只 emit `budget_soft`（reason/calls/cost/elapsed），不阻止当前步。
+- hard cap 仍由 `budgetReason` 控制；codeNode 在 step 级检查，但 `generate`/`verify` 不调用模型，到硬上限也允许收尾，避免“只差验收被砍”。
+- hard stop 的 message 追加 `停在 <stepId>`，便于判断停在哪个阶段。
+- `EVENT_TYPES` 新增 `budget_soft`；log 测试同步。
+- 新增 budgetSoft 单元测试 + orchestrator“软闸记录、硬闸停止”测试；243 tests pass、tsc clean。
+- 默认 cap 仍 5 元，hard 任务显式 10；1 元只用于验证闸门，不作为日常默认。
+- 未改状态机、未做 resume。

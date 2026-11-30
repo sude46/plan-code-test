@@ -28,7 +28,7 @@ import { ToolError, writeFileTool, type CreatedFiles } from "../tools/fs.ts";
 import { normalizeRelative } from "../tools/guard.ts";
 import { runScript } from "../tools/script.ts";
 import { resetUsage, usageSnapshot } from "../roles/usage.ts";
-import { BudgetExceededError, budgetReason } from "../roles/budget.ts";
+import { BudgetExceededError, budgetReason, budgetSoftReason } from "../roles/budget.ts";
 import { costCNY, usageCostCNY } from "../roles/pricing.ts";
 import { approveAuthorize } from "./authorize.ts";
 import {
@@ -122,6 +122,8 @@ interface Context {
   artifactIndex: string;
   /** 每次模型/工具调用前的预算检查。 */
   budget: () => string | undefined;
+  /** 80% 软闸只报告一次。 */
+  budgetSoftReported: boolean;
   /** run 级只读缓存：跨 step 复用，写文件/回滚时失效。 */
   readCache: Map<string, string>;
   /** 初始 inventory 的测试文件：bootstrap 包路径校验用（B）。 */
@@ -208,6 +210,7 @@ export async function runTask(input: RunTaskInput): Promise<RunResult> {
         },
         input.config.limits,
       ),
+    budgetSoftReported: false,
     readCache: new Map(),
     inventoryTestFiles: [...inventory.testFiles],
     constraints: [],
@@ -307,6 +310,15 @@ function buildGraph(ctx: Context) {
 async function planNode(ctx: Context, state: GraphState): Promise<Partial<GraphState>> {
   const replanning = state.run.lastFailure !== undefined && state.run.plan.length > 0;
   let run = state.run;
+
+  await reportSoftBudget(ctx);
+  const budgetStop = ctx.budget();
+  if (budgetStop !== undefined) {
+    return failed(
+      { ...run, lastFailure: { code: "BUDGET_EXHAUSTED", message: budgetStop } },
+      "BUDGET_EXHAUSTED",
+    );
+  }
 
   if (replanning) {
     if (run.replans >= ctx.limits.maxReplans) {
@@ -501,21 +513,49 @@ async function applyEditWithGuards(ctx: Context, step: PlanStep, edit: Edit): Pr
   });
 }
 
+/** 80% 软闸：只发一次事件，不改变执行。 */
+async function reportSoftBudget(ctx: Context): Promise<void> {
+  if (ctx.budgetSoftReported) return;
+  const usage = usageSnapshot();
+  const elapsedMs = Date.now() - ctx.startedAt;
+  const reason = budgetSoftReason(
+    { calls: usage.calls, costCNY: usageCostCNY(usage), elapsedMs },
+    ctx.input.config.limits,
+  );
+  if (reason === undefined) return;
+  ctx.budgetSoftReported = true;
+  await ctx.emit("budget_soft", {
+    reason,
+    calls: usage.calls,
+    costCNY: Number(usageCostCNY(usage).toFixed(4)),
+    elapsedMs,
+  });
+}
+
 async function codeNode(ctx: Context, state: GraphState): Promise<Partial<GraphState>> {
   let run = state.run;
   const stepsRun = state.stepsRun + 1;
 
   if (stepsRun > ctx.input.config.limits.maxSteps) return failed(run, "BUDGET_EXHAUSTED");
+
+  const step = run.plan[run.cursor];
+  if (step === undefined) return failed(run, "BUDGET_EXHAUSTED");
+  await reportSoftBudget(ctx);
   const budgetStop = ctx.budget();
-  if (budgetStop !== undefined) {
+  // generate/verify 不再大量调模型：即使到 hard cap 也允许收尾，避免“只差验收被砍”。
+  if (budgetStop !== undefined && step.kind !== "generate" && step.kind !== "verify") {
     return failed(
-      { ...run, lastFailure: { code: "BUDGET_EXHAUSTED", message: budgetStop } },
+      {
+        ...run,
+        lastFailure: {
+          code: "BUDGET_EXHAUSTED",
+          message: `${budgetStop}；停在 ${step.id}`,
+        },
+      },
       "BUDGET_EXHAUSTED",
     );
   }
 
-  const step = run.plan[run.cursor];
-  if (step === undefined) return failed(run, "BUDGET_EXHAUSTED");
   const hasLaterFeature = run.plan
     .slice(run.cursor + 1)
     .some((candidate) => candidate.kind === "feature" && candidate.files.length > 0);
