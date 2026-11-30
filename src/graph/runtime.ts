@@ -5,7 +5,8 @@
  * 节点闭包持有 run 上下文（日志、工作副本、角色），图状态只放可序列化的 RunState。
  */
 import { Annotation, END, START, StateGraph } from "@langchain/langgraph";
-import { dirname } from "node:path";
+import { cp, mkdir } from "node:fs/promises";
+import { dirname, join } from "node:path";
 
 import type { Config } from "../config.ts";
 import { openRunLog } from "../log/events.ts";
@@ -64,6 +65,8 @@ export interface RunTaskInput {
   now?: () => Date;
   onEvent?: (event: import("../log/events.ts").Event) => void;
   warnings?: readonly WarningCode[];
+  /** eval setup 输入：在 isolated work 副本创建后复制进去（例如被 .gitignore 的 pages）。 */
+  setup?: Array<{ from: string; to: string }>;
   /** 人工授权：unshare 不可用时仍执行 generate（报告标注未断网）。 */
   allowUnisolated?: boolean;
 }
@@ -143,6 +146,14 @@ export async function runTask(input: RunTaskInput): Promise<RunResult> {
     runId: log.runId,
     mode: input.mode,
   });
+
+  // setup 输入可能在 .gitignore 里（如 data/raw/pages），clone 不会带过来；
+  // 在 work 副本创建后显式复制。
+  for (const item of input.setup ?? []) {
+    const target = join(workspace.workPath, item.to);
+    await mkdir(dirname(target), { recursive: true });
+    await cp(item.from, target, { recursive: true });
+  }
 
   const warnings = input.warnings ?? [];
   const emit = async (type: EventType, data: Record<string, unknown>): Promise<void> => {

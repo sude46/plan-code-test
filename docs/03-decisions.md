@@ -338,3 +338,9 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - 仓库路径 `${HOME}/coinwise-ai`，verify 使用该仓库 backend/.venv；bcrypt==4.0.1 是环境要求，dashboard 测试用 `-k "not dashboard"` 排除。
 - 真实 run `20261130-140117-735ad7` pass：attempts=1、replans=1、cost=1.8841、约 6.7 分钟；隐藏测试通过。
 - 该任务用于跨语言/新 API 的 held-out 验证，不进入默认 eval 循环。
+
+## D50. eval setup 输入复制进 isolated work
+
+- `RunTaskInput.setup` 新增：在 work 副本创建后按 `{from,to}` 复制输入。
+- `runEval` 把已复制到 source 的 setup 文件（例如 `.gitignore` 忽略的 `data/raw/pages`）传给 runTask；`git clone` 不会带 ignored 文件，这是 T3 之前缺失 pages 的根因。
+- setup 在 inventory/planner 之前执行；新增 scripted 测试 `eval setup：输入在 isolated work 副本中可见`。

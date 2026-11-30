@@ -147,6 +147,10 @@ export async function runEval(options: RunEvalOptions): Promise<EvalOutcome[]> {
       planner: options.planner,
       coder: options.coder,
       tester: options.tester,
+      setup: (task.setup ?? []).map((item) => ({
+        from: join(source, item.to),
+        to: item.to,
+      })),
       allowUnisolated: options.allowUnisolated,
     });
 

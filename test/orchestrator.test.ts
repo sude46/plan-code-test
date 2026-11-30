@@ -710,6 +710,39 @@ const NEW_FILE_PLAN: Plan = {
   assumptions: [],
 };
 
+test("eval setup：输入在 isolated work 副本中可见", async () => {
+  await withFixture(async ({ repo, root }) => {
+    const setupDir = join(root, "setup");
+    await mkdir(setupDir, { recursive: true });
+    await writeFile(join(setupDir, "page.html"), "hello-pages");
+
+    const result = await runTask({
+      task: "add 2 + 3 应该等于 5",
+      repoPath: repo,
+      mode: "isolated",
+      config: configFor(root, {}, 'node -e "process.exit(0)"'),
+      planner: new ScriptedPlanner([PLAN]),
+      coder: new ScriptedCoder({
+        "step-1": [
+          {
+            edits: [
+              { path: "src/math.ts", op: "replace", oldText: "a - b", newText: "a + b", reason: "fix" },
+            ],
+          },
+        ],
+      }),
+      tester: createCommandTester(),
+      setup: [{ from: setupDir, to: "data/raw/pages" }],
+    });
+
+    assert.equal(result.verdict, "pass");
+    assert.equal(
+      await readFile(join(result.workPath, "data", "raw", "pages", "page.html"), "utf8"),
+      "hello-pages",
+    );
+  });
+});
+
 test("plan_guard：feature 可在已有包下新建源码并落盘", async () => {
   await withFixture(async ({ repo, root }) => {
     const result = await runTask({
