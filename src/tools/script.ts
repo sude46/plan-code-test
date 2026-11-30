@@ -228,8 +228,9 @@ async function gitStatus(repoRoot: string): Promise<string[]> {
   const { stdout } = await exec("git", ["status", "--porcelain", "-uall"], { cwd: repoRoot, maxBuffer: 10_000_000 });
   return stdout
     .split("\n")
-    .map((line) => line.trim())
-    .filter((line) => line !== "")
+    .filter((line) => line.trim() !== "")
+    // porcelain 的状态前缀固定两列（如 " M" / "??"）。不能先 trim，
+    // 否则 " M path" 会变成 "M path"，状态字母被当成路径的一部分。
     .map((line) => line.replace(/^(.{2})\s+/, "").replace(/^"|"$/g, ""))
     .map((path) => (path.includes(" -> ") ? (path.split(" -> ").pop() ?? path) : path))
     .filter((path) => normalizeRelative(path) !== undefined || isAbsolute(path));

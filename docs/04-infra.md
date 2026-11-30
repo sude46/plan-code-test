@@ -63,5 +63,5 @@ npx tsc --noEmit
 | creator-dm | pass（真实 run `20261130-125536-59f325`，attempts=1、replans=0、cost=1.6387） |
 | coinwise held-out | pass（真实 run `20261130-140117-735ad7`，attempts=1、replans=1、cost=1.8841；`evals/heldout-coinwise.json`） |
 | T4/T5 | pass（真实 run） |
-| T3 held-out | 未通过（5 次真实 run，累计约 39.35 元；主体解析已离线验证，卡在工具预算/成本与 append 语义） |
+| T3 held-out | 未通过（6 次真实 run，累计约 44.44 元；第 6 次实现已离线验证正确，失败是 `gitStatus` 前缀 bug，已由 D56 修复） |
 | T1 | 未通过：不可自动化 |

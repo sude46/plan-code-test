@@ -264,21 +264,22 @@ cd ~/wzry-rag && .venv/bin/python -m pytest -q -p no:cacheprovider
 
 结果：`23 passed`；隐藏测试在基线上红（16 个英雄技能文档 0 条）。
 
-真实 agent run（5 次，全部 fail）：
+真实 agent run（6 次，全部 fail）：
 
 | run | 结果 | costCNY | 直接原因 |
 | --- | --- | ---: | --- |
-| `runs/20261130-143534-609ba7` | `SCRIPT_FAILED` | 5.5665 | generate `outputs` 漏数据文件 |
+| `runs/20261130-143534-609ba7` | `SCRIPT_FAILED` | 5.5665 | `gitStatus` 前缀 bug；generate 对修改文件永远越界 |
 | `runs/20261130-144831-9bf827` | `BUDGET_EXHAUSTED` | 11.5035 | step-2 `OUTPUT_TOO_LARGE`，replan 无详情 |
 | `runs/20261130-150038-2ab657` | `SCHEMA_VIOLATION` | 5.2453 | 只读调查阶段异常被吞 |
 | `runs/20261130-150751-8b4391` | `BUDGET_EXHAUSTED` | 11.8678 | 成本超 10 元；3.15M flash 输入 |
 | `runs/20261130-151506-d9cbef` | `PATCH_CONFLICT` | 5.1629 | 对已存在文件 `append` |
+| `runs/20261130-153629-d98431` | `SCRIPT_FAILED` | 5.0887 | step-1/2 pass；generate 再撞 `gitStatus` 前缀 bug |
 
-累计约 **39.35 元**。逐次根因与修复见 `99-failure-case.md`；对应决策 D51–D55。
+累计约 **44.44 元**。逐次根因与修复见 `99-failure-case.md`；对应决策 D51–D56。
 
-离线核验：在 `runs/20261130-150751-8b4391/work` 手动执行 `python3 scripts/parse_new_heroes.py`，`docs.jsonl` 1167 → 1280 条，带隐藏测试的 pytest 全过；脚本末尾 `rebuild_chunks` 未实现（NameError），chunks 未重建。
+离线核验：`runs/20261130-153629-d98431/work` 是第 6 次 work 副本，step-1/2 已 pass。手动执行其 `scripts/parse_pages.py` + `ingest/chunkers.py`，`docs.jsonl` 1167 → 1280 条，三个 chunks 重建，带隐藏测试的 pytest 输出 `........................` 全过。实现本身正确，失败只在 generate 落盘判定。
 
-**结论**：T3 仍未通过 held-out 判据，不能计入成功率；主体解析逻辑已验证可行，瓶颈是长任务工具预算/成本与 `append` 语义。暂停自动复跑，避免继续烧成本。
+**结论**：T3 仍未通过 held-out 判据，不能计入成功率；但第 6 次已证明实现正确，唯一阻塞是已修复的 `gitStatus` 前缀 bug（D56）。按成本约定暂停自动复跑。
 
 ## 4. 已知局限
 

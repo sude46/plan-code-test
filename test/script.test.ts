@@ -115,6 +115,22 @@ test("script：写 outputs 内文件成功", async () => {
   });
 });
 
+test("script：修改已跟踪文件且路径在 outputs 内 → 成功", async () => {
+  await withRepo(async ({ repo, runDir }) => {
+    const result = await runScript({
+      repoRoot: repo,
+      runDir,
+      command: ["python3", "-c", "open('scripts/gen.py','a').write('# modified\\n')"],
+      outputs: ["scripts/gen.py"],
+      network: true,
+      timeoutMs: 10_000,
+      canIsolateNetwork: isolate,
+    });
+    assert.equal(result.ok, true);
+    if (result.ok) assert.deepEqual(result.changedPaths, ["scripts/gen.py"]);
+  });
+});
+
 test("script：outputs 含测试文件直接拒绝", async () => {
   await withRepo(async ({ repo, runDir }) => {
     const result = await runScript({

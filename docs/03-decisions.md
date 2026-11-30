@@ -388,3 +388,11 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - 同一 path/op/oldText/newText 的失败 edit 第二次直接返回提示，不重复执行。
 - `trimAgentHistory` 保留最近 14 条，配合只读预算控制成本；T3 第五次成本降到 5.1629 元。
 - 219 tests pass；`maxEditCharsPerCall` 默认仍 8000。
+
+## D56. gitStatus 必须按 porcelain 固定两列剥状态前缀
+
+- T3 第 6 次失败的真因：`gitStatus` 先 `.trim()` 再 `replace(/^(.{2})\s+/)`；`" M data/processed/docs.jsonl"` 被 trim 成 `"M data/..."`，正则剥不掉，路径带 `"M "` 前缀。`outputs: ["data/processed/docs.jsonl"]` 永远匹配失败，所有 generate 写已跟踪文件都 `output_denied`。
+- 修复：不再 trim 整行，先按 porcelain 固定两列剥 `" M"`/`"??"`/`"R  "`，再处理引号与 rename；空行用 `line.trim() !== ""` 过滤。
+- 红→绿测试：`script：修改已跟踪文件且路径在 outputs 内 → 成功`（旧实现 `M scripts/gen.py` 判越界，新实现返回 `scripts/gen.py`）。
+- 第 6 次 work 副本离线核验：step-1/2 的 `parse_pages.py` 生成 1280 条 docs、chunks 重建、带隐藏测试 pytest 全过；说明实现正确，卡点只是 harness。
+- D51 的“失败详情回传 planner”仍保留（可观测性），但 T3 第 1/6 次的根因以 D56 为准。
