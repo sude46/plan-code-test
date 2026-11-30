@@ -512,3 +512,11 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - 第一次 run `20261130-180959-8841af` pass（cost 0.4033），但 bootstrap 在 `tests/unit`，verify 只跑 `tests/integration`；pytest exit 4 被误当红。D68 修收集判定。
 - 第二次 run `20261130-181912-e2f169` pass：bootstrap 在 `tests/integration`，3 条新测试先失败，修复后 48 passed，最终 50 passed；cost 0.3777、attempts=1、replans=0。
 - 结论：B0 + D68 在 defect/遗漏类任务上生效；仍需更多缺陷/跨模块任务验证泛化。
+
+## D70. bootstrap 测试必须使用唯一账号数据
+
+- Coinwise medium run `20261130-182842-89d814` 失败 `COMPILE_ERROR`：agent 的 bootstrap 测试用固定 `refresh_user/refresh@example.com`，与现有 `test_auth_api.py` 的邮箱冲突；全量验收时 4 条 setup 错误（KeyError access_token），不是有效红。
+- `looksLikeSetupFailure` 增加 `ERROR at setup of`、`KeyError: 'access_token'`、`IntegrityError`、`UNIQUE constraint failed`、`Duplicate entry`。
+- planner/coder 提示：bootstrap 测试用户名/邮箱/ID 必须唯一，可带 runId/时间戳，不要复用固定账号。
+- 新增 test-quality 断言；247 tests pass、tsc clean。
+- 复跑同任务验证。

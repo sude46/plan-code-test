@@ -16,6 +16,14 @@ test("test-quality：SQL/登录 setup 错误不能当成有效红测试", () => 
     looksLikeSetupFailure("Status expected:<200> but was:<401>"),
     true,
   );
+  assert.equal(
+    looksLikeSetupFailure("ERROR at setup of TestX.test_y\nKeyError: 'access_token'"),
+    true,
+  );
+  assert.equal(
+    looksLikeSetupFailure("sqlalchemy.exc.IntegrityError: UNIQUE constraint failed: users.email"),
+    true,
+  );
 });
 
 test("test-quality：普通断言失败仍是有效红测试", () => {

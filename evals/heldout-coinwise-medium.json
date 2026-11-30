@@ -1,0 +1,23 @@
+{
+  "tasks": [
+    {
+      "id": "coinwise-report-freshness",
+      "repo": "${HOME}/coinwise-ai",
+      "task": "生成月度报告后，新增、修改或删除交易，再次查看报告仍然显示旧数字。期望：月报反映当前用户该月最新的收入、支出和结余；已删除交易不统计；现有测试不能回归。",
+      "verify": "cd backend && JWT_SECRET=test-jwt-secret-0123456789abcdef0123456789abcdef ENCRYPTION_KEY=test-encryption-key-0123456789abcdef DATA_ENCRYPTION_KEY=test-data-encryption-key-0123456789abcdef ${HOME}/coinwise-ai/backend/.venv/bin/python -m pytest -q tests/integration -k \"not dashboard\"",
+      "difficulty": "medium",
+      "exclude": [
+        ".git",
+        ".venv",
+        "__pycache__",
+        ".pytest_cache"
+      ],
+      "hidden": [
+        {
+          "from": "evals/coinwise/test_report_freshness_hidden.py",
+          "to": "backend/tests/integration/test_report_freshness_hidden.py"
+        }
+      ]
+    }
+  ]
+}

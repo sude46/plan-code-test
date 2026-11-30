@@ -5,7 +5,7 @@
  * 也会失败，这不是有效红。它们应判 INVALID_TEST，回 bootstrap 修测试。
  */
 const SETUP_FAILURE =
-  /BadSqlGrammar|bad SQL grammar|JdbcSQLSyntaxErrorException|SQLSyntaxErrorException|Syntax error in SQL statement|Status expected:<200> but was:<401>|401 Unauthorized/iu;
+  /BadSqlGrammar|bad SQL grammar|JdbcSQLSyntaxErrorException|SQLSyntaxErrorException|Syntax error in SQL statement|Status expected:<200> but was:<401>|401 Unauthorized|ERROR at setup of|KeyError: ['"]access_token['"]|IntegrityError|UNIQUE constraint failed|Duplicate entry/iu;
 
 export function looksLikeSetupFailure(output: string | undefined): boolean {
   if (output === undefined || output === "") return false;
