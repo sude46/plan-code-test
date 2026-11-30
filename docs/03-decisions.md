@@ -312,3 +312,8 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - 超过预算时 read_file 返回明确提示，要求直接 apply_edit/run_check 或只重读已读文件。
 - 与 D44 的跨 step read cache 配合，降低 creator-dm 这类“读仓库读到超时”的成本。
 - 本轮未跑 API。
+
+## D46. Python 嵌套 pyproject 的自检探测
+
+- `detectSelfCheckCommand` 增加 `backend/pyproject.toml`：返回 `cd backend && python3 -m compileall -q .`。
+- coinwise-ai 的 pyproject 在 `backend/` 下，原探测只认根目录，导致 Python 任务没有 self-check；这是 held-out 建任务时暴露的通用缺口。

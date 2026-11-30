@@ -29,6 +29,9 @@ export async function detectSelfCheckCommand(repoPath: string): Promise<string |
   if ((await read(join(repoPath, "tsconfig.json"))) !== undefined) {
     return "npx tsc --noEmit";
   }
+  if ((await read(join(repoPath, "backend", "pyproject.toml"))) !== undefined) {
+    return "cd backend && python3 -m compileall -q .";
+  }
   if ((await read(join(repoPath, "pyproject.toml"))) !== undefined) {
     return "python3 -m compileall -q agent ingest scripts api";
   }

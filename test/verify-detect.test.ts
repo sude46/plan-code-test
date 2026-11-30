@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -58,5 +58,13 @@ test("detectSelfCheckCommand：Java / TS / Python", async () => {
   await withDir(async (dir) => {
     await writeFile(join(dir, "pyproject.toml"), "[project]");
     assert.match((await detectSelfCheckCommand(dir)) ?? "", /compileall/);
+  });
+  await withDir(async (dir) => {
+    await mkdir(join(dir, "backend"), { recursive: true });
+    await writeFile(join(dir, "backend", "pyproject.toml"), "[project]");
+    assert.equal(
+      await detectSelfCheckCommand(dir),
+      "cd backend && python3 -m compileall -q .",
+    );
   });
 });
