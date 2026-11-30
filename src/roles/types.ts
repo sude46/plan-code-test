@@ -22,6 +22,8 @@ export interface PlannerInput {
   compaction?: boolean;
   /** 本次允许的最大步数，避免 planner 按过期默认值规划。 */
   maxSteps?: number;
+  /** 每次模型/工具调用前检查预算；超限抛 BudgetExceededError。 */
+  budget?: () => string | undefined;
 }
 
 export interface Planner {
@@ -49,6 +51,8 @@ export interface CoderInput {
   coderTools?: CoderTools;
   /** run 级只读缓存，跨 step 复用；apply_edit 后 runtime 会失效对应路径。 */
   readCache?: Map<string, string>;
+  /** 每次模型/工具调用前检查预算；超限抛 BudgetExceededError。 */
+  budget?: () => string | undefined;
   previousFailure?: {
     code: FailureCode;
     detail?: VerifyResult;

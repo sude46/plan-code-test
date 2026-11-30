@@ -976,6 +976,33 @@ test("OUTPUT_TOO_LARGE：失败原因回传 planner 后允许缩小编辑", asyn
   });
 });
 
+test("codeNode：BudgetExceededError 立即终止，不回 code 重试", async () => {
+  const { BudgetExceededError } = await import("../src/roles/budget.ts");
+  await withFixture(async ({ repo, root }) => {
+    const coder: Coder = {
+      async code() {
+        throw new BudgetExceededError("成本 5/5 元");
+      },
+    };
+    const result = await runTask({
+      task: "修复 add",
+      repoPath: repo,
+      mode: "isolated",
+      config: configFor(root),
+      planner: new ScriptedPlanner(() => PLAN),
+      coder,
+      tester: createCommandTester(),
+    });
+
+    assert.equal(result.verdict, "fail");
+    assert.equal(result.terminatedReason, "BUDGET_EXHAUSTED");
+    const events = await readEvents(result.runPath);
+    assert.equal(events.filter((event) => event.type === "retry").length, 0);
+    const finished = events.find((event) => event.type === "run_finished");
+    assert.match(String(finished?.data.message ?? ""), /成本 5\/5 元/);
+  });
+});
+
 test("codeNode：非 ToolError 不吞消息，写入 schema_violation", async () => {
   await withFixture(async ({ repo, root }) => {
     const coder: Coder = {

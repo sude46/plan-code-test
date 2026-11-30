@@ -21,6 +21,8 @@ import { findSymbols } from "../context/signatures.ts";
 import { renderArtifactIndex } from "../context/artifacts.ts";
 import { renderSchemaIndex } from "../context/schema.ts";
 import { ReadBudget } from "../context/read-budget.ts";
+import { BudgetExceededError, assertBudget } from "./budget.ts";
+import { withModelRetry } from "./retry.ts";
 import type { Coder, CoderInput, CoderSession, Planner, PlannerInput } from "./types.ts";
 
 const MAX_STRUCTURED_RETRIES = 2;
@@ -68,9 +70,11 @@ async function investigate(
   input: PlannerInput,
 ): Promise<string> {
   if (input.inventory.files.length === 0) return "";
+  assertBudget(input.budget);
   const files = input.inventory.files.map((file) => file.path);
   let toolCalls = 0;
   const guard = <T>(fn: () => Promise<T>): Promise<T | string> => {
+    assertBudget(input.budget);
     if (toolCalls >= 6) return Promise.resolve("工具调用次数已达上限（6）");
     toolCalls += 1;
     return fn();
@@ -139,14 +143,17 @@ async function investigate(
     const toolModel: ModelConfig = { ...model, thinking: false, reasoningEffort: undefined };
     const chat = makeChat(toolModel, apiKey, false);
     const agent = createReactAgent({ llm: chat, tools: [readFile, listFiles, grep, findSymbol] });
-    const result = await agent.invoke({
-      messages: [
-        new SystemMessage(
-          "你是仓库调查器。只用只读工具；不要修改任何文件。最多 6 次工具调用。只输出调查笔记。",
-        ),
-        new HumanMessage(buildInvestigationPrompt(input)),
-      ],
-    });
+    const result = await withModelRetry(() =>
+      agent.invoke({
+        messages: [
+          new SystemMessage(
+            "你是仓库调查器。只用只读工具；不要修改任何文件。最多 6 次工具调用。只输出调查笔记。",
+          ),
+          new HumanMessage(buildInvestigationPrompt(input)),
+        ],
+      }),
+      { beforeAttempt: () => assertBudget(input.budget) },
+    );
     const messages = (result as { messages?: unknown[] }).messages ?? [];
     for (const message of messages) {
       if ((message as { usage_metadata?: unknown }).usage_metadata !== undefined) {
@@ -154,7 +161,8 @@ async function investigate(
       }
     }
     return textOf(messages.at(-1)).slice(0, 5000);
-  } catch {
+  } catch (error) {
+    if (error instanceof BudgetExceededError) throw error;
     // 调查是增强项；模型/工具不可用时退回静态 inventory，不阻断 run。
     return "";
   }
@@ -187,9 +195,10 @@ function createPlanner(model: ModelConfig, apiKey: string | undefined): Planner 
       const chat = makeChat(model, apiKey, true);
       const system = buildPlannerSystemPrompt(input.maxSteps);
       const user = buildPlannerPrompt(input, investigation);
+      assertBudget(input.budget);
       return invokeStructured(chat, system, user, {
         parse: (value: unknown) => planSchema.parse(sanitizePlan(value)),
-      }, model.model ?? "unknown");
+      }, model.model ?? "unknown", () => assertBudget(input.budget));
     },
   };
 }
@@ -252,7 +261,9 @@ export function buildToolCoderPrompt(input: CoderInput, observation?: string): s
 
 function createCoder(model: ModelConfig, apiKey: string | undefined): Coder {
   const run = async (input: CoderInput, observation?: string): Promise<CodeResult> => {
+      assertBudget(input.budget);
       const readPhase = await runReadPhase(model, apiKey, input);
+      assertBudget(input.budget);
       const chat = makeChat(model, apiKey, true);
       const system = [
         "你是编码器。只输出一个 JSON 对象，不要解释，不要 Markdown。",
@@ -272,7 +283,13 @@ function createCoder(model: ModelConfig, apiKey: string | undefined): Coder {
       const withObservation = observation === undefined
         ? user
         : `${user}\n\n上一轮目标检查失败，输出如下（只修这个问题，不要重写已正确部分）：\n${truncate(observation, 2000)}`;
-      return invokeCodeResult(chat, system, withObservation, model.model ?? "unknown");
+      return invokeCodeResult(
+        chat,
+        system,
+        withObservation,
+        model.model ?? "unknown",
+        () => assertBudget(input.budget),
+      );
   };
   const legacyTurn = async (
     input: CoderInput,
@@ -300,6 +317,7 @@ function createCoder(model: ModelConfig, apiKey: string | undefined): Coder {
       return legacyTurn(input, observation);
     };
     if (coderTools === undefined) return fallback();
+    assertBudget(input.budget);
 
     // 工具历史会整段回传，调用越多成本近似平方增长；28 足够覆盖探索+修改。
     const MAX_TOOL_CALLS = 28;
@@ -315,6 +333,8 @@ function createCoder(model: ModelConfig, apiKey: string | undefined): Coder {
       target: string,
       fn: () => Promise<T>,
     ): Promise<T | string> => {
+      // run 预算优先于工具预算：超限直接抛出，不再多调一次模型。
+      assertBudget(input.budget);
       if (budgetExhausted || toolCalls >= MAX_TOOL_CALLS) {
         if (!budgetExhausted) {
           budgetExhausted = true;
@@ -528,23 +548,32 @@ function createCoder(model: ModelConfig, apiKey: string | undefined): Coder {
         tools: [readFile, listFiles, grep, findSymbol, applyEdit, runCheck, authorize],
         messageModifier: (messages) => trimAgentHistory(messages, 14),
       });
-      const result = await agent.invoke(
-        {
-          messages: [
-            new SystemMessage(
-              "你是编码器。用工具读、查、改、跑目标测试；不要修改未授权文件或测试文件。最多 28 次工具调用；read_file 默认 200 行/6000 字符，优先 grep/find_symbol，避免重复读整文件或重复 grep。只读工具最多 12 次，之后必须 apply_edit。append 只能用于本次 run 新建的文件；已存在文件用 replace（oldText 精确匹配）。单次 newText ≤ 6000 字符。最后只输出 JSON：{\"done\":true} 或 {\"needMoreInfo\":\"...\"}。",
-            ),
-            new HumanMessage(buildToolCoderPrompt(input, observation)),
-          ],
-        },
-        // 每次工具调用约消耗 2 个 superstep；recursionLimit 必须大于工具预算。
-        { recursionLimit: 90 },
+      assertBudget(input.budget);
+      const result = await withModelRetry(() =>
+        agent.invoke(
+          {
+            messages: [
+              new SystemMessage(
+                "你是编码器。用工具读、查、改、跑目标测试；不要修改未授权文件或测试文件。最多 28 次工具调用；read_file 默认 200 行/6000 字符，优先 grep/find_symbol，避免重复读整文件或重复 grep。只读工具最多 12 次，之后必须 apply_edit。append 只能用于本次 run 新建的文件；已存在文件用 replace（oldText 精确匹配）。单次 newText ≤ 6000 字符。最后只输出 JSON：{\"done\":true} 或 {\"needMoreInfo\":\"...\"}。",
+              ),
+              new HumanMessage(buildToolCoderPrompt(input, observation)),
+            ],
+          },
+          // 每次工具调用约消耗 2 个 superstep；recursionLimit 必须大于工具预算。
+          { recursionLimit: 90 },
+        ),
+        { beforeAttempt: () => assertBudget(input.budget) },
       );
       const messages = (result as { messages?: unknown[] }).messages ?? [];
       for (const message of messages) {
         if ((message as { usage_metadata?: unknown }).usage_metadata !== undefined) {
           recordUsage(message, model.model ?? "unknown");
         }
+      }
+      const stop = input.budget?.();
+      if (stop !== undefined && stop !== "") {
+        if (appliedEdits > 0) return { edits: [], done: true };
+        throw new BudgetExceededError(stop);
       }
       if (budgetExhausted) {
         // 预算耗尽不是业务 needMoreInfo：改过文件就交给 harness 验收，
@@ -566,7 +595,11 @@ function createCoder(model: ModelConfig, apiKey: string | undefined): Coder {
       }
       if (appliedEdits === 0) return fallback();
       return { edits: [], done: true };
-    } catch {
+    } catch (error) {
+      if (error instanceof BudgetExceededError) {
+        if (appliedEdits > 0) return { edits: [], done: true };
+        throw error;
+      }
       // 工具循环失败：没改过文件就退回旧的结构化路径；改过则交给 harness 验收。
       if (appliedEdits === 0) return fallback();
       return { edits: [], done: true };
@@ -604,6 +637,7 @@ async function runReadPhase(
   input: CoderInput,
 ): Promise<ReadPhaseResult> {
   if (model.tools !== true) return { summary: "（未启用读工具）", files: [] };
+  assertBudget(input.budget);
 
   const reads: string[] = [];
   const readsByTool = {
@@ -618,6 +652,7 @@ async function runReadPhase(
   const MAX_READ_CALLS = 8;
   let toolCalls = 0;
   const guard = <T>(fn: () => Promise<T>): Promise<T | string> => {
+    assertBudget(input.budget);
     if (toolCalls >= MAX_READ_CALLS) {
       return Promise.resolve(`工具调用次数已达上限（${MAX_READ_CALLS}），请直接给代码`);
     }
@@ -685,20 +720,24 @@ async function runReadPhase(
   const agent = createReactAgent({ llm: chat, tools: [readFile, listFiles, grep, findSymbol] });
   let messages: unknown[] = [];
   try {
-    const result = await agent.invoke(
-      {
-        messages: [
-          new SystemMessage(
-            `你可以用只读工具查看仓库。最多 ${MAX_READ_CALLS} 次工具调用；不要修改任何文件。写代码前先用 find_symbol 确认相关方法/构造器签名。`,
-          ),
-          new HumanMessage(buildReadPrompt(input)),
-        ],
-      },
-      // 每次工具调用约 2 个 superstep；调查阶段失败不能拖死整个 coder。
-      { recursionLimit: MAX_READ_CALLS * 2 + 10 },
+    const result = await withModelRetry(() =>
+      agent.invoke(
+        {
+          messages: [
+            new SystemMessage(
+              `你可以用只读工具查看仓库。最多 ${MAX_READ_CALLS} 次工具调用；不要修改任何文件。写代码前先用 find_symbol 确认相关方法/构造器签名。`,
+            ),
+            new HumanMessage(buildReadPrompt(input)),
+          ],
+        },
+        // 每次工具调用约 2 个 superstep；调查阶段失败不能拖死整个 coder。
+        { recursionLimit: MAX_READ_CALLS * 2 + 10 },
+      ),
+      { beforeAttempt: () => assertBudget(input.budget) },
     );
     messages = (result as { messages?: unknown[] }).messages ?? [];
-  } catch {
+  } catch (error) {
+    if (error instanceof BudgetExceededError) throw error;
     // 只读调查是可选增强：失败就跳过，阶段 2 仍然可以基于 inventory/工具循环编码。
   }
   for (const message of messages) {
@@ -706,6 +745,7 @@ async function runReadPhase(
       recordUsage(message, model.model ?? "unknown");
     }
   }
+  assertBudget(input.budget);
   const last = messages.at(-1);
   const summary = textOf(last).slice(0, 4000);
 
@@ -918,11 +958,21 @@ async function buildCoderPrompt(input: CoderInput, readPhase: ReadPhaseResult): 
   return parts.join("\n\n");
 }
 
-async function invokeCodeResult(chat: ChatOpenAI, system: string, user: string, modelName: string): Promise<CodeResult> {
+async function invokeCodeResult(
+  chat: ChatOpenAI,
+  system: string,
+  user: string,
+  modelName: string,
+  beforeCall?: () => void,
+): Promise<CodeResult> {
   let lastError = "";
   for (let attempt = 0; attempt <= MAX_STRUCTURED_RETRIES; attempt += 1) {
+    beforeCall?.();
     const prompt = attempt === 0 ? user : `${user}\n\n上一次输出有问题：${lastError}\n请重新输出代码围栏。`;
-    const response = await chat.invoke([new SystemMessage(system), new HumanMessage(prompt)]);
+    const response = await withModelRetry(
+      () => chat.invoke([new SystemMessage(system), new HumanMessage(prompt)]),
+      beforeCall === undefined ? {} : { beforeAttempt: beforeCall },
+    );
     recordUsage(response, modelName);
     const text = textOf(response);
     try {
@@ -955,15 +1005,20 @@ async function invokeStructured<T>(
   user: string,
   schema: { parse: (value: unknown) => T },
   modelName: string,
+  beforeCall?: () => void,
 ): Promise<T> {
   let lastError = "";
   let lastText = "";
   for (let attempt = 0; attempt <= MAX_STRUCTURED_RETRIES; attempt += 1) {
+    beforeCall?.();
     const prompt =
       attempt === 0
         ? user
         : `${user}\n\n上一次输出不合 schema：${lastError}\n请重新输出完整 JSON。`;
-    const response = await chat.invoke([new SystemMessage(system), new HumanMessage(prompt)]);
+    const response = await withModelRetry(
+      () => chat.invoke([new SystemMessage(system), new HumanMessage(prompt)]),
+      beforeCall === undefined ? {} : { beforeAttempt: beforeCall },
+    );
     recordUsage(response, modelName);
     lastText = textOf(response);
     try {

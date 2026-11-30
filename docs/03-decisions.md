@@ -467,3 +467,14 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - bootstrap 测试不是代理断言：逐页跑 `parse_hero_html`，断言 16 页每页 ≥3 技能、`hero_<id>_skill_<n>` doc_id/source_url/text≥30 字/subject=cname、basic 无“暂未收录”、`build_docs` 幂等。隐藏测试 24 项全过。
 - 对比无 bootstrap 版本：计划 6 步、cost 1.7676；B0 多 1 步/0.8849 元，换来真实行为检查，值得。
 - 仍未验证 defect/遗漏类任务；下一步找一个基线绿但未覆盖的真实缺陷，确认 B0 同样触发。
+
+## D65. 预算/超时硬闸 + 429/5xx 重试
+
+- 新增 `src/roles/budget.ts`：`budgetReason` 检查 calls/cost/elapsed，`assertBudget` 超限抛 `BudgetExceededError`（code=BUDGET_EXHAUSTED）。
+- 新增 `src/roles/retry.ts`：只按 HTTP 状态码 429/5xx 重试；400/401 不重试；每次尝试前可做预算检查。
+- `PlannerInput`/`CoderInput` 增加可选 `budget`；runtime 的 Context 持有 `budget`，在 planner.plan 与 coderInput 注入。
+- 检查点：planner 调查、只读阶段、tool loop 每次工具调用、每次模型尝试（含重试）、structured/code 输出重试。
+- 超限处理：codeNode/planNode 捕获 `BudgetExceededError` 立即 `failed(BUDGET_EXHAUSTED)`；不会回到 code 再烧一轮；run_finished 带原因。
+- 已落盘后超限：tool loop 返回 done 交给 harness 验收，不丢已有改动。
+- 新增 budget/retry/单元测试与 orchestrator“预算立即终止”测试；241 tests pass、tsc clean。
+- 未改失败码枚举；429/5xx 重试耗尽后仍按现有 catch 归类，后续单独做基础设施错误分类。

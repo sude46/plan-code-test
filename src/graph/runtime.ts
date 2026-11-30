@@ -28,6 +28,7 @@ import { ToolError, writeFileTool, type CreatedFiles } from "../tools/fs.ts";
 import { normalizeRelative } from "../tools/guard.ts";
 import { runScript } from "../tools/script.ts";
 import { resetUsage, usageSnapshot } from "../roles/usage.ts";
+import { BudgetExceededError, budgetReason } from "../roles/budget.ts";
 import { costCNY, usageCostCNY } from "../roles/pricing.ts";
 import { approveAuthorize } from "./authorize.ts";
 import {
@@ -119,6 +120,8 @@ interface Context {
   schemaIndex: string;
   /** 给 coder 直接看的输入工件画像（HTML/JSONL/CSV/JSON）。 */
   artifactIndex: string;
+  /** 每次模型/工具调用前的预算检查。 */
+  budget: () => string | undefined;
   /** run 级只读缓存：跨 step 复用，写文件/回滚时失效。 */
   readCache: Map<string, string>;
   /** 初始 inventory 的测试文件：bootstrap 包路径校验用（B）。 */
@@ -179,6 +182,7 @@ export async function runTask(input: RunTaskInput): Promise<RunResult> {
   }
 
   const h0 = await hashTestFiles(workspace.workPath);
+  const startedAt = Date.now();
   const ctx: Context = {
     input,
     workspace,
@@ -189,12 +193,21 @@ export async function runTask(input: RunTaskInput): Promise<RunResult> {
       maxReplans: input.config.limits.maxReplans,
     },
     verifyCommand: input.config.verify.command,
-    startedAt: Date.now(),
+    startedAt,
     tracking: { created: new Set(), hashes: new Map() },
     repoFiles: inventory.files.map((file) => file.path),
     fileList: inventory.files.map((file) => file.path),
     schemaIndex: "",
     artifactIndex: renderArtifactIndex(inventory.artifacts ?? []),
+    budget: () =>
+      budgetReason(
+        {
+          calls: usageSnapshot().calls,
+          costCNY: usageCostCNY(usageSnapshot()),
+          elapsedMs: Date.now() - startedAt,
+        },
+        input.config.limits,
+      ),
     readCache: new Map(),
     inventoryTestFiles: [...inventory.testFiles],
     constraints: [],
@@ -325,11 +338,18 @@ async function planNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
         completed: ctx.completed,
         compaction,
         maxSteps: ctx.input.config.limits.maxSteps,
+        budget: ctx.budget,
         failure: failure
           ? { code: failure.code, summary: failure.message }
           : undefined,
       });
     } catch (error) {
+      if (error instanceof BudgetExceededError) {
+        return failed(
+          { ...run, lastFailure: { code: "BUDGET_EXHAUSTED", message: error.message } },
+          "BUDGET_EXHAUSTED",
+        );
+      }
       await ctx.emit("schema_violation", {
         phase: "plan",
         message: error instanceof Error ? error.message : String(error),
@@ -486,14 +506,12 @@ async function codeNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
   const stepsRun = state.stepsRun + 1;
 
   if (stepsRun > ctx.input.config.limits.maxSteps) return failed(run, "BUDGET_EXHAUSTED");
-  if (usageSnapshot().calls >= ctx.input.config.limits.maxModelCalls) {
-    return failed(run, "BUDGET_EXHAUSTED");
-  }
-  if (usageCostCNY(usageSnapshot()) >= ctx.input.config.limits.maxCostPerRun) {
-    return failed(run, "BUDGET_EXHAUSTED");
-  }
-  if (Date.now() - ctx.startedAt > ctx.input.config.limits.timeoutMs) {
-    return failed(run, "BUDGET_EXHAUSTED");
+  const budgetStop = ctx.budget();
+  if (budgetStop !== undefined) {
+    return failed(
+      { ...run, lastFailure: { code: "BUDGET_EXHAUSTED", message: budgetStop } },
+      "BUDGET_EXHAUSTED",
+    );
   }
 
   const step = run.plan[run.cursor];
@@ -650,6 +668,7 @@ async function codeNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
       bootstrapTemplate,
       schemaIndex: ctx.schemaIndex,
       dataIndex: ctx.artifactIndex,
+      budget: ctx.budget,
       coderTools,
       readCache: ctx.readCache,
       isContinuation: run.plan
@@ -788,7 +807,12 @@ async function codeNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
       }
     }
   } catch (error) {
-    codeFailure = error instanceof ToolError ? error.code : "SCHEMA_VIOLATION";
+    codeFailure =
+      error instanceof ToolError
+        ? error.code
+        : error instanceof BudgetExceededError
+          ? "BUDGET_EXHAUSTED"
+          : "SCHEMA_VIOLATION";
     const message = error instanceof Error ? error.message : String(error);
     await ctx.emit("schema_violation", {
       stepId: step.id,
@@ -805,6 +829,8 @@ async function codeNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
     ctx.tracking.created = trackingBefore.created;
     ctx.tracking.hashes = trackingBefore.hashes;
     ctx.readCache.clear();
+    // 预算耗尽必须立即终止：不能回到 code 再烧一轮。
+    if (codeFailure === "BUDGET_EXHAUSTED") return failed(run, codeFailure);
     if (codeFailure === "OUTPUT_TOO_LARGE") {
       run = {
         ...run,
