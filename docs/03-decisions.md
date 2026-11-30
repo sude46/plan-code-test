@@ -246,3 +246,11 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - bootstrap 红-绿新增 setup 质量判断：`bad SQL grammar` / `SQLSyntaxErrorException` / `401` 等属于测试 setup 失败，判 `INVALID_TEST`，回同一步修测试，不能当成有效红。普通断言失败不受影响。
 - `Inventory.schemas` 收集 `db/migration/*.sql`、`schema*.sql`、`application-test.y*ml`；SQL 生成 `table(col, col, ...)` 摘要。planner 的 Repo Intelligence 最前面放 Schema/DDL 索引，coder 读提示列出 schema 路径，并在系统提示里要求写 SQL 前先读 migration/test config。
 - `src/protocol/schema.ts` 未改。
+
+## D37. 让 agent 自己解决的前置条件（知识、诊断、预算、提示）
+
+- coder 直接拿到 schema/DDL 摘要：`Context.schemaIndex` 由 `renderSchemaIndex` 生成，进入 `CoderInput.schemaIndex` 和 coder 提示；不再只给 schema 路径。
+- `run_finished` 增加 `message`，`needMoreInfo` 的具体原因可回放；不再只剩 `INFO_INSUFFICIENT`。
+- plan_guard 增加独立免费重试（最多 2 次），不消耗内容 `replans`；路径写错不再吃掉唯一的 replan。replan 事件带 `free: true`。
+- coder 提示明确：API/签名/表结构/测试脚手架用 `find_symbol`/`read_file`/`grep` 自己查，不要用 `needMoreInfo`；bootstrap 只测任务要求的新行为。
+- 未改 `src/protocol/schema.ts`；真正的 coder 直接 edit/test tool loop 仍留到下一个架构切片。

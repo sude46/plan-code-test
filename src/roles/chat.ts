@@ -18,6 +18,7 @@ import { recordUsage } from "./usage.ts";
 import { listFilesTool, readFileTool, grepTool } from "../tools/fs.ts";
 import { isTestFile } from "../tools/guard.ts";
 import { findSymbols } from "../context/signatures.ts";
+import { renderSchemaIndex } from "../context/schema.ts";
 import type { Coder, CoderInput, Planner, PlannerInput } from "./types.ts";
 
 const MAX_STRUCTURED_RETRIES = 2;
@@ -194,8 +195,9 @@ function createCoder(model: ModelConfig, apiKey: string | undefined): Coder {
         "bootstrap 步骤只能 create 新测试文件；feature/verify 阶段的测试文件只读，不要尝试 replace 它们。",
         "bootstrap 测试必须断言当前尚未实现的行为，并且必须在现有代码上失败（红）；只断言现状的测试会被判 INVALID_TEST。",
         "bootstrap 测试优先用 service/repository API；必须写 SQL 时先读 db/migration 和 src/test/resources，只使用已有列和项目 SQL 方言，不要发明列名/函数。",
+        "bootstrap 测试只覆盖任务要求的新行为，不要顺手锁定无关聚合/内部细节；测试应能在现有代码上因目标行为失败。",
         "文件未授权只能用 {\"authorize\":[\"路径\"]}（repo map 内、≤3、非测试文件）；禁止用 needMoreInfo 表达授权问题。",
-        "needMoreInfo 只用于业务信息缺失（例如表结构、接口契约），不要猜。",
+        "API/方法签名/表结构/测试脚手架可以用 find_symbol/read_file/grep 查到，不要用 needMoreInfo 表达；needMoreInfo 只用于业务规则/产品契约缺失。",
       ].join("\n");
       const user = await buildCoderPrompt(input, readPhase);
       const withObservation = observation === undefined
@@ -351,6 +353,7 @@ function buildReadPrompt(input: CoderInput): string {
       : "",
     "先读相关文件，确认要改的位置与当前内容。",
     "先确认要调用的方法/构造器签名（find_symbol），不要凭记忆猜参数。",
+    "API/schema 不确定时先 find_symbol/read_file/grep；这些能查到，不要用 needMoreInfo。",
   ]
     .filter((line) => line !== "")
     .join("\n");
@@ -390,23 +393,9 @@ export function renderRepoIntelligence(inventory: PlannerInput["inventory"]): st
   const lines: string[] = [];
 
   // DDL 放最前：写测试/SQL 时列名和方言是硬约束，不能被签名段落挤掉。
-  const ddl = inventory.schemas
-    .filter((schema) => schema.path.toLowerCase().endsWith(".sql"))
-    .map((schema) => schema.excerpt)
-    .join("; ");
-  if (ddl !== "") {
-    lines.push("Schema/DDL 索引（写 SQL/断言前先确认列与方言）：", truncate(ddl, 6000));
-  }
-  const configs = inventory.schemas.filter(
-    (schema) => !schema.path.toLowerCase().endsWith(".sql"),
-  );
-  if (configs.length > 0) {
-    lines.push("测试/运行配置：");
-    for (const config of configs.slice(0, 5)) {
-      lines.push(
-        `- ${config.path}: ${truncate(config.excerpt.replace(/\n/gu, " ; "), 800)}`,
-      );
-    }
+  const schemaIndex = renderSchemaIndex(inventory.schemas, 6000);
+  if (schemaIndex !== "") {
+    lines.push("Schema/DDL 索引（写 SQL/断言前先确认列与方言）：", schemaIndex);
   }
 
   const production = inventory.files
@@ -496,6 +485,12 @@ async function buildCoderPrompt(input: CoderInput, readPhase: ReadPhaseResult): 
         parts.push(`失败输出（截断）：\n${truncate(input.previousFailure.detail.output, 1500)}`);
       }
     }
+  }
+
+  if (input.schemaIndex !== undefined && input.schemaIndex !== "") {
+    parts.push(
+      `Schema/DDL 索引（写 SQL/断言前先确认列与方言；不要发明列名）：\n${truncate(input.schemaIndex, 5000)}`,
+    );
   }
 
   if (input.bootstrapTemplate !== undefined) {

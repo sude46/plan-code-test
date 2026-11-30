@@ -430,7 +430,7 @@ test("B：feature 文件不在 inventory → 进入 code 前立即 replan", asyn
     });
 
     assert.equal(result.verdict, "pass");
-    assert.equal(result.replans, 1);
+    assert.equal(result.replans, 0, "plan_guard 重试不应消耗内容 replan");
     assert.deepEqual(calls, ["step-1"], "坏计划不能进入 coder");
     assert.match(
       String(plannerInputs[1]?.failure?.summary ?? ""),
@@ -444,9 +444,111 @@ test("B：feature 文件不在 inventory → 进入 code 前立即 replan", asyn
       "应记录 plan_guard 校验失败",
     );
     assert.ok(
-      events.some((event) => event.type === "replan" && /ghost/.test(String(event.data.reason ?? ""))),
-      "应立即 replan",
+      events.some(
+        (event) =>
+          event.type === "replan" &&
+          event.data.free === true &&
+          /ghost/.test(String(event.data.reason ?? "")),
+      ),
+      "应立即免费 replan",
     );
+  });
+});
+
+test("Repo Intelligence：coder 直接拿到 migration DDL 摘要", async () => {
+  await withFixture(async ({ repo, root }) => {
+    await mkdir(join(repo, "backend/src/main/resources/db/migration"), { recursive: true });
+    await writeFile(
+      join(repo, "backend/src/main/resources/db/migration/V17__notifications.sql"),
+      [
+        "CREATE TABLE notification (",
+        "  id BIGINT NOT NULL,",
+        "  user_id BIGINT NOT NULL,",
+        "  type VARCHAR(16) NOT NULL,",
+        "  created_at TIMESTAMP(6) NOT NULL",
+        ");",
+      ].join("\n"),
+    );
+    await git(repo, "add", "-A");
+    await git(repo, "commit", "-m", "migration");
+
+    let schemaIndex = "";
+    const coder: Coder = {
+      async code(input: CoderInput) {
+        schemaIndex = input.schemaIndex ?? "";
+        return {
+          edits: [
+            { path: "src/math.ts", op: "replace", oldText: "a - b", newText: "a + b", reason: "fix" },
+          ],
+        };
+      },
+    };
+
+    const result = await runTask({
+      task: "add 2 + 3 应该等于 5",
+      repoPath: repo,
+      mode: "isolated",
+      config: configFor(root),
+      planner: new ScriptedPlanner([PLAN]),
+      coder,
+      tester: createCommandTester(),
+    });
+
+    assert.equal(result.verdict, "pass");
+    assert.match(schemaIndex, /notification\(id, user_id, type, created_at\)/);
+  });
+});
+
+test("needMoreInfo：终止原因写入 run_finished.message", async () => {
+  await withFixture(async ({ repo, root }) => {
+    const result = await runTask({
+      task: "add 2 + 3 应该等于 5",
+      repoPath: repo,
+      mode: "isolated",
+      config: configFor(root, { maxReplans: 0 }),
+      planner: new ScriptedPlanner([PLAN]),
+      coder: new ScriptedCoder({
+        "step-1": [{ edits: [], needMoreInfo: "缺少业务表结构说明" }],
+      }),
+      tester: createCommandTester(),
+    });
+
+    assert.equal(result.verdict, "fail");
+    assert.equal(result.terminatedReason, "INFO_INSUFFICIENT");
+    const events = await readEvents(result.runPath);
+    const finished = events.at(-1);
+    assert.equal(finished?.type, "run_finished");
+    assert.match(String(finished?.data.message ?? ""), /缺少业务表结构说明/);
+  });
+});
+
+test("plan_guard：最多免费重试 2 次，之后仍失败", async () => {
+  await withFixture(async ({ repo, root }) => {
+    let plannerCalls = 0;
+    const planner = new ScriptedPlanner(() => {
+      plannerCalls += 1;
+      return GHOST_PLAN;
+    });
+    const coder: Coder = {
+      async code(): Promise<never> {
+        throw new Error("坏计划不能进入 coder");
+      },
+    };
+
+    const result = await runTask({
+      task: "add 2 + 3 应该等于 5",
+      repoPath: repo,
+      mode: "isolated",
+      config: configFor(root, { maxReplans: 0 }),
+      planner,
+      coder,
+      tester: createCommandTester(),
+    });
+
+    assert.equal(result.verdict, "fail");
+    assert.equal(result.terminatedReason, "SCHEMA_VIOLATION");
+    assert.equal(plannerCalls, 3);
+    assert.equal(result.replans, 0);
   });
 });
 

@@ -47,6 +47,7 @@ import {
 import { inventoryOf, runRedCheck } from "./run-helpers.ts";
 import { looksLikeSetupFailure } from "./test-quality.ts";
 import { rankInventoryFromRepo } from "../context/relevance.ts";
+import { renderSchemaIndex } from "../context/schema.ts";
 import { findBootstrapTemplate } from "../context/template.ts";
 import { validatePlanFiles, validateStepFiles } from "./plan-guard.ts";
 
@@ -80,6 +81,9 @@ export interface RunResult {
 
 type NextAction = "plan" | "code" | "generate" | "test" | "done" | "failed";
 
+/** 计划路径写错时最多免费重试几次；不消耗内容 replan。 */
+const MAX_PLAN_GUARD_RETRIES = 2;
+
 const RunAnnotation = Annotation.Root({
   run: Annotation<RunState>(),
   next: Annotation<NextAction>(),
@@ -106,6 +110,8 @@ interface Context {
   repoFiles: readonly string[];
   /** planner 与 coder 共用的排序文件列表（A）。 */
   fileList: string[];
+  /** 给 coder 直接看的 schema/DDL 摘要。 */
+  schemaIndex: string;
   /** 初始 inventory 的测试文件：bootstrap 包路径校验用（B）。 */
   inventoryTestFiles: readonly string[];
   /** planner 给的全局约束，重试时必须原样带给 coder。 */
@@ -120,6 +126,8 @@ interface Context {
   extraAuthorized: Map<string, string[]>;
   /** 已经因 verify 失败回退过一次的 verify step；同一计划内不再回退第二次。 */
   verifyRetried: Set<string>;
+  /** plan_guard 的免费重试次数；不占内容 replan 预算。 */
+  planGuardRetries: number;
   emit: (type: EventType, data: Record<string, unknown>) => Promise<void>;
 }
 
@@ -168,6 +176,7 @@ export async function runTask(input: RunTaskInput): Promise<RunResult> {
     tracking: { created: new Set(), hashes: new Map() },
     repoFiles: inventory.files.map((file) => file.path),
     fileList: inventory.files.map((file) => file.path),
+    schemaIndex: "",
     inventoryTestFiles: [...inventory.testFiles],
     constraints: [],
     completed: [],
@@ -178,6 +187,7 @@ export async function runTask(input: RunTaskInput): Promise<RunResult> {
     lastNeedMoreInfo: "",
     extraAuthorized: new Map(),
     verifyRetried: new Set(),
+    planGuardRetries: 0,
     emit,
   };
 
@@ -207,6 +217,7 @@ export async function runTask(input: RunTaskInput): Promise<RunResult> {
     attempts: run.attempts,
     replans: run.replans,
     reason: run.terminatedReason ?? null,
+    message: run.lastFailure?.message ?? null,
     warnings,
     usage,
     costCNY: Number(cost.toFixed(4)),
@@ -285,6 +296,7 @@ async function planNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
       const ranked = await rankInventoryFromRepo(ctx.workspace.workPath, inventory, ctx.input.task);
       // planner 与 coder 共用这一份顺序，不再各自按字母序截断。
       ctx.fileList = ranked.files.map((file) => file.path);
+      ctx.schemaIndex = renderSchemaIndex(ranked.schemas, 6000);
       plan = await ctx.input.planner.plan({
         task: ctx.input.task,
         repoPath: ctx.workspace.workPath,
@@ -304,7 +316,10 @@ async function planNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
 
     // B：整份计划先校验文件，坏计划不执行任何一步。
     const check = validatePlanFiles(plan, ctx.repoFiles, ctx.inventoryTestFiles);
-    if (check.ok) break;
+    if (check.ok) {
+      ctx.planGuardRetries = 0;
+      break;
+    }
 
     await ctx.emit("schema_violation", {
       phase: "plan_guard",
@@ -312,6 +327,20 @@ async function planNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
       files: check.files,
       message: check.reason,
     });
+
+    // 路径写错属于计划校验问题，先给免费重试；不要吃掉内容 replan 预算。
+    if (ctx.planGuardRetries < MAX_PLAN_GUARD_RETRIES) {
+      ctx.planGuardRetries += 1;
+      failure = { code: "SCHEMA_VIOLATION", message: check.reason };
+      await ctx.emit("replan", {
+        code: "SCHEMA_VIOLATION",
+        replans: run.replans,
+        reason: check.reason,
+        free: true,
+      });
+      continue;
+    }
+
     if (run.replans >= ctx.limits.maxReplans) {
       return failed(run, "SCHEMA_VIOLATION");
     }
@@ -450,6 +479,7 @@ async function codeNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
       attempt: run.attempts,
       repoFiles: ctx.fileList,
       bootstrapTemplate,
+      schemaIndex: ctx.schemaIndex,
       isContinuation: run.plan
         .slice(0, run.cursor)
         .some((previous) => previous.files.some((file) => step.files.includes(file))),

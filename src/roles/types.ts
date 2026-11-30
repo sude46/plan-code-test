@@ -39,6 +39,8 @@ export interface CoderInput {
   repoFiles?: readonly string[];
   /** bootstrap 专用：同目录已有测试，作为登录/Actor/清理的模板。 */
   bootstrapTemplate?: BootstrapTemplate;
+  /** Repo Intelligence：migration DDL 摘要 + 测试配置，写 SQL 前直接可见。 */
+  schemaIndex?: string;
   previousFailure?: {
     code: FailureCode;
     detail?: VerifyResult;
