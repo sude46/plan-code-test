@@ -78,3 +78,13 @@ attempts=1, replans=0
 3.07 min, costCNY=1.7676
 65 条技能, docs 1280, 隐藏测试 24 项全过
 ```
+
+B0 后（planner 自己排 bootstrap）复跑：
+
+```text
+run 20261130-162959-4c5840
+attempts=1, replans=0
+costCNY=2.6525
+hasBootstrap=true, redGreen=1
+隐藏测试 24 项全过
+```
