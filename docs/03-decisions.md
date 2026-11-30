@@ -344,3 +344,11 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - `RunTaskInput.setup` 新增：在 work 副本创建后按 `{from,to}` 复制输入。
 - `runEval` 把已复制到 source 的 setup 文件（例如 `.gitignore` 忽略的 `data/raw/pages`）传给 runTask；`git clone` 不会带 ignored 文件，这是 T3 之前缺失 pages 的根因。
 - setup 在 inventory/planner 之前执行；新增 scripted 测试 `eval setup：输入在 isolated work 副本中可见`。
+
+## D51. generate 失败详情回传 planner + plan 事件记录 outputs
+
+- `generateNode` 失败时把 `runScript` 的 `detail` 写进 `lastFailure.message`；重规划 prompt 能看到越界路径/退出码，而不是只有 `SCRIPT_FAILED`。
+- planner prompt 在 `SCRIPT_FAILED` 时明确提示：generate 的 outputs 必须是脚本实际写出的文件路径，不能是目录。
+- `plan_proposed` 事件补充 `command`/`outputs`，便于回放诊断；不影响执行。
+- 新增 scripted 测试：output_denied → planner 收到 `data/result.json` 越界详情 → 修正 outputs → pass。
+- 这是 T3 首次失败的直接根因：实现脚本正确，但 outputs 漏写被回滚且 planner 拿不到失败详情。

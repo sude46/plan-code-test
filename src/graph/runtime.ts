@@ -388,7 +388,13 @@ async function planNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
     });
   }
   await ctx.emit("plan_proposed", {
-    steps: plan.steps.map((step) => ({ id: step.id, kind: step.kind, files: step.files })),
+    steps: plan.steps.map((step) => ({
+      id: step.id,
+      kind: step.kind,
+      files: step.files,
+      ...(step.command === undefined ? {} : { command: step.command }),
+      ...(step.outputs === undefined ? {} : { outputs: step.outputs }),
+    })),
     constraints: plan.constraints,
   });
 
@@ -862,7 +868,10 @@ async function generateNode(ctx: Context, state: GraphState): Promise<Partial<Gr
   if (result.ok) return { run, next: "test", attemptBase };
 
   await resetHard(ctx.workspace.workPath, attemptBase);
-  run = { ...run, lastFailure: { code: "SCRIPT_FAILED" } };
+  // 失败详情必须进 lastFailure：重规划时 planner 才能看到哪些路径越界、
+  // 命令退出码是什么；否则它只会重复同一份 outputs 再失败一次。
+  const detail = result.ok === false ? result.detail : undefined;
+  run = { ...run, lastFailure: { code: "SCRIPT_FAILED", message: detail } };
   if (step.network !== true && result.ok === false && result.reason === "network_isolation_unavailable") {
     return failed(run, "SCRIPT_FAILED");
   }
@@ -875,6 +884,7 @@ async function generateNode(ctx: Context, state: GraphState): Promise<Partial<Gr
       code: "SCRIPT_FAILED",
       attempt: run.attempts,
       max: 2,
+      message: detail ?? null,
     });
     return { run, next: "generate", attemptBase };
   }

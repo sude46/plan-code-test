@@ -772,6 +772,9 @@ export function buildPlannerPrompt(input: PlannerInput, investigation = ""): str
     ...(input.failure !== undefined
       ? [`- 上一轮失败：${input.failure.code}${input.failure.summary ? `（${input.failure.summary}）` : ""}`, input.failure.diff ? `- 失败时的 diff：\n${truncate(input.failure.diff, 3000)}` : ""]
       : []),
+    ...(input.failure?.code === "SCRIPT_FAILED"
+      ? ["- generate 失败时先看失败详情：把脚本实际写出的每个文件都补进该步 outputs，或让脚本只写 outputs 内的路径；outputs 必须是文件路径（不能是目录），不能包含测试文件。"]
+      : []),
     ...(input.compaction === true
       ? ["- 上一版计划超过步数上限，请合并步骤、压缩到上限内再输出。"]
       : []),

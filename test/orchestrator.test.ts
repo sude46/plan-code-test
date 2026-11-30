@@ -743,6 +743,91 @@ test("eval setup：输入在 isolated work 副本中可见", async () => {
   });
 });
 
+test("generate：output_denied 的越界路径回传 planner 并修正 outputs", async () => {
+  await withFixture(async ({ repo, root }) => {
+    const seen: PlannerInput[] = [];
+    const generate = (outputs: string[]) => ({
+      id: "gen",
+      kind: "generate" as const,
+      title: "生成数据",
+      files: [],
+      intent: "运行生成脚本",
+      estNewLines: 0,
+      command: ["node", "src/gen.mjs"],
+      outputs,
+    });
+    const verify = {
+      id: "verify",
+      kind: "verify" as const,
+      title: "验收",
+      files: [],
+      intent: "跑测试",
+      estNewLines: 0,
+    };
+    const planner = new ScriptedPlanner((input: PlannerInput) => {
+      seen.push(input);
+      const fixed = input.failure?.summary?.includes("data/result.json") === true;
+      return {
+        steps: fixed
+          ? [generate(["data/result.json"]), verify]
+          : [
+              {
+                id: "script",
+                kind: "feature" as const,
+                title: "写生成脚本",
+                files: ["src/gen.mjs", "src/math.ts"],
+                intent: "修复 add 并写脚本",
+                estNewLines: 20,
+              },
+              generate(["data/wrong.json"]),
+              verify,
+            ],
+        constraints: [],
+        assumptions: [],
+      };
+    });
+
+    const result = await runTask({
+      task: "修复 add 并生成 data/result.json",
+      repoPath: repo,
+      mode: "isolated",
+      allowUnisolated: true,
+      config: configFor(root),
+      planner,
+      coder: new ScriptedCoder({
+        script: [
+          {
+            edits: [
+              { path: "src/math.ts", op: "replace", oldText: "a - b", newText: "a + b", reason: "fix" },
+              {
+                path: "src/gen.mjs",
+                op: "create",
+                newText: [
+                  'import { mkdirSync, writeFileSync } from "node:fs";',
+                  'mkdirSync("data", { recursive: true });',
+                  'writeFileSync("data/result.json", "ok\\n");',
+                  "",
+                ].join("\n"),
+                reason: "gen",
+              },
+            ],
+          },
+        ],
+      }),
+      tester: createCommandTester(),
+    });
+
+    assert.equal(result.verdict, "pass");
+    assert.equal(seen.length, 2);
+    assert.match(seen[1]?.failure?.summary ?? "", /data\/result\.json/);
+
+    const events = await readEvents(result.runPath);
+    const runs = events.filter((event) => event.type === "script_run");
+    assert.ok(runs.some((event) => event.data.reason === "output_denied"));
+    assert.ok(runs.some((event) => event.data.reason === null));
+  });
+});
+
 test("plan_guard：feature 可在已有包下新建源码并落盘", async () => {
   await withFixture(async ({ repo, root }) => {
     const result = await runTask({
