@@ -1,18 +1,18 @@
 # 评测：命令与预期
 
-> 只收录**实际跑通**的命令与结果；跑不通的不写。数据截止 2026-11-29。
+> 只收录**实际跑通**的命令与结果；跑不通的不写。数据截止 2026-11-30。
 
 ## 0. 范围
 
 | 编号 | 来源 | 状态 |
 | :--- | :--- | :--- |
 | T1 | creator：竖屏浏览缺评论入口 | 基线不可自动化（前端无测试，`npm run build` 只证明能编译） |
-| T2 | creator：新增关注用户 | 基线已确认绿（`mvn test`），缺验收断言 |
+| T2 | creator：关注通知节流 | **已接入并跑通**（见 3.5） |
 | T3 | wzry-rag：16 个未收录新英雄补技能知识 | **已接入**，多轮重跑均失败（见 3.3） |
 | T4 | 玩具：off-by-one（clamp 边界） | **已接入并跑通** |
 | T5 | 玩具：同步改异步（loadConfig） | **已接入并跑通** |
 
-T1–T3 的仓库在 `/home/ubuntu/creator`、`/home/ubuntu/wzry-rag`，但验收命令与基线状态尚未确认，按 01-criteria「基线不明就能不开跑」暂不纳入。
+T1–T3 的仓库在 `/home/ubuntu/creator`、`/home/ubuntu/wzry-rag`。T2 已接入并跑通（见 3.5）；T1 仍不可自动化，T3 仍是边界（见 3.3/5）。
 
 ## 1. 自测
 
@@ -154,11 +154,39 @@ PCT_MAX_REPLANS=2 node src/cli.ts eval --task wzry-new-heroes \
 
 **结论**：换 pro 没有变好，且失败原因从“输出不出来”变成“拆步后步数超预算”。这说明瓶颈不在模型档位，而在 **`maxSteps=8` 与 skeleton+append 的步数不匹配**。按约定不继续加机制；如需验证 A，下一步只能把 `maxSteps` 临时调大重跑（实验配置），仍失败就按 `99` 记为真实边界。
 
+### 3.5 T2 creator-follow-throttle 最终结果（2026-11-30）
+
+```bash
+PCT_API_KEY_FILE_PLANNER=/home/ubuntu/.config/pct/deepseek.key \
+PCT_API_KEY_FILE_CODER=/home/ubuntu/.config/pct/deepseek.key \
+PATH="$HOME/.local/node/24/bin:$PATH" node src/cli.ts eval --task creator-follow-throttle
+```
+
+结果：
+
+```
+[eval] creator-follow-throttle: pass (run 20261130-101038-98547f)
+| creator-follow-throttle | pass | 验收通过 | 20261130-101038-98547f |
+成功率（总）：1/1
+成功率（medium）：1/1
+```
+
+run `20261130-101038-98547f`：
+
+- `attempts=1`、`replans=0`、`costCNY=2.2713`
+- `tool_call=69`、`edit_applied=8`、`self_check=8`
+- 计划：bootstrap 测试 → NotificationRepository/Mapper → NotificationService/FollowService → verify
+- coder 在 tool loop 里自己读 `FollowIntegrationTest`、`V17__notifications.sql`、Service/Mapper，自己 `apply_edit`，自己 `run_check`（step-3 直接跑全量 `mvn test` 并通过）
+- bootstrap 第一版测试用了 H2 不支持的 `DATE_SUB`，被 setup 失败守卫判 `INVALID_TEST`；第二版重写后通过
+- 最终隐藏断言通过
+
+**结论**：T2 真实 run 通过；这证明当前 harness + tool loop 能自己解决 T2 这一类真实任务，但不能外推到 T1/T3 或泛化能力。
+
 ## 4. 已知局限
 
-- 只覆盖两个玩具任务，**不能外推到跨模块任务**（01-criteria §5 的分层要求）。
+- T2 已跑通（3.5），但 T4/T5 是玩具任务、T1 不可自动化、T3 仍是边界；**不能外推到通用任务**（01-criteria §5 的分层要求）。
 - 同一任务重复跑会因模型非确定性出现不同结果；2026-11-29 曾出现两次真实失败（`TOOL_DENIED`、`INFO_INSUFFICIENT`），已通过 planner/coder 提示词约束修复，详见 `99-failure-case.md`。
-- 评测未统计 token/费用，仅记录 `attempts`/`replans`；成本采集是下一步。
+- 早期评测未统计 token/费用；T2 的 `run_finished` 已记录 `usage` 与 `costCNY`，后续 run 沿用。
 
 ## 5. T3 数据验证与最终状态（2026-11-29）
 
