@@ -15,7 +15,7 @@ const plan: Plan = {
 };
 
 const inventory = {
-  files: [{ path: "src/a.ts", lines: 1, symbols: ["a"], references: [] }],
+  files: [{ path: "src/a.ts", lines: 1, symbols: ["a"], references: [], signatures: [], testPatterns: [] }],
   truncated: false,
   testFiles: ["test/a.test.ts"],
   testFileCount: 1,

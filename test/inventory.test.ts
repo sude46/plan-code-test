@@ -52,6 +52,39 @@ test("inventory：文件带行数与顶层符号", async () => {
   });
 });
 
+test("inventory：签名与测试脚手架进入 InventoryFile", async () => {
+  await withRepo(async (repo) => {
+    await writeFile(
+      join(repo, "src", "ReviewService.java"),
+      [
+        "public class ReviewService {",
+        "  public ReviewService(Repo repo, Clock clock,",
+        "      NotificationService notifications) { }",
+        "  public CreatorVideo decide(Actor actor, long id, long round, ReviewDecision decision) { return null; }",
+        "}",
+      ].join("\n"),
+    );
+    await writeFile(
+      join(repo, "test", "review.test.ts"),
+      ['@BeforeEach void reset() {', '  database.update("DELETE FROM notification");', "}"].join("\n"),
+    );
+
+    const inventory = await buildInventory(repo);
+    const review = inventory.files.find((file) => file.path === "src/ReviewService.java");
+    assert.ok(review);
+    assert.ok(
+      review.signatures.some((line) =>
+        line.includes("decide(Actor actor, long id, long round, ReviewDecision decision)"),
+      ),
+      review.signatures.join("\n"),
+    );
+    const test = inventory.files.find((file) => file.path === "test/review.test.ts");
+    assert.ok(test);
+    assert.ok(test.testPatterns.some((line) => line.includes("@BeforeEach")));
+    assert.ok(test.testPatterns.some((line) => line.includes("DELETE FROM")));
+  });
+});
+
 test("inventory：构建配置与 verify 候选", async () => {
   await withRepo(async (repo) => {
     const inventory = await buildInventory(repo);

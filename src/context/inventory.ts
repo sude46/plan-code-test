@@ -8,6 +8,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 
 import { isTestFile } from "../tools/guard.ts";
+import { extractSignatures, extractTestPatterns } from "./signatures.ts";
 
 export interface InventoryFile {
   path: string;
@@ -16,6 +17,10 @@ export interface InventoryFile {
   symbols: string[];
   /** 引用了该文件（按文件名去扩展名匹配）的其他文件，最多 5 个。 */
   references: string[];
+  /** 方法/构造器签名（参数与返回类型），让 planner/coder 不用猜 API。 */
+  signatures: string[];
+  /** 测试文件里的登录/Actor/清理关键行。 */
+  testPatterns: string[];
 }
 
 export interface BuildConfig {
@@ -103,11 +108,18 @@ export async function buildInventory(
   const files: InventoryFile[] = [];
   for (const path of listed) {
     if (!scannedPaths.has(path)) {
-      files.push({ path, lines: 0, symbols: [], references: [] });
+      files.push({ path, lines: 0, symbols: [], references: [], signatures: [], testPatterns: [] });
       continue;
     }
     const scanned = await scanFile(join(repoPath, path), maxSymbolsPerFile);
-    files.push({ path, lines: scanned.lines, symbols: scanned.symbols, references: [] });
+    files.push({
+      path,
+      lines: scanned.lines,
+      symbols: scanned.symbols,
+      references: [],
+      signatures: scanned.signatures,
+      testPatterns: scanned.testPatterns,
+    });
   }
 
   await attachReferences(repoPath, files);
@@ -172,14 +184,16 @@ async function attachReferences(repoPath: string, files: InventoryFile[]): Promi
 async function scanFile(
   absPath: string,
   maxSymbols: number,
-): Promise<{ lines: number; symbols: string[] }> {
+): Promise<{ lines: number; symbols: string[]; signatures: string[]; testPatterns: string[] }> {
   let text: string;
   try {
     text = await readFile(absPath, "utf8");
   } catch {
-    return { lines: 0, symbols: [] };
+    return { lines: 0, symbols: [], signatures: [], testPatterns: [] };
   }
-  if (text.includes("\u0000")) return { lines: 0, symbols: [] };
+  if (text.includes("\u0000")) {
+    return { lines: 0, symbols: [], signatures: [], testPatterns: [] };
+  }
 
   const lines = text.split("\n");
   const lineCount = lines.length - (text.endsWith("\n") || text === "" ? 1 : 0);
@@ -193,7 +207,12 @@ async function scanFile(
       if (symbols.length >= maxSymbols) break;
     }
   }
-  return { lines: lineCount, symbols };
+  return {
+    lines: lineCount,
+    symbols,
+    signatures: extractSignatures(absPath, text),
+    testPatterns: extractTestPatterns(text),
+  };
 }
 
 async function readBuildConfigs(repoPath: string, maxLines: number): Promise<BuildConfig[]> {

@@ -16,6 +16,8 @@ import { codeResultSchema, planSchema } from "../protocol/schema.ts";
 import { parseCodeBlocks } from "../protocol/blocks.ts";
 import { recordUsage } from "./usage.ts";
 import { listFilesTool, readFileTool, grepTool } from "../tools/fs.ts";
+import { isTestFile } from "../tools/guard.ts";
+import { findSymbols } from "../context/signatures.ts";
 import type { Coder, CoderInput, Planner, PlannerInput } from "./types.ts";
 
 const MAX_STRUCTURED_RETRIES = 2;
@@ -165,11 +167,31 @@ async function runReadPhase(
     },
   );
 
+  const findSymbol = tool(
+    async (args: { query: string }) => guard(async () => {
+      const matches = await findSymbols(input.repoPath, input.repoFiles ?? [], args.query, 30);
+      return matches.length === 0
+        ? "（没有匹配的签名）"
+        : matches.map((match) => `${match.path}: ${match.signature}`).join("\n");
+    }),
+    {
+      name: "find_symbol",
+      description: "按类名/方法名查签名（参数、返回类型）；写代码前先确认 API，不要猜参数",
+      schema: {
+        type: "object",
+        properties: { query: { type: "string" } },
+        required: ["query"],
+      },
+    },
+  );
+
   const chat = makeChat(model, apiKey, false);
-  const agent = createReactAgent({ llm: chat, tools: [readFile, listFiles, grep] });
+  const agent = createReactAgent({ llm: chat, tools: [readFile, listFiles, grep, findSymbol] });
   const result = await agent.invoke({
     messages: [
-      new SystemMessage("你可以用只读工具查看仓库。最多 6 次工具调用；不要修改任何文件。"),
+      new SystemMessage(
+        "你可以用只读工具查看仓库。最多 6 次工具调用；不要修改任何文件。写代码前先用 find_symbol 确认相关方法/构造器签名。",
+      ),
       new HumanMessage(buildReadPrompt(input)),
     ],
   });
@@ -201,6 +223,7 @@ function buildReadPrompt(input: CoderInput): string {
       ? `上一次失败（${input.previousFailure.code}）：\n${input.previousFailure.diff ?? ""}`
       : "",
     "先读相关文件，确认要改的位置与当前内容。",
+    "先确认要调用的方法/构造器签名（find_symbol），不要凭记忆猜参数。",
   ]
     .filter((line) => line !== "")
     .join("\n");
@@ -235,6 +258,33 @@ export function formatFailures(
     .join("\n");
 }
 
+/** planner 的 Repo Intelligence：签名 + 调用方 + 测试脚手架。 */
+export function renderRepoIntelligence(inventory: PlannerInput["inventory"]): string {
+  const production = inventory.files
+    .filter((file) => !isTestFile(file.path) && file.signatures.length > 0)
+    .slice(0, 30);
+  const tests = inventory.files
+    .filter((file) => isTestFile(file.path) && file.testPatterns.length > 0)
+    .slice(0, 5);
+
+  const lines: string[] = [];
+  if (production.length > 0) {
+    lines.push("关键签名（参数/返回类型，写代码前先确认）：");
+    for (const file of production) {
+      const callers = file.references.slice(0, 3).join(", ");
+      const signatures = file.signatures.slice(0, 3).join(" ; ");
+      lines.push(`- ${file.path}${callers ? ` (callers: ${callers})` : ""}: ${signatures}`);
+    }
+  }
+  if (tests.length > 0) {
+    lines.push("测试脚手架（登录/Actor/清理）：");
+    for (const file of tests) {
+      lines.push(`- ${file.path}: ${file.testPatterns.slice(0, 3).join(" ; ")}`);
+    }
+  }
+  return truncate(lines.join("\n"), 6000);
+}
+
 function renderFileList(inventory: PlannerInput["inventory"]): string {
   const lines = inventory.files.slice(0, 200).map((file) => {
     const symbols = file.symbols.slice(0, 8).join(", ");
@@ -247,6 +297,7 @@ function renderFileList(inventory: PlannerInput["inventory"]): string {
 }
 
 function buildPlannerPrompt(input: PlannerInput): string {
+  const intelligence = renderRepoIntelligence(input.inventory);
   return [
     `任务：${input.task}`,
     "",
@@ -255,6 +306,7 @@ function buildPlannerPrompt(input: PlannerInput): string {
     `- verify 候选：${input.inventory.verifyCandidates.join(" | ") || "（无）"}`,
     `- 测试文件：${input.inventory.testFiles.slice(0, 50).join(", ") || "（无）"}`,
     `- 文件清单（路径 | 行数 | 顶层符号）：\n${renderFileList(input.inventory)}`,
+    ...(intelligence === "" ? [] : [`- Repo Intelligence：\n${intelligence}`]),
     `- 构建配置：${input.inventory.buildConfigs.map((config) => config.path).join(", ") || "（无）"}`,
     ...(input.failure !== undefined
       ? [`- 上一轮失败：${input.failure.code}${input.failure.summary ? `（${input.failure.summary}）` : ""}`, input.failure.diff ? `- 失败时的 diff：\n${truncate(input.failure.diff, 3000)}` : ""]

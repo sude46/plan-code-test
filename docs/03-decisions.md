@@ -216,3 +216,10 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - 新增 `Context.completedSteps/completedIds`：bootstrap、跳验收的中间 feature、完整验收通过的步骤都会记住。重规划时把已完成步骤作为前缀冻结进 `run.plan`，`cursor` 从新步骤开始；planner 若复用已完成步的 id，新步加 `-replan` 后缀而不是被丢掉。
 - 新增 `src/context/template.ts`：bootstrap 步骤自动从**同目录**已有测试里选模板，按目标测试名 token、任务关键词、`@BeforeEach`/Actor/cleanup 信号排序；不跨包，不读 evals/隐藏测试，不硬编码具体测试类名。
 - `CoderInput.bootstrapTemplate` 是内部可选字段（非 `protocol/schema.ts` 协议字段）；runtime 注入，chat coder 在提示词里加“复用登录/Actor/清理，只参考结构，不照抄断言”。
+
+## D33. Repo Intelligence v1：签名 / 调用方 / 测试脚手架
+
+- `InventoryFile` 增加 `signatures`（方法/构造器参数与返回类型）和 `testPatterns`（`@BeforeEach`、Actor、DELETE FROM、login 等关键行）。Java/TS/Python/Go 用静态规则粗提取，多行参数会合并；不追求编译器级准确。
+- planner 提示新增 `renderRepoIntelligence`：按相关性取最多 30 个非测试文件的签名，附 `references` 调用方；再取最多 5 个测试文件的脚手架行。上限 6000 字符。
+- coder 读阶段新增只读工具 `find_symbol(query)`：按方法名查签名，传类名返回该类的全部方法；写代码前先确认 API，不再靠猜 `ReviewService.approve` 这种不存在的签名。工具走现有只读工具预算与 guard。
+- 这是能力型改动，不针对 T2 领域词；`src/protocol/schema.ts` 未改。

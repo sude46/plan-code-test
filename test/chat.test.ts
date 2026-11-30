@@ -36,6 +36,40 @@ test("sanitizePlan：清掉非 generate 步骤里的空 command/outputs", async 
   assert.equal("command" in cleaned.steps[0]!, false);
 });
 
+test("renderRepoIntelligence：签名、调用方、测试脚手架进入 planner 文本", async () => {
+  const { renderRepoIntelligence } = await import("../src/roles/chat.ts");
+  const text = renderRepoIntelligence({
+    files: [
+      {
+        path: "src/review.ts",
+        lines: 10,
+        symbols: ["decide"],
+        references: ["test/review.test.ts"],
+        signatures: ["export function decide(id: number): boolean"],
+        testPatterns: [],
+      },
+      {
+        path: "test/review.test.ts",
+        lines: 10,
+        symbols: [],
+        references: [],
+        signatures: [],
+        testPatterns: ["@BeforeEach setUp"],
+      },
+    ],
+    truncated: false,
+    testFiles: ["test/review.test.ts"],
+    testFileCount: 1,
+    hasTests: true,
+    buildConfigs: [],
+    verifyCandidates: [],
+    totals: { files: 2, scanned: 2, tokensEstimate: 0 },
+  });
+  assert.match(text, /decide\(id: number\): boolean/);
+  assert.match(text, /callers: test\/review\.test\.ts/);
+  assert.match(text, /@BeforeEach/);
+});
+
 test("formatFailures：把断言消息一起回传", async () => {
   const { formatFailures } = await import("../src/roles/chat.ts");
   const text = formatFailures([
