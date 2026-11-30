@@ -227,3 +227,25 @@ FollowNotificationThrottleTest.java:[57,45] cannot find symbol
 计划 3 步，窗口固定 10 分钟；第一次重规划的原因是测试用 H2 `DATEADD` 模拟时间、实现打算用内存时间戳，二者不一致。之后 coder 连续 3 次输出不合法（没有产出可应用的 edits），终止。
 
 **含义**：协议自锁（授权、bootstrap 坏测试、测试只读）已修；当前失败回到“模型输出稳定性”——同一任务的结构化输出连续失败。这属于能力边界，不再加机制。
+
+## creator-dm held-out 诊断（2026-11-30）
+
+`creator-dm` 是未参与 T2 调参的真实新功能任务。连续 5 次真实 run 都没有 pass，但每次失败都暴露并修掉了一个通用缺口；成本合计约 16.87 元。
+
+| # | run | 结果 | 直接原因 | 对应修复 |
+| --- | --- | --- | --- | --- |
+| 1 | `runs/20261130-104333-afdb31` | `SCHEMA_VIOLATION` | bootstrap 新测试包 `com/creator/message`、feature 新源码/迁移被 plan_guard 拒绝 | D40：允许已有包下的新源码/新测试包 |
+| 2 | `runs/20261130-105728-ad4f74` | `BUDGET_EXHAUSTED` | planner 产出 9 步，超过 `maxSteps=8` | D41：超步数先免费 compaction |
+| 3 | `runs/20261130-110412-8c65bb` | `BUDGET_EXHAUSTED` | 62 次模型调用撞到 `maxModelCalls=60`；bootstrap 测试引用尚不存在的新类 | D42：`maxModelCalls=120` + skeleton-first |
+| 4 | `runs/20261130-111433-dc4b01` | `INFO_INSUFFICIENT` | 新表外键导致其他测试 `DELETE FROM user_account` 失败；coder 想改 run 新建的 migration，但 authorize 只认初始 inventory | D43：authorize 允许 `tracking.created` |
+| 5 | `runs/20261130-113213-693ad4` | `BUDGET_EXHAUSTED` | 实际耗时 615 秒，超过 `timeoutMs=600000`；step-1 已 pass，step-2 未开始 | 未修：任务级 timeout / tool loop 成本 |
+
+第 5 次的关键数字：
+
+- `tool_call=155`、`edit_applied=20`、`usage.calls=87`
+- `inputTokens=1178944`、`costCNY=4.0644`
+- start `03:32:13Z`，finish `03:42:28Z`，elapsed `615381ms`
+
+**结论**：agent 已经能自己建迁移、domain、mapper、repository、service、测试，并让 step-1 pass；最后不是语义失败，而是 10 分钟总超时和 tool loop 读取成本。下一步应先做跨 step read cache、重复读抑制、任务级 timeout，再考虑复跑；不要直接继续烧 run。
+
+T2 同日的通过记录：`runs/20261130-101038-98547f`，`attempts=1`、`replans=0`、`costCNY=2.2713`。

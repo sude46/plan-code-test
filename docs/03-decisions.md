@@ -297,3 +297,11 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - `authorize` 和自动扩权的可用集合从“初始 inventory”扩展为“初始 inventory + `tracking.created`”，允许后续步骤修改本 run 早些时候新建的源码/迁移。
 - 仍然拒绝测试文件；测试文件只读不变。
 - creator-dm 诊断暴露：新表外键导致其他测试 `DELETE FROM user_account` 失败，coder 想改 migration 但 authorize 只认初始 inventory；该修复是通用的多步新功能支持。
+
+## D44. 跨 step read cache 与重复读抑制
+
+- `Context.readCache` 是 run 级只读缓存，通过 `CoderInput.readCache` 传给 chat coder；同一文件跨 step 复用。
+- `applyEditWithGuards` 写文件后失效对应路径；codeNode 失败 resetHard 时清空整个 cache，避免读到回滚前内容。
+- read_file 命中缓存时返回“已缓存；不要重复读同一文件”；提示词要求优先 grep/find_symbol。
+- coder/planner 提示补充：新增引用 user_account 的外键时考虑 ON DELETE CASCADE 或测试 cleanup 顺序，避免 DELETE FROM user_account 失败。
+- 本轮未跑 API；creator-dm 的 5 次失败已写入 docs/99-failure-case.md。

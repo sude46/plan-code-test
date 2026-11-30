@@ -112,6 +112,8 @@ interface Context {
   fileList: string[];
   /** 给 coder 直接看的 schema/DDL 摘要。 */
   schemaIndex: string;
+  /** run 级只读缓存：跨 step 复用，写文件/回滚时失效。 */
+  readCache: Map<string, string>;
   /** 初始 inventory 的测试文件：bootstrap 包路径校验用（B）。 */
   inventoryTestFiles: readonly string[];
   /** planner 给的全局约束，重试时必须原样带给 coder。 */
@@ -177,6 +179,7 @@ export async function runTask(input: RunTaskInput): Promise<RunResult> {
     repoFiles: inventory.files.map((file) => file.path),
     fileList: inventory.files.map((file) => file.path),
     schemaIndex: "",
+    readCache: new Map(),
     inventoryTestFiles: [...inventory.testFiles],
     constraints: [],
     completed: [],
@@ -442,6 +445,8 @@ async function applyEditWithGuards(ctx: Context, step: PlanStep, edit: Edit): Pr
       tracking: ctx.tracking,
     });
   }
+  const relative = normalizeRelative(edit.path);
+  if (relative !== undefined) ctx.readCache.delete(relative);
   await ctx.emit("edit_applied", {
     stepId: step.id,
     path: edit.path,
@@ -619,6 +624,7 @@ async function codeNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
       bootstrapTemplate,
       schemaIndex: ctx.schemaIndex,
       coderTools,
+      readCache: ctx.readCache,
       isContinuation: run.plan
         .slice(0, run.cursor)
         .some((previous) => previous.files.some((file) => step.files.includes(file))),
@@ -770,6 +776,7 @@ async function codeNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
     await resetHard(ctx.workspace.workPath, attemptBase);
     ctx.tracking.created = trackingBefore.created;
     ctx.tracking.hashes = trackingBefore.hashes;
+    ctx.readCache.clear();
     if (codeFailure === "OUTPUT_TOO_LARGE") {
       run = { ...run, attempts: Math.max(0, run.attempts - 1), lastFailure: { code: codeFailure } };
       if (run.replans < ctx.limits.maxReplans) {

@@ -455,6 +455,55 @@ test("B：feature 文件不在 inventory → 进入 code 前立即 replan", asyn
   });
 });
 
+const CACHE_PLAN: Plan = {
+  steps: [
+    { id: "one", kind: "feature", title: "第一步", files: ["src/math.ts"], intent: "改", estNewLines: 10 },
+    { id: "two", kind: "feature", title: "第二步", files: ["src/math.ts"], intent: "再改", estNewLines: 10 },
+    { id: "check", kind: "verify", title: "验收", files: [], intent: "跑", estNewLines: 0 },
+  ],
+  constraints: [],
+  assumptions: [],
+};
+
+test("tool loop：read cache 跨 step 复用，写文件后失效", async () => {
+  await withFixture(async ({ repo, root }) => {
+    let firstCache: Map<string, string> | undefined;
+    const coder: Coder = {
+      async code(input: CoderInput) {
+        if (input.step.id === "one") {
+          firstCache = input.readCache;
+          assert.ok(firstCache, "runtime 必须提供 run 级 readCache");
+          firstCache.set("src/math.ts", "stale");
+          return {
+            edits: [
+              { path: "src/math.ts", op: "replace", oldText: "a - b", newText: "a * b", reason: "第一步" },
+            ],
+          };
+        }
+        assert.equal(input.readCache, firstCache, "跨 step 必须复用同一个 cache");
+        assert.equal(input.readCache?.has("src/math.ts"), false, "写过的文件必须失效");
+        return {
+          edits: [
+            { path: "src/math.ts", op: "replace", oldText: "a * b", newText: "a + b", reason: "第二步" },
+          ],
+        };
+      },
+    };
+
+    const result = await runTask({
+      task: "add 2 + 3 应该等于 5",
+      repoPath: repo,
+      mode: "isolated",
+      config: configFor(root, {}, 'node -e "process.exit(0)"'),
+      planner: new ScriptedPlanner([CACHE_PLAN]),
+      coder,
+      tester: createCommandTester(),
+    });
+
+    assert.equal(result.verdict, "pass");
+  });
+});
+
 test("Repo Intelligence：coder 直接拿到 migration DDL 摘要", async () => {
   await withFixture(async ({ repo, root }) => {
     await mkdir(join(repo, "backend/src/main/resources/db/migration"), { recursive: true });

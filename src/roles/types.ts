@@ -45,6 +45,8 @@ export interface CoderInput {
   schemaIndex?: string;
   /** tool-loop 动作接口；旧 coder 可忽略。 */
   coderTools?: CoderTools;
+  /** run 级只读缓存，跨 step 复用；apply_edit 后 runtime 会失效对应路径。 */
+  readCache?: Map<string, string>;
   previousFailure?: {
     code: FailureCode;
     detail?: VerifyResult;

@@ -208,7 +208,9 @@ export function buildToolCoderPrompt(input: CoderInput, observation?: string): s
     `仓库文件（最多 50 条）：\n${(input.repoFiles ?? []).slice(0, 50).join("\n") || "（无）"}`,
     "可用工具：read_file / list_files / grep / find_symbol / apply_edit / run_check / authorize。",
     "先用工具读、查、确认签名与 schema，再 apply_edit 修改，再 run_check 看真实测试结果；失败就继续改。",
+    "同一文件不要重复读；read_file 会提示已缓存，优先用 grep/find_symbol 精确定位。",
     "step.files 里的文件已经授权；bootstrap 目标测试直接用 apply_edit create，不需要 authorize。authorize 只用于 step.files 之外、inventory 内的非测试文件。",
+    "新增引用 user_account 的外键时，考虑 ON DELETE CASCADE 或现有测试 cleanup 顺序，避免 DELETE FROM user_account 失败。",
     "不要修改未授权文件或测试文件。",
     '完成时只输出 JSON：{"done":true}；只有业务规则/产品契约缺失才输出 {"needMoreInfo":"..."}。',
   ];
@@ -230,6 +232,7 @@ function createCoder(model: ModelConfig, apiKey: string | undefined): Coder {
         "bootstrap 测试必须断言当前尚未实现的行为，并且必须在现有代码上失败（红）；只断言现状的测试会被判 INVALID_TEST。",
         "bootstrap 测试优先用 service/repository API；必须写 SQL 时先读 db/migration 和 src/test/resources，只使用已有列和项目 SQL 方言，不要发明列名/函数。",
         "bootstrap 测试只覆盖任务要求的新行为，不要顺手锁定无关聚合/内部细节；测试应能在现有代码上因目标行为失败。",
+        "新增引用 user_account 的外键时，考虑 ON DELETE CASCADE 或现有测试 cleanup 顺序，避免 DELETE FROM user_account 失败。",
         "文件未授权只能用 {\"authorize\":[\"路径\"]}（repo map 内、≤3、非测试文件）；禁止用 needMoreInfo 表达授权问题。",
         "API/方法签名/表结构/测试脚手架可以用 find_symbol/read_file/grep 查到，不要用 needMoreInfo 表达；needMoreInfo 只用于业务规则/产品契约缺失。",
       ].join("\n");
@@ -301,6 +304,7 @@ function createCoder(model: ModelConfig, apiKey: string | undefined): Coder {
     const readFile = tool(
       async (args: { path: string; offset?: number; limit?: number }) =>
         guard("read_file", args.path, async () => {
+          const cached = readCache.has(args.path);
           let content = readCache.get(args.path);
           if (content === undefined) {
             const result = await readFileTool({
@@ -318,7 +322,9 @@ function createCoder(model: ModelConfig, apiKey: string | undefined): Coder {
           const numbered = slice
             .map((line, index) => `${String(offset + index).padStart(4, " ")}| ${line}`)
             .join("\n");
-          return truncate(numbered, 6000);
+          return `${
+            cached ? "（已缓存；不要重复读同一文件）\n" : ""
+          }${truncate(numbered, 6000)}`;
         }),
       {
         name: "read_file",
@@ -501,11 +507,15 @@ function createCoder(model: ModelConfig, apiKey: string | undefined): Coder {
   return {
     code: (input) => run(input),
     session: (input) => {
-      const readCache = new Map<string, string>();
+      const fallbackCache = new Map<string, string>();
       return {
         next: async (nextInput, observation) => {
           if (nextInput.coderTools !== undefined) {
-            return runWithTools(nextInput, observation, readCache);
+            return runWithTools(
+              nextInput,
+              observation,
+              nextInput.readCache ?? fallbackCache,
+            );
           }
           return legacyTurn(nextInput, observation);
         },
