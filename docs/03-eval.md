@@ -830,3 +830,22 @@ resume: +99 calls, +4.5242 元, 仍 COMPILE_ERROR
 - 全部 `attempts=1`、`replans=0`、无 retry
 - 同一 commit、同一配置的一次性 suite run；这是目前最干净的 4 项结果
 - transfer 仍未在当前 commit 通过：5 任务 **4/5**（历史 pass 见 3.22）
+
+### 3.31 第二个陌生仓库（Go / pflag）通过（2026-12-01）
+
+```
+run 20261201-134448-c358df  pass  73 calls  3.6 分钟  0.9303 元
+```
+
+- 仓库：`spf13/pflag`（Go，纯 stdlib），任务：必填短选项接受 `-` 开头的值（`-n -1`、`-s -pattern`）
+- 计划 3 步：bootstrap（redGreen=1）→ feature `flag.go` → verify
+- 0 retry / 0 replan；改动 2 文件：`flag.go`（+12/-2）+ 自写 Go 测试
+- 隐藏断言通过，全量 `go test ./...` 绿
+
+这次前三次失败暴露了 3 个 Go 专用 harness 缺口（都已修）：
+
+1. `isTestFile` 不认识 `*_test.go` → bootstrap 测试被当生产文件
+2. bootstrap 只允许子目录包，Go 扁平布局的根目录测试被拒
+3. 最终 feature 自检用了 planner 写的相对 `go test ./...`（不在 PATH）→ 127；改为始终用 harness 验收命令
+
+pflag 累计成本（含 3 次失败）约 6.70 元；最终通过 0.9303 元。

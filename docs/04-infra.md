@@ -77,3 +77,4 @@ npx tsc --noEmit
 
 - humanize（Python）：`/home/ubuntu/humanize-foreign/.venv`（pytest/freezegun/babel）。
 - pflag（Go）：`/home/ubuntu/.local/go/bin/go`（1.23.5；go.mod 1.12，无外部依赖）。
+  跑 pflag eval 时需要 `PCT_SELF_CHECK_COMMAND="/home/ubuntu/.local/go/bin/go test -run '^$' ./..."`，因为 `go` 不在默认 PATH。

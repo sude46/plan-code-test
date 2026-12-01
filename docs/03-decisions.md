@@ -814,3 +814,14 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - 预检：baseline 红（2 个子测试失败），应用参考修复 `2456e99` 后绿，全量 `go test ./...` 绿。
 - 工具链：Go 1.23.5 安装在 `~/.local/go`；`go.mod` 是 1.12，无需额外依赖。
 - 该任务尚未跑 agent；作为第二个泛化闸门，不计入 5 任务评分卡。
+
+## D109. 第二个陌生仓库（Go）通过；修 3 个 Go 缺口
+
+- `spf13/pflag` run `20261201-134448-c358df`：pass，73 calls、3.6 分钟、0.9303 元；bootstrap redGreen=1，0 retry。
+- 前三次失败都是 harness 缺口，不是能力边界：
+  1. `isTestFile` 不认 `*_test.go`（plan guard 拒绝 bootstrap）。
+  2. bootstrap 包路径校验拒绝仓库根目录测试（Go 扁平布局）。
+  3. 最终 feature 自检用 planner 的相对 `verify` 命令（`go test ./...` 不在 PATH）→ 127；改为始终用 harness 的验收命令。
+- 三个修复都带单测；263 tests pass、tsc clean。
+- 泛化证据：现在有 2 个陌生仓库、2 种语言（Python humanize、Go pflag）通过；仍只覆盖小型库，不外推大仓库。
+- pflag 累计约 6.70 元（含失败尝试），最终通过 0.93 元。
