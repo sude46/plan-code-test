@@ -39,4 +39,4 @@ fast 评分卡：最近一次 **3/4**（medium 已修；跨层 hidden fail：重
 第二个陌生仓库 pflag（Go）已通过：run `20261201-134448-c358df`，73 calls、0.93 元。
 
 代码：`269 tests pass`，`tsc exit 0`。
-新增 debugger（失败定位）、契约账本（provides/consumes）、re-bootstrap（错测试受控重写）、测试审查、no-progress 早停；均已单测。
+新增 debugger（失败定位）、契约账本（provides/consumes）、re-bootstrap（错测试受控重写）、测试审查（含需求覆盖）、no-progress 早停；均已单测。

@@ -500,7 +500,7 @@ test("reviewer：测试审查发现问题后重写一次 bootstrap", async () =>
         ],
       }),
       reviewer: new ScriptedReviewer([
-        { issues: ["断言了任务没要求的行为"] },
+        { issues: [], missingCoverage: ["需要覆盖重复导入不重复记账"] },
       ]),
       tester: createCommandTester(),
     });
@@ -509,7 +509,8 @@ test("reviewer：测试审查发现问题后重写一次 bootstrap", async () =>
     const events = await readEvents(result.runPath);
     const review = events.find((event) => event.type === "test_review");
     assert.ok(review);
-    assert.deepEqual(review?.data.issues, ["断言了任务没要求的行为"]);
+    assert.deepEqual(review?.data.issues, []);
+    assert.deepEqual(review?.data.missingCoverage, ["需要覆盖重复导入不重复记账"]);
     assert.match(
       await readFile(join(result.workPath, "test", "extra.test.ts"), "utf8"),
       /second extra/u,

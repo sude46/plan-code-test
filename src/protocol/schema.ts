@@ -254,6 +254,7 @@ export type DebugResult = z.infer<typeof debugResultSchema>;
 /** 测试审查：只返回问题列表；空数组表示通过。 */
 export const testReviewSchema = z.strictObject({
   issues: z.array(z.string().min(1, "问题描述不能为空")).max(5, "最多 5 条问题"),
+  missingCoverage: z.array(z.string().min(1, "覆盖缺口不能为空")).max(5, "最多 5 条覆盖缺口"),
 });
 
 export type TestReviewResult = z.infer<typeof testReviewSchema>;

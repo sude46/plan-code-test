@@ -943,3 +943,14 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - 当前 5 任务：transfer pass；fast 3/4。strict 同 commit 5/5 仍未达成。
 - 下一步（离线）：reviewer 增加“任务显式要求 → 测试覆盖”检查。
 - 271 tests pass、tsc clean。
+
+## D122. 测试审查增加“需求覆盖”检查
+
+- 背景：跨层 run `20261201-184052-e8e8a0` agent 自测通过，但 hidden 的“重复导入不重复记账”失败；bootstrap 测试漏了这条显式要求。
+- reviewer 输出扩展为 `{ issues, missingCoverage }`：
+  - issues：过度约束（额外行为/场景）；
+  - missingCoverage：任务明确要求、但新增测试没有覆盖的行为。
+- 运行时把两者都注入 bootstrap 重试约束；事件 `test_review` 同时记录两个数组。
+- prompt 明确要求逐条核对任务显式要求是否有测试断言；不确定不报。
+- 测试：reviewer 返回 missingCoverage → bootstrap 重试用例通过，事件字段校验。
+- 271 tests pass、tsc clean；尚未用真实模型验证。

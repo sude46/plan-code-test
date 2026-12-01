@@ -1687,9 +1687,16 @@ async function testBootstrap(
             testFiles: files,
             budget: ctx.budget,
           });
-          await ctx.emit("test_review", { stepId, issues: review.issues });
-          if (review.issues.length > 0) {
-            ctx.lastReviewIssues = review.issues.join("；");
+          await ctx.emit("test_review", {
+            stepId,
+            issues: review.issues,
+            missingCoverage: review.missingCoverage,
+          });
+          if (review.issues.length > 0 || review.missingCoverage.length > 0) {
+            ctx.lastReviewIssues = [
+              ...review.issues,
+              ...review.missingCoverage.map((item) => `覆盖缺口：${item}`),
+            ].join("；");
             ctx.lastReviewStep = stepId;
             return {
               run: {
