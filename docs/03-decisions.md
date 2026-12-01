@@ -889,3 +889,12 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - 测试：reviewer 报一次问题 → coder 重写测试 → 第二次不再审查 → 运行通过；`test_review` 事件带 issues。
 - 状态机边不变；reviewer 是辅助角色。
 - 269 tests pass、tsc clean；尚未用真实模型验证。
+
+## D116. transfer 一次 run：reviewer 生效；辅助调用加预算门
+
+- run `20261201-150912-34062b`：4/6 步、64 calls、14.1 分钟、6.1707 元（cap 5，超 1.17）；只跑一次，未 resume。
+- 契约账本被 planner 实际填写（provides/consumes），计划按 6 步组织；前 4 步 pass。
+- `test_review` 首次真实生效：指出 bootstrap 断言了未指定的 201、使用固定用户名/邮箱；coder 重试 bootstrap 后修正了用户名，但保留 201。
+- `debugger` 在 step-5 被调用，但预算已接近上限，诊断调用直接超支；只产生 error 事件。
+- 修复：debugger/reviewer 在预算 80% 后跳过（`auxiliaryBudgetBlocked`），把剩余预算留给真正的实现/验收。
+- 269 tests pass、tsc clean；transfer 仍 4/5。

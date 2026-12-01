@@ -1228,6 +1228,22 @@ async function codeNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
   return { run, next: "test", attemptBase, codeFailure: null, stepsRun };
 }
 
+/** 辅助模型调用（debugger/reviewer）在预算 80% 后跳过，避免把硬闸推爆。 */
+function auxiliaryBudgetBlocked(ctx: Context): boolean {
+  const usage = usageSnapshot();
+  return (
+    budgetSoftReason(
+      {
+        calls: usage.calls,
+        costCNY: usageCostCNY(usage),
+        elapsedMs: Date.now() - ctx.startedAt,
+      },
+      ctx.input.config.limits,
+      0.8,
+    ) !== undefined
+  );
+}
+
 /** 失败后调用一次 debugger：定位可疑文件并自动扩展本步授权。 */
 async function diagnoseFailure(
   ctx: Context,
@@ -1237,6 +1253,7 @@ async function diagnoseFailure(
 ): Promise<string | undefined> {
   if (ctx.input.debugger === undefined) return undefined;
   if (ctx.diagnosedSteps.has(step.id)) return undefined;
+  if (auxiliaryBudgetBlocked(ctx)) return undefined;
   const detail = failure?.detail;
   if (detail === undefined && (failure?.message === undefined || failure.message === "")) {
     return undefined;
@@ -1651,46 +1668,48 @@ async function testBootstrap(
 
   if (ctx.input.reviewer !== undefined && !ctx.reviewedSteps.has(stepId) && addedTests.length > 0) {
     ctx.reviewedSteps.add(stepId);
-    try {
-      const files: Array<{ path: string; content: string }> = [];
-      for (const path of addedTests) {
-        try {
-          files.push({ path, content: await readFile(join(ctx.workspace.workPath, path), "utf8") });
-        } catch {
-          // 读不到就跳过
+    if (!auxiliaryBudgetBlocked(ctx)) {
+      try {
+        const files: Array<{ path: string; content: string }> = [];
+        for (const path of addedTests) {
+          try {
+            files.push({ path, content: await readFile(join(ctx.workspace.workPath, path), "utf8") });
+          } catch {
+            // 读不到就跳过
+          }
         }
-      }
-      const currentStep = run.plan[run.cursor];
-      if (currentStep !== undefined) {
-        const review = await ctx.input.reviewer.review({
-          task: ctx.input.task,
-          repoPath: ctx.workspace.workPath,
-          step: currentStep,
-          testFiles: files,
-          budget: ctx.budget,
-        });
-        await ctx.emit("test_review", { stepId, issues: review.issues });
-        if (review.issues.length > 0) {
-          ctx.lastReviewIssues = review.issues.join("；");
-          ctx.lastReviewStep = stepId;
-          return {
-            run: {
-              ...run,
-              attempts: 0,
-              lastFailure: {
-                code: "INVALID_TEST",
-                message: `测试审查：${ctx.lastReviewIssues}`,
+        const currentStep = run.plan[run.cursor];
+        if (currentStep !== undefined) {
+          const review = await ctx.input.reviewer.review({
+            task: ctx.input.task,
+            repoPath: ctx.workspace.workPath,
+            step: currentStep,
+            testFiles: files,
+            budget: ctx.budget,
+          });
+          await ctx.emit("test_review", { stepId, issues: review.issues });
+          if (review.issues.length > 0) {
+            ctx.lastReviewIssues = review.issues.join("；");
+            ctx.lastReviewStep = stepId;
+            return {
+              run: {
+                ...run,
+                attempts: 0,
+                lastFailure: {
+                  code: "INVALID_TEST",
+                  message: `测试审查：${ctx.lastReviewIssues}`,
+                },
               },
-            },
-            next: "code",
-          };
+              next: "code",
+            };
+          }
         }
+      } catch (error) {
+        await ctx.emit("test_review", {
+          stepId,
+          error: error instanceof Error ? error.message : String(error),
+        });
       }
-    } catch (error) {
-      await ctx.emit("test_review", {
-        stepId,
-        error: error instanceof Error ? error.message : String(error),
-      });
     }
   }
 

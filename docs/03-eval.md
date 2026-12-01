@@ -849,3 +849,17 @@ run 20261201-134448-c358df  pass  73 calls  3.6 分钟  0.9303 元
 3. 最终 feature 自检用了 planner 写的相对 `go test ./...`（不在 PATH）→ 127；改为始终用 harness 验收命令
 
 pflag 累计成本（含 3 次失败）约 6.70 元；最终通过 0.9303 元。
+
+### 3.32 transfer 一次 run：test_review 生效，debugger 被预算挡住（2026-12-01）
+
+```
+run 20261201-150912-34062b
+4/6 步, 64 calls, 14.1 分钟, 6.1707 元（cap 5，超 1.17）
+```
+
+- 契约账本：planner 填了 provides/consumes（TransfersTable/TransferCreate/PostTransfersRoute 等），计划 6 步。
+- step-1..4 pass；step-5 撞成本上限。
+- **test_review 首次真实生效**：bootstrap 后指出两个问题——断言了任务未指定的 201、使用固定用户名/邮箱。coder 重试 bootstrap（两次 attempt 提交），修正了唯一用户名，但保留了 201；bootstrap 仍通过。
+- **debugger 触发了但没跑起来**：step-5 失败后调用 debugger，预算在此之前已接近上限，诊断调用直接抛 `预算耗尽 6.1707/5`，只留下 error 事件。
+- 修复：辅助模型调用（debugger/reviewer）在预算 80% 后跳过，避免把硬闸推爆。
+- 本轮只跑一次，未 resume。

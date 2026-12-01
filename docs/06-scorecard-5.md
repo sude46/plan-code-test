@@ -170,3 +170,10 @@ transfer 历史 pass `20261201-083510-9b1ab6`（4.5165）在更早的 commit 上
 - 契约账本：planner 填写了 provides/consumes，计划按 model/schema/migration、repo/service、API/main 分组；前 6 步 0 retry。
 - debugger 未触发：预算在 tool loop 内耗尽，不走 step 级失败出口。已修：in-session 自检失败也诊断，并注入 observation。
 - 当前 5 任务仍 4/5；transfer 需下一次 fresh 才能验证 debugger。
+
+### 4.7 transfer 一次 run：reviewer 生效，debugger 预算受阻
+
+- run `20261201-150912-34062b`：4/6 步、64 calls、6.1707 元（cap 5）；只跑一次。
+- 契约账本：planner 实际填写 provides/consumes；test_review 指出 bootstrap 的 201/固定用户名问题。
+- debugger 触发但诊断调用超支；已加辅助调用 80% 预算门。
+- 5 任务仍 4/5。

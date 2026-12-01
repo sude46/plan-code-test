@@ -485,3 +485,10 @@ cost 0.9183
 - coder authorize 了 repository，但 13 次编辑全部落在 `services/transfer.py`；和跨层问题同一模式：敢改前一步文件，但定位不到。
 - 历史正确修复能让隐藏测试通过，但 agent 自己的 bootstrap 测试断言 201（实现/历史修复返回 200）；测试略严，不是主要阻塞。
 - 修复方向：异常行进 observation、500 按 traceback 定位、async SQLAlchemy 用 select/execute。
+
+## transfer 一次 run：reviewer 生效，debugger 被预算挡住（2026-12-01）
+
+- run `20261201-150912-34062b`：4/6 步、6.1707 元（cap 5）；只跑一次。
+- 契约账本生效；test_review 指出 bootstrap 的两个过度约束（201、固定用户名），coder 修正了用户名但保留 201。
+- debugger 在 step-5 触发，但诊断调用把预算从临界推到 6.17，直接超支；没有产生 suspectFiles。
+- 教训：辅助模型调用必须先检查剩余预算；已加 80% 预算门。
