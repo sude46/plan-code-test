@@ -207,3 +207,9 @@ transfer 历史 pass `20261201-083510-9b1ab6`（4.5165）在更早的 commit 上
 - 2026-12-01 18:26–19:00：defect/medium/humanize pass，跨层 agent pass 但 hidden fail；合计 2.1309 元。
 - medium 通过，验证输出头尾修复；跨层缺“重复导入去重”的隐藏语义，bootstrap 测试未覆盖。
 - transfer 已通过；strict 同 commit 5/5 仍未达成。
+
+### 4.13 fast suite 4/4（当前代码）
+
+- run `2026-12-01 19:01–19:27`：defect/medium/跨层/humanize 全部 pass；合计 2.1393 元。
+- 跨层的隐藏去重断言通过（reviewer `missingCoverage` 补齐测试）。
+- transfer 已在 `20261201-153019` 通过（8/8，13.57 元）；严格同 commit 5/5 未重跑 transfer。

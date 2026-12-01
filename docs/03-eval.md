@@ -953,3 +953,20 @@ medium 失败原因：
 - 跨层：agent 自测通过，但隐藏断言 `test_repeated_import_is_idempotent` 失败：重复导入后交易总数 4，期望 2
 - agent 自己写的 bootstrap 测试没有覆盖“重复导入同一文件不重复记账”这一条；test_review 只查过度约束，不查需求覆盖
 - 不是 harness 问题：隐藏断言正确，agent 实现缺 dedup
+
+### 3.38 fast suite 4/4：需求覆盖检查生效，跨层通过（2026-12-01）
+
+时间：19:01–19:27（空闲价）。
+
+| 任务 | run | 结果 | calls | cost |
+| :--- | :--- | :--- | ---: | ---: |
+| defect | `20261201-190147-c5590e` | pass | 28 | 0.4086 |
+| medium | `20261201-190746-3f57a0` | pass | 30 | 0.4505 |
+| 跨层 | `20261201-191451-db8f60` | pass | 83 | 0.9334 |
+| 陌生仓库 | `20261201-192745-574789` | pass | 20 | 0.3468 |
+
+合计 **2.1393 元**，4/4。
+
+- 跨层上次因“重复导入未去重”hidden fail；本次 reviewer 的 `missingCoverage` 检查让 bootstrap 补上了这条断言，隐藏通过。
+- 这是当前代码上的 4/4；transfer 已在 `20261201-153019` 通过（8/8）。
+- 严格“同一 commit 的 5/5”尚未做：transfer 跑在更早的 harness 版本上，本次没有重跑 transfer。

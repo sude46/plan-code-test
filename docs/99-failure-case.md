@@ -526,3 +526,9 @@ cost 0.9183
 - run `20261201-184052-e8e8a0`：agent 自测 pass，hidden fail；`test_repeated_import_is_idempotent` 断言 total=2，实际 4。
 - agent 的 bootstrap 测试没有覆盖“重复导入同一文件不重复记账”；它测了单次导入余额/月报。
 - test_review 只查过度约束，不查需求覆盖；这是当前审查的盲区。
+
+## 结果更新：跨层 hidden fail 已修（2026-12-01）
+
+- 上次 `20261201-184052-e8e8a0`：agent 自测 pass，hidden `test_repeated_import_is_idempotent` 失败（total 4 vs 2）。
+- reviewer 增加 `missingCoverage` 检查后，本次 `20261201-191451-db8f60` 补上了“重复导入不重复记账”的 bootstrap 断言，隐藏通过。
+- fast suite 4/4（2.1393 元）。

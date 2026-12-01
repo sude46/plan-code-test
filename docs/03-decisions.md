@@ -954,3 +954,11 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - prompt 明确要求逐条核对任务显式要求是否有测试断言；不确定不报。
 - 测试：reviewer 返回 missingCoverage → bootstrap 重试用例通过，事件字段校验。
 - 271 tests pass、tsc clean；尚未用真实模型验证。
+
+## D123. fast suite 4/4；需求覆盖检查生效
+
+- 第四次 fast suite `2026-12-01 19:01–19:27`：defect/medium/跨层/humanize 全部 pass；合计 2.1393 元。
+- 跨层上次 hidden fail（重复导入未去重），本次 reviewer 的 `missingCoverage` 触发 bootstrap 补测，隐藏通过。
+- 当前能力证据：transfer pass（8/8，13.57 元）+ fast 4/4（2.14 元）。
+- 口径说明：transfer 跑在更早的 harness 版本（输出头尾/覆盖检查之前）；严格同 commit 5/5 需要重跑 transfer，本次未做。
+- 271 tests pass、tsc clean。
