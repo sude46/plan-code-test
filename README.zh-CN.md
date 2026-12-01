@@ -106,6 +106,25 @@ node src/cli.ts pr <runId>       # PR 文案（密钥已脱敏）
 | `doctor [--repo <path>]` | 预检：Node、git/工作区、`.pct.json`、verify、API key、runs 目录 |
 | `eval --tasks <file>` | 跑任务集；`--resume <runId>` 续某一题 |
 
+## 演示
+
+一次真实 run 的文字记录（`runs/` 已 gitignore）：
+
+```text
+$ pct report 20261201-153019-17951c
+- verdict: pass
+- attempts: 1 / replans: 0
+- cost: 13.5670 元, calls: 167, tokens: 1304835
+- duration: 34.0 分钟
+
+$ pct patch 20261201-153019-17951c | head -5
+diff --git a/backend/alembic/versions/0002_transfer.py ...
++"""create transfers table
+...
+```
+
+不想花模型调用时，可以用 `pct replay <runId>` / `pct report <runId>` 回放已有 run；真实 run 见上面的 quick start。
+
 ## 仓库配置
 
 目标仓库根放 `.pct.json`：
@@ -126,6 +145,19 @@ node src/cli.ts pr <runId>       # PR 文案（密钥已脱敏）
 `pct init --repo <path>` 可以直接生成。
 
 ## 工作方式
+
+```mermaid
+flowchart TD
+  START([START]) --> plan[plan]
+  plan -->|计划通过| code[code / generate]
+  code --> test[test]
+  test -->|通过| done([done])
+  test -->|测试/编译失败| code
+  code -->|结构性失败| plan
+  test -->|结构性失败| plan
+  code -->|预算/尝试次数| failed([failed])
+  test -->|预算/尝试次数| failed
+```
 
 ```
 START → plan → code ──→ test ──→ done
@@ -201,6 +233,9 @@ runs/          gitignore 的运行产物
 - [docs/05-scorecard.md](docs/05-scorecard.md) — 成绩单
 - [docs/06-scorecard-5.md](docs/06-scorecard-5.md) — 5 任务评分卡
 - [docs/07-final-report.md](docs/07-final-report.md) — 最终报告
+- [docs/08-scope.md](docs/08-scope.md) — 范围与非目标
+- [docs/09-case-study.md](docs/09-case-study.md) — 真实成功/失败复盘
+- [CHANGELOG.md](CHANGELOG.md) — 版本记录
 - [docs/99-failure-case.md](docs/99-failure-case.md) — 真实失败案例
 
 ## 贡献

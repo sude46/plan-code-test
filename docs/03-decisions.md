@@ -1023,3 +1023,11 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - 任一 error 退出码 1；只有 warn（如未配置 key）退出码 0。
 - 测试：全绿、脏工作区、非法 `.pct.json`、无 verify、无 API key 五种场景。
 - 285 tests pass、tsc clean。
+
+## D131. 收尾：范围、案例、变更记录、README 演示
+
+- 新增 `docs/08-scope.md`：支持范围、真实证据、不声称的能力、扩展大仓库前的 probe 规则。
+- 新增 `docs/09-case-study.md`：transfer 8/8、reviewer 误报、输出截断三个真实复盘。
+- 新增 `CHANGELOG.md`：v0.1.0 特性、结果、局限。
+- README 英/中加入 Mermaid 状态图 + 真实 run 的文字演示（不依赖截图/API）。
+- 285 tests pass、tsc clean。

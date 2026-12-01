@@ -107,6 +107,25 @@ Optional: `npm link` installs the `pct` command, so you can use `pct run ...`.
 | `doctor [--repo <path>]` | Preflight: Node, git/worktree, `.pct.json`, verify, API key, runs dir |
 | `eval --tasks <file>` | Run a task set; `--resume <runId>` continues one task |
 
+## Demo
+
+A real transcript from a local run (`runs/` is gitignored):
+
+```text
+$ pct report 20261201-153019-17951c
+- verdict: pass
+- attempts: 1 / replans: 0
+- cost: 13.5670 元, calls: 167, tokens: 1304835
+- duration: 34.0 分钟
+
+$ pct patch 20261201-153019-17951c | head -5
+diff --git a/backend/alembic/versions/0002_transfer.py ...
++"""create transfers table
+...
+```
+
+For a live demo without spending a model call, use `pct replay <runId>` / `pct report <runId>` on an existing run. For a real run, use the fixture command in Quick start.
+
 ## Per-repo config
 
 Put a `.pct.json` at the target repo root:
@@ -127,6 +146,19 @@ Put a `.pct.json` at the target repo root:
 `pct init --repo <path>` writes one for you.
 
 ## How it works
+
+```mermaid
+flowchart TD
+  START([START]) --> plan[plan]
+  plan -->|plan ok| code[code / generate]
+  code --> test[test]
+  test -->|pass| done([done])
+  test -->|test/compile fail| code
+  code -->|structural fail| plan
+  test -->|structural fail| plan
+  code -->|budget / attempts| failed([failed])
+  test -->|budget / attempts| failed
+```
 
 ```
 START → plan → code ──→ test ──→ done
@@ -202,6 +234,9 @@ runs/          gitignored run artifacts
 - [docs/05-scorecard.md](docs/05-scorecard.md) — scorecard
 - [docs/06-scorecard-5.md](docs/06-scorecard-5.md) — 5-task suite definition
 - [docs/07-final-report.md](docs/07-final-report.md) — final report
+- [docs/08-scope.md](docs/08-scope.md) — supported scope and non-goals
+- [docs/09-case-study.md](docs/09-case-study.md) — real success/failure postmortems
+- [CHANGELOG.md](CHANGELOG.md) — release notes
 - [docs/99-failure-case.md](docs/99-failure-case.md) — real failure cases
 
 ## Contributing
