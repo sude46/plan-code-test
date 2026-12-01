@@ -3,10 +3,25 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "\u8f93\u5165\u5f00\u53d1\u4efb\u52a1\uff0c\u8f93\u51fa\u4ee3\u7801\u6539\u52a8\uff1b\u6d4b\u8bd5\u9a8c\u6536\uff1b\u5931\u8d25\u6309\u9519\u8bef\u7801\u91cd\u505a\u6216\u91cd\u89c4\u5212\uff1b\u5168\u8fc7\u7a0b\u53ef\u56de\u653e",
+  "description": "Task-scoped coding agent: plan, code, test, retry, replay.",
   "engines": {
     "node": ">=24"
   },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sude46/plan-code-test.git"
+  },
+  "homepage": "https://github.com/sude46/plan-code-test#readme",
+  "bugs": {
+    "url": "https://github.com/sude46/plan-code-test/issues"
+  },
+  "keywords": [
+    "coding-agent",
+    "llm",
+    "langgraph",
+    "software-engineering",
+    "evaluation"
+  ],
   "scripts": {
     "test": "node --test test/*.test.ts",
     "typecheck": "tsc --noEmit"

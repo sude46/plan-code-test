@@ -1,40 +1,111 @@
-# plan-code-test
+# pct — plan-code-test
 
-给一句话任务，agent 在仓库里读代码、写代码、跑测试、失败重试；全过程写入 `runs/<runId>/run.jsonl`，可回放。
+> A task-scoped coding agent: give it a repository and a verifiable task; it plans, edits code, runs tests, retries, and leaves a replayable run log.
 
-## 命令
+[中文说明](README.zh-CN.md)
 
-```bash
-npm test                 # 单测（不需要 API key）
-npx tsc --noEmit         # 类型检查
-node src/cli.ts run --repo <path> --task "<描述>" [--task-file <path>] [--mode isolated|branch] [--allow-unisolated]
-node src/cli.ts resume <runId>           # 从 checkpoint 续跑失败的 run
-node src/cli.ts replay <runId>
-node src/cli.ts report <runId>
-node src/cli.ts patch <runId>            # 输出基线到当前的 unified diff
-node src/cli.ts pr <runId>               # 输出 PR 文案（含密钥脱敏）
-node src/cli.ts init --repo <path> [--verify "<命令>"] [--self-check "<命令>"]
-node src/cli.ts list
-node src/cli.ts eval [--task <id>] [--resume <runId>]
-node src/cli.ts eval --tasks evals/scorecard-5.json   # 5 任务评分卡
+**Status:** reference implementation. The results below are on tasks maintained in this repository; this is not a general SWE benchmark. See [Results](#results) and [Limitations](#limitations).
+
+## What it is
+
+`pct` takes:
+
+- a real repository,
+- a task description (defect, feature, data task, …),
+- a verification command that is green on the baseline,
+
+and runs a bounded agent loop:
+
+```
+plan → code → test → done / retry / replan / failed
 ```
 
-安装为命令（可选）：`npm link` 后可直接用 `pct run/report/patch/...`。
+Every step is written to `runs/<runId>/run.jsonl`; the work copy is kept under `runs/<runId>/work`. Nothing is merged back automatically.
 
-## 设计文档
+## What it is not
 
-- `docs/01-criteria.md` 判定标准
-- `docs/02-design.md` 机制与决策
-- `docs/03-decisions.md` 实现决策
-- `docs/03-eval.md` 评测与结果
-- `docs/05-scorecard.md` 当前成绩单与下一步
-- `docs/06-scorecard-5.md` 5 任务评分卡（执行定义）
-- `docs/07-final-report.md` 最终报告（5/5 证据、成本、局限）
-- `docs/99-failure-case.md` 真实失败案例
+- Not a completion tool or a chat UI.
+- Not an HTTP service, database, or multi-tenant platform.
+- Not a proven general-purpose SWE agent. It is evaluated on a small, self-maintained set of held-out tasks.
 
-## 仓库配置（可选）
+## Features
 
-目标仓库根放 `.pct.json`：
+- **Planner / coder / tester** built on LangGraph (`StateGraph`).
+- **Tool-using coder** with guardrails: authorized files, test-file protection, exact-match edits.
+- **Bootstrap red-green**: the agent writes a test, proves it fails on the baseline, then implements.
+- **Failure codes**: bounded retries and replans; no string matching for failure classification.
+- **Checkpoint / resume**: long runs can continue from the last completed step.
+- **Debugger**: on failure, localizes suspect files and auto-authorizes them.
+- **Contract ledger**: steps declare `provides` / `consumes`; conflicts and ordering are validated.
+- **Test review**: catches over-specified bootstrap tests and missing requirement coverage.
+- **Re-bootstrap**: one controlled rewrite when only the agent's own new tests are failing.
+- **No-progress guard**: stops after repeated identical failures.
+- **Replay / patch / PR**: `run.jsonl` replay, unified diff export, Markdown PR text.
+- **Multi-language**: TypeScript, Java, Python, Go.
+
+## Requirements
+
+- Node.js **24+** (the repo runs `.ts` directly; there is no build step).
+- Git.
+- npm.
+- A DeepSeek-compatible API key for real runs. Unit tests need no key.
+
+## Quick start
+
+```bash
+npm install
+npm test
+npx tsc --noEmit
+```
+
+Set a key (either an environment variable or a key file outside the repo, mode `600`):
+
+```bash
+export DEEPSEEK_API_KEY=sk-...
+
+# or:
+export PCT_API_KEY_FILE_PLANNER="$HOME/.config/pct/deepseek.key"
+export PCT_API_KEY_FILE_CODER="$HOME/.config/pct/deepseek.key"
+```
+
+Run the agent on the bundled failing fixture (it edits an isolated copy):
+
+```bash
+node src/cli.ts run \
+  --repo fixtures/off-by-one \
+  --task "clamp(10, 0, 10) returns 9; it should return 10" \
+  --mode isolated
+```
+
+Inspect the run:
+
+```bash
+node src/cli.ts report <runId>
+node src/cli.ts replay <runId>
+node src/cli.ts patch <runId>    # unified diff
+node src/cli.ts pr <runId>       # Markdown PR text (secrets redacted)
+```
+
+Optional: `npm link` installs the `pct` command, so you can use `pct run ...`.
+
+## Commands
+
+| Command | Purpose |
+| :--- | :--- |
+| `run --repo <path> --task <text>` | Plan, code, test, retry |
+| `run ... --task-file <path>` | Read the task from a file |
+| `resume <runId>` | Continue a failed/interrupted run from its checkpoint |
+| `replay <runId>` | Render the event log |
+| `report <runId>` | Markdown report with verdict, cost, tests |
+| `patch <runId>` | Unified diff from baseline to HEAD |
+| `pr <runId>` | PR description (cost, diff stat, commands, redacted secrets) |
+| `init --repo <path>` | Write `.pct.json` (verify / self-check) |
+| `list` | List runs with verdict, cost, failure reason |
+| `eval --tasks <file>` | Run a task set; `--resume <runId>` continues one task |
+
+## Per-repo config
+
+Put a `.pct.json` at the target repo root:
 
 ```json
 {
@@ -44,20 +115,98 @@ node src/cli.ts eval --tasks evals/scorecard-5.json   # 5 任务评分卡
 }
 ```
 
-只允许 `verify` / `selfCheck` / `limits`；**不能放模型、baseURL、API key**。  
-优先级：默认值 < 仓库配置 < 项目配置 < local config < 环境变量 < CLI。`run` 会自动读取；`eval` 仍以任务定义里的 verify 为准。
+- Allowed: `verify`, `selfCheck`, `limits`.
+- **Not allowed:** models, base URLs, API keys. A target repo must not be able to change the model endpoint or inject credentials.
+- Precedence: defaults < project config < repo config < local config < environment < CLI.
+- `run` reads it automatically. `eval` uses the task definition's `verify` so a task set cannot be silently changed by a repo.
 
-## 环境
+`pct init --repo <path>` writes one for you.
 
-Node 24（本机在 `~/.local/node/24`），密钥走 `DEEPSEEK_API_KEY` 或 `apiKeyFile`（仓库外，权限 `600/400`）。
+## How it works
 
-## 当前状态
+```
+START → plan → code ──→ test ──→ done
+          │       │        │
+          │       └─ retry ┘
+          └──────── replan ──────┘
+```
 
-5 任务 **5/5**：defect / medium / 跨层 / transfer / 陌生仓库全部通过。
-transfer run `20261201-153019-17951c`：8/8 步、隐藏断言通过、13.567 元（fresh + resume）。
-fast 评分卡（当前代码）：**4/4**，2.1393 元。
-陌生仓库：humanize（Python）、pflag（Go）均通过。
-严格“同一 commit 的 5/5”未重跑 transfer；详见 `docs/07-final-report.md`。
+- **Planner** returns strict JSON: steps, files, `provides` / `consumes`, budgets.
+- **Coder** edits files through a tool loop; every edit goes through the guard.
+- **Tester** runs only the configured verification command.
+- **Guardrails**: test-file hashes are frozen after bootstrap (`H0` / `H1`); changing them fails with `TEST_TAMPERED`.
+- **Isolation**: `--mode isolated` clones the repo into `runs/<runId>/work`; the original repo is untouched. `--mode branch` uses `pct/<runId>` for your own repos.
+- **Auxiliary roles**: a debugger localizes failures, a reviewer checks bootstrap tests. Both are budget-gated.
+- **Checkpoint**: `runs/<runId>/checkpoint.json` is written after every graph node.
 
-代码：`280 tests pass`，`tsc exit 0`。
-新增 debugger（失败定位）、契约账本（provides/consumes）、re-bootstrap（错测试受控重写）、测试审查（含需求覆盖）、no-progress 早停；均已单测。
+## Results
+
+Tasks in `evals/` (self-maintained held-out tests):
+
+| Task | Type | Result | Cost |
+| :--- | :--- | :--- | ---: |
+| coinwise account balance | defect | pass | 0.38 CNY |
+| coinwise monthly report | medium | pass | 0.24 CNY |
+| coinwise CSV import | cross-layer | pass | 0.93 CNY |
+| coinwise transfer | cross-module | pass (fresh + resume) | 13.57 CNY |
+| humanize naturalsize | foreign repo (Python) | pass | 0.35 CNY |
+| pflag dash value | foreign repo (Go) | pass | 0.93 CNY |
+
+Latest fast suite (4 tasks, same commit/config): **4/4**, 2.14 CNY.
+
+**Caveats:** transfer was completed on an earlier harness revision; a strict same-commit 5/5 was not rerun. These are single runs, not a variance benchmark. Held-out tests are included in `evals/`; if you use this repo as a benchmark, move them out first.
+
+## Safety model
+
+- The agent works on an isolated clone by default.
+- It can only edit files authorized for the current step.
+- Existing test files cannot be modified; the agent's own tests are frozen after bootstrap.
+- Repository config cannot set models or credentials.
+- API keys live outside the repo; `runs/` is gitignored.
+
+## Limitations
+
+- Single-run results; variance is not measured.
+- Large repositories (>500 files) are not validated; the context index is still heuristic.
+- Vague requirements are only partially handled (test review, not a full requirements ledger).
+- The cross-module task is expensive and may need resume.
+- No external benchmark; no frontend/browser tasks.
+
+## Project layout
+
+```
+src/protocol   zod schemas and types
+src/state      LangGraph state and counters
+src/graph      planner/coder/tester nodes, guards, checkpoint, eval
+src/roles      planner, coder, debugger, reviewer adapters
+src/context    inventory, ranking, schema/artifact indexes, repo config
+src/tools      file tools, command execution, guards
+src/log        jsonl events, redaction
+test/          node:test unit tests (scripted LLM, no API key)
+fixtures/      small repos used by tests and the quick start
+evals/         held-out task definitions
+docs/          criteria, design, decisions, results, final report
+runs/          gitignored run artifacts
+```
+
+## Docs
+
+- [docs/01-criteria.md](docs/01-criteria.md) — what counts as success
+- [docs/02-design.md](docs/02-design.md) — mechanism and state machine
+- [docs/03-decisions.md](docs/03-decisions.md) — implementation decisions
+- [docs/03-eval.md](docs/03-eval.md) — evaluation log
+- [docs/05-scorecard.md](docs/05-scorecard.md) — scorecard
+- [docs/06-scorecard-5.md](docs/06-scorecard-5.md) — 5-task suite definition
+- [docs/07-final-report.md](docs/07-final-report.md) — final report
+- [docs/99-failure-case.md](docs/99-failure-case.md) — real failure cases
+
+## Contributing
+
+- Node 24, npm; keep the runtime dependency whitelist at four packages.
+- Add a scripted test for every behavior change; no API key in tests.
+- Run `npm test` and `npx tsc --noEmit` before opening a PR.
+- Keep changes generic; avoid task-specific rules.
+
+## License
+
+No license has been chosen yet. Until a `LICENSE` file is added, do not reuse the code. Open an issue if you need a specific license (MIT / Apache-2.0).

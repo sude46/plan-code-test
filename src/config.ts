@@ -170,7 +170,7 @@ export async function loadConfig(options: LoadConfigOptions = {}): Promise<Confi
 
   const merged = deepMerge(
     deepMerge(
-      deepMerge(deepMerge(deepMerge(DEFAULTS, options.repoConfig), fileConfig), localConfig),
+      deepMerge(deepMerge(deepMerge(DEFAULTS, fileConfig), options.repoConfig), localConfig),
       envConfig,
     ),
     cliConfig,

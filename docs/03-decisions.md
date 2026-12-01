@@ -976,7 +976,7 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - `src/context/repo-config.ts`：读取仓库根 `.pct.json`，strict 校验。
 - 允许字段：`verify`（完整验收命令）、`selfCheck`（自检命令）、`limits`（步数/调用/成本等预算）。
 - 禁止字段：模型、baseURL、API key——目标仓库可能不可信，不能让它改模型端点或注入凭证。
-- 优先级：默认值 < 仓库配置 < 项目配置 < local config < 环境变量 < CLI。
+- 优先级：默认值 < 项目配置 < 仓库配置 < local config < 环境变量 < CLI（目标仓库的 verify/预算优先于工具自带项目配置）。
 - `run` 使用仓库配置；`eval` 仍以任务定义里的 verify 为准（避免任务集被仓库配置悄悄改写）。
 - 测试：读取/非法字段/无文件/合并/项目配置覆盖仓库配置。
 - 272 tests pass、tsc clean。
@@ -1000,3 +1000,11 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
   - 增加 cost / reason 列。
 - 测试：init 写入、已存在拒绝、force 覆盖；list 无 run.jsonl 跳过。
 - 280 tests pass、tsc clean。
+
+## D128. 开源前 README / 元数据 / 配置优先级
+
+- README 重写为开源结构：英文主 README + `README.zh-CN.md`；包含快速开始、命令、架构、结果、安全模型、局限、贡献。
+- `package.json` 增加 repository/homepage/bugs/keywords，description 改为英文；`private: true` 保留（不发布 npm，用源码/npm link）。
+- 配置优先级修正：默认值 < 项目配置 < 仓库配置 < local < 环境变量 < CLI。目标仓库的 `.pct.json` 不再被工具自带项目配置覆盖；仓库配置仍不能设置模型/密钥。
+- 清理临时文件；280 tests pass、tsc clean。
+- 开源还差 LICENSE：未擅自选择，等确认 MIT / Apache-2.0。

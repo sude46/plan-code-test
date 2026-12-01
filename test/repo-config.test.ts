@@ -98,7 +98,7 @@ test("repo-config：作为最低优先级层合并进 loadConfig", async () => {
   });
 });
 
-test("repo-config：项目配置覆盖仓库配置", async () => {
+test("repo-config：仓库配置覆盖项目配置，环境变量再覆盖仓库", async () => {
   await withDir(async (dir) => {
     await writeFile(
       join(dir, "plan-code-test.config.json"),
@@ -109,6 +109,13 @@ test("repo-config：项目配置覆盖仓库配置", async () => {
       env: {},
       repoConfig: { verify: { command: "repo-test" } },
     });
-    assert.equal(config.verify.command, "file-test");
+    assert.equal(config.verify.command, "repo-test");
+
+    const envConfig = await loadConfig({
+      cwd: dir,
+      env: { PCT_VERIFY_COMMAND: "env-test" },
+      repoConfig: { verify: { command: "repo-test" } },
+    });
+    assert.equal(envConfig.verify.command, "env-test");
   });
 });
