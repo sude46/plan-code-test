@@ -751,3 +751,10 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - 已修：coder prompt 改为「公共入口 + 先读 parser/schema + 复用真实格式」；planner prompt 加「只断言明确行为」；任务文本补齐 CSV 格式与 defect 范围。
 - 待人确认的结构性修复：允许「错 bootstrap 测试」触发一次重新 bootstrap（会改动 H1 冻结语义，属于判据变更，暂不实现）。
 - 259 tests pass、tsc clean。
+
+## D102. 新 prompt 的 held-out 回归：humanize 仍通过
+
+- run `20261201-103441-1c15af`：pass，17 calls、2.2 分钟、0.6545 元；bootstrap redGreen=1。
+- 改动面只有 `filesize.py` + 自写测试，没有无关编辑。
+- 说明 D101 的 prompt 改动没有在陌生仓库上产生明显副作用；但 coinwise 的失败是否被修复，尚未验证。
+- 259 tests pass、tsc clean。

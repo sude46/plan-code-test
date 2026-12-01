@@ -740,3 +740,14 @@ step-1..6 pass；step-7（注册 audit/transfers 路由）对已有 `backend/api
 - coder prompt 从「优先用 service/repository」改为「优先走任务描述的公共入口；先读 parser/schema/现有测试，复用真实格式」。
 - planner/coder prompt 明确：bootstrap 只断言任务明确行为，不新增场景。
 - 任务文本补齐契约：跨层 CSV 格式（`date,amount,remark`，金额带符号）、defect 只要求同一账户内修改。
+
+### 3.26 新 prompt 后的 held-out 回归：humanize 通过（2026-12-01）
+
+```
+run 20261201-103441-1c15af  pass  17 calls  2.2 分钟  0.6545 元
+```
+
+- 目的：验证 D101 的 prompt 改动（公共入口 / 先读 parser/schema / 只断言明确行为）没有伤害陌生仓库
+- 3 步：bootstrap（自写红-绿）→ feature → verify；`redGreen=1`、0 retry
+- 改动只有 `src/humanize/filesize.py` + 自写测试；没有无关文件
+- 结论：在 held-out 仓库上没有观察到副作用；coinwise 的修复是否有效仍需 Phase 2/3 验证
