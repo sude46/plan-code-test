@@ -24,6 +24,12 @@ cp evals/<task>/hidden.py <repo>/tests/...
 - 不是 404、fixture not found、collection error、UNIQUE 冲突
 - 现有测试仍然全绿（隐藏测试除外）
 
+另外：
+
+- 基线要在**干净副本**上跑（排除 `.git` / `.venv` / `__pycache__`），否则会漏掉“clone 后缺文件”的问题。
+- 被 `.gitignore` 忽略的生成文件不会进入 eval 的 clone（`git add -A` 跳过）；需要的文件必须放进 `setup` 显式复制，不要靠 `git add -f`（会连带 `.env`/`.venv`）。
+- 隐藏测试要同时验证：baseline 红、参考修复后绿。只验证“能跑”不算有效。
+
 如果 hidden 在 baseline 是 404/收集失败，先修 task/hidden，不要跑 agent。
 
 ## 3. 测试范围
@@ -35,7 +41,7 @@ cp evals/<task>/hidden.py <repo>/tests/...
 ## 4. 改动面
 
 - 记录预期改动文件数。
-- 真正的跨模块任务要求 ≥9 个文件、至少 3 层。
+- 跨模块按**结构**认定：模型/迁移/路由/服务/仓储/测试等多层都改到即可；不强制凑满 9 个文件（D97）。
 - 如果真实需求只有 5–7 个文件，就记录为“跨层”，不要硬凑 9 文件。
 
 ## 5. 跑后记录
@@ -59,3 +65,4 @@ cp evals/<task>/hidden.py <repo>/tests/...
 - 跨层导入第一次 hidden 用了不存在的 `/api/v1/import`，实际是 `/api/v1/import-export/import`；4 次 run 无效。
 - self-check 只截 pytest tail 会漏掉 `assert`，应抽取 `FAILURES` 段（D79）。
 - pytest exit 4 / setup 错误不能当成有效红（D68/D70）。
+- `_version.py` 这类被 gitignore 的生成文件不会进入 clone；用 `setup` 补（D99），否则 agent 会为环境缺口多改无关文件。

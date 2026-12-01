@@ -70,4 +70,5 @@ npx tsc --noEmit
 | coinwise medium（月报刷新） | pass（真实 run `20261130-190512-c3c6c9`，attempts=1、replans=0、cost=0.2359；51 passed） |
 | coinwise cross-layer（导入一致性） | pass（有效 run `20261130-205128-5ed335`，cost 0.9183、50 passed；实际 2 生产文件 + 1 测试，不是 ≥9 文件） |
 | coinwise 跨模块 transfer | **通过**（pro run `20261201-083510-9b1ab6`：8/8 步、113 calls/15.8 分钟/4.5165；隐藏断言 55 passed；改动面 8 文件） |
+| 陌生仓库 humanize naturalsize | **通过**（pro planner + flash coder，run `20261201-091155-f1eae9`：16 calls/1.57 分钟/0.5819；bootstrap redGreen=1；709 passed） |
 | T1 | 未通过：不可自动化 |

@@ -678,3 +678,25 @@ step-1..6 pass；step-7（注册 audit/transfers 路由）对已有 `backend/api
 **与判据的关系**：这是首次由 agent 自己完成 6 层链路（模型→迁移→路由→服务→仓储→测试）并通过隐藏断言。但改动面是 **8 文件**（7 生产 + 1 测试），比 §5 里“跨模块 ≥9”少 1；不把它硬算成 9 文件，也不据此修改判据。是否把“跨模块”按结构而非纯文件数认定，需要人确认。
 
 这轮没有再出现之前 6 次失败的具体问题（路由 404、空 oldText、append 到已有文件、maxSteps 被 retry 偷走、402 误分类）；本次也没有用到 resume。
+
+### 3.23 陌生仓库泛化闸门：humanize naturalsize（2026-12-01）
+
+任务：`evals/heldout-humanize-naturalsize.json`，仓库 `python-humanize/humanize`（纯 Python，src layout，无 web/DB/ORM）。
+基线：真实修复提交 `823ad60` 的父提交；隐藏断言只调公共 API `naturalsize`，不依赖内部函数。
+验收：`PYTHONPATH=src .venv/bin/python -m pytest -q tests --ignore=tests/test_benchmarks.py`；基线 693 passed / 69 skipped。
+
+| run | 模型 | 结果 | calls | 时间 | cost | 说明 |
+| :--- | :--- | :--- | ---: | ---: | ---: | :--- |
+| `20261201-090836-8ef054` | pro planner + flash coder | pass | 23 | 1.57 分钟 | 0.7307 | 额外改了 `__init__.py`：`_version.py` 被 `.gitignore` 丢弃 |
+| `20261201-091155-f1eae9` | pro planner + flash coder | pass | 16 | 1.57 分钟 | 0.5819 | 干净：只改 `filesize.py` + 自写 bootstrap 测试；709 passed |
+
+第二次 run：
+
+- 计划 3 步：bootstrap（自写红-绿）→ feature（`src/humanize/filesize.py`）→ verify
+- `redGreen=1`、无 retry / 无 replan / 无 schema_violation
+- 生产改动 `+7/-1`：进位到下一个单位（十进制 1000 / 二进制 1024）
+- 复跑全量：`709 passed, 69 skipped`（含 hidden 4 条）
+
+第一次 run 暴露了一个通用问题（D99）：eval 的 `source` 用 `git init + git add -A`，被 `.gitignore` 忽略的 `_version.py` 不会进入 clone；agent 只好给 `__init__.py` 加 fallback。改用 `setup` 显式复制后，第二次 run 干净通过。
+
+**结论**：陌生仓库 + 不同领域（文件大小格式化）可以由 agent 自己完成。但仍是“明确契约 + 小改动面 + 完整测试”的题，不能外推到大仓库、模糊需求或复杂依赖。

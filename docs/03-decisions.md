@@ -724,3 +724,11 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - 验收：`PYTHONPATH=src .venv/bin/python -m pytest -q tests --ignore=tests/test_benchmarks.py`；基线 693 passed / 69 skipped。
 - 顺带发现并修掉一个 CoinWise/wzry 专用缺口：`detectSelfCheckCommand` 原来硬编码 `agent ingest scripts api`，改为通用的 `python3 -m compileall -q .`（D94 同类问题）。
 - 该任务是本仓库第一次真正的“陌生仓库”验证，不计入 5 任务评分卡，单独作为泛化闸门。
+
+## D99. 陌生仓库闸门通过；ignored 生成文件用 setup 补
+
+- `evals/heldout-humanize-naturalsize.json`：pro planner + flash coder，run `20261201-091155-f1eae9` pass；16 calls、1.57 分钟、0.5819 元；bootstrap redGreen=1；709 passed。
+- 第一次 run `20261201-090836-8ef054` 暴露：eval 的 `source` 用 `git init + git add -A`，被 `.gitignore` 忽略的 `src/humanize/_version.py` 不会进入 clone；agent 为此给 `__init__.py` 加了 fallback。
+- 修复：不改 `git add -f`（会把 `.env`/`.venv` 等带进来），用 eval 已有的 `setup` 把生成文件显式复制进工作副本（`evals/humanize/_version.py` → `src/humanize/_version.py`）。干净复跑后只改 `filesize.py` + 自写 bootstrap 测试。
+- 结论：陌生仓库（humanize，纯 Python，src layout，无 web/DB）可自解；仍是“明确契约 + 小改动面”，不外推到大仓库/模糊需求。
+- 预检清单补两条：基线必须在干净副本上验证；gitignore 的生成文件必须放进 setup。

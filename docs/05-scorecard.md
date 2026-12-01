@@ -15,6 +15,7 @@
 | coinwise defect（账户余额差额） | defect/遗漏 | `20261130-181912-e2f169` | 1 | 0 | 0.3777 | 50 passed |
 | coinwise medium（月报刷新） | medium | `20261130-190512-c3c6c9` | 1 | 0 | 0.2359 | 51 passed |
 | coinwise cross-layer（导入一致性） | 跨层 API→service→账户/月报 | `20261130-205128-5ed335` | 1 | 0 | 0.9183 | 2 生产文件 + 1 测试 |
+| humanize naturalsize rollover | 陌生仓库/缺陷 | `20261201-091155-f1eae9` | 1 | 0 | 0.5819 | pro planner + flash coder；redGreen=1；709 passed |
 | T4 off-by-one | 玩具 | `20251129-120354-96dde5` | - | - | - | 早期未记成本 |
 | T5 async-config | 玩具 | `20251129-120459-2e15ab` | - | - | - | 早期未记成本 |
 
@@ -40,7 +41,7 @@
 - agent 能自己建 model/schema/migration/repository/service/router，并完成路由注册与 bootstrap 红-绿
 - 隐藏断言 55 passed，无回归
 - 改动面 8 文件（7 生产 + 1 测试）；按人确认的口径（D97）以结构认定跨模块，不再凑 9 文件
-- **边界**：这只证明 CoinWise 仓库内的跨模块，不证明陌生仓库；泛化闸门仍是异仓库题
+- **边界**：CoinWise 内部跨模块已证明；陌生仓库由 humanize naturalsize 单独验证（小型纯 Python 库），仍不能外推大仓库/模糊需求
 
 本次通过前的离线修复（已在 2026-12-01 run 中生效）：
 
@@ -79,10 +80,10 @@
 
 ## 5. 已知局限
 
-- transfer / 真正 9 文件跨模块：未通过
-- 没有 checkpoint/resume：长任务只能重跑
-- 402/配额错误仍被归成 `SCHEMA_VIOLATION`
-- 多语言/环境：主要验证 TS、Java、Python；未覆盖 Go/Rust/前端
+- 陌生仓库只验证了 1 个小型纯 Python 库（humanize）；未覆盖大仓库、复杂依赖、Go/Rust/前端
+- 长任务：resume 已实现，但还没有一次真实的“预算中断 → 续跑成功”run
+- 401/403 等认证错误仍无独立失败码
+- 模糊需求（不给显式契约）未验证
 - T1 前端不可自动化
 - 测试集仍以自建 held-out 为主，不是外部 benchmark
 
@@ -137,5 +138,5 @@ node src/cli.ts eval \
 ```
 257 tests pass
 tsc exit 0
-commit c117fe8（本轮） + 文档更新
+commit 8e9cf5a + 文档更新
 ```
