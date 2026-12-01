@@ -11,8 +11,8 @@ import { HumanMessage, SystemMessage } from "@langchain/core/messages";
 import { tool } from "@langchain/core/tools";
 
 import { resolveApiKey, type Config, type ModelConfig } from "../config.ts";
-import type { CodeResult, DebugResult, Plan, PlanStep } from "../protocol/schema.ts";
-import { codeResultSchema, debugResultSchema, planSchema } from "../protocol/schema.ts";
+import type { CodeResult, DebugResult, Plan, PlanStep, TestReviewResult } from "../protocol/schema.ts";
+import { codeResultSchema, debugResultSchema, planSchema, testReviewSchema } from "../protocol/schema.ts";
 import { parseCodeBlocks } from "../protocol/blocks.ts";
 import { recordUsage } from "./usage.ts";
 import { listFilesTool, readFileTool, grepTool } from "../tools/fs.ts";
@@ -23,7 +23,17 @@ import { renderSchemaIndex } from "../context/schema.ts";
 import { ReadBudget } from "../context/read-budget.ts";
 import { BudgetExceededError, assertBudget } from "./budget.ts";
 import { withModelRetry } from "./retry.ts";
-import type { Coder, CoderInput, CoderSession, DebugInput, Debugger, Planner, PlannerInput } from "./types.ts";
+import type {
+  Coder,
+  CoderInput,
+  CoderSession,
+  DebugInput,
+  Debugger,
+  Planner,
+  PlannerInput,
+  Reviewer,
+  TestReviewInput,
+} from "./types.ts";
 
 const MAX_STRUCTURED_RETRIES = 2;
 
@@ -31,6 +41,7 @@ export interface ChatRoles {
   planner: Planner;
   coder: Coder;
   debugger: Debugger;
+  reviewer: Reviewer;
 }
 
 export async function createChatRoles(config: Config, env: NodeJS.ProcessEnv): Promise<ChatRoles> {
@@ -44,6 +55,7 @@ export async function createChatRoles(config: Config, env: NodeJS.ProcessEnv): P
     coder: createCoder(coderModel, coderKey),
     // 失败定位用 planner 模型（pro）：只在失败重试前调用一次，成本可控。
     debugger: createDebugger(plannerModel, plannerKey),
+    reviewer: createReviewer(plannerModel, plannerKey),
   };
 }
 
@@ -259,6 +271,42 @@ export function buildDebuggerPrompt(input: DebugInput): string {
   ]
     .filter((line) => line !== "")
     .join("\n\n");
+}
+
+export function buildTestReviewPrompt(input: TestReviewInput): string {
+  return [
+    `任务：${input.task}`,
+    `当前步骤：${input.step.id} ${input.step.title}（${input.step.kind}）`,
+    `意图：${input.step.intent}`,
+    "新增测试文件：",
+    ...input.testFiles.map((file) => `--- ${file.path} ---\n${truncate(file.content, 6000)}`),
+    "只输出 JSON。",
+  ].join("\n\n");
+}
+
+function createReviewer(model: ModelConfig, apiKey: string | undefined): Reviewer {
+  return {
+    async review(input: TestReviewInput): Promise<TestReviewResult> {
+      const chat = makeChat(model, apiKey, true);
+      const system = [
+        "你是测试审查器。只输出一个 JSON 对象，不要解释，不要 Markdown。",
+        'JSON 结构：{"issues":["..."]}；没有问题就输出空数组。',
+        "检查 bootstrap 测试是否：",
+        "1) 断言了任务没明确要求的行为或场景（额外场景、具体状态码/字段名、内部实现）；",
+        "2) 只断言现状而不是新行为；",
+        "3) 与任务描述矛盾。",
+        "不要建议改生产代码；只列测试问题。",
+      ].join("\n");
+      return invokeStructured(
+        chat,
+        system,
+        buildTestReviewPrompt(input),
+        { parse: (value: unknown) => testReviewSchema.parse(value) },
+        model.model ?? "unknown",
+        input.budget === undefined ? undefined : () => assertBudget(input.budget),
+      );
+    },
+  };
 }
 
 /** 工具循环里已经落过盘时，needMoreInfo 不应再终止本步；交给 harness 验收。 */export function toolLoopOutcome(

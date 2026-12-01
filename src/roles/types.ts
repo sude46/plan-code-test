@@ -137,3 +137,16 @@ export interface DebugInput {
 export interface Debugger {
   diagnose(input: DebugInput): Promise<DebugResult>;
 }
+
+/** 测试审查：检查 bootstrap 测试是否断言了任务没要求的行为。 */
+export interface TestReviewInput {
+  task: string;
+  repoPath: string;
+  step: PlanStep;
+  testFiles: ReadonlyArray<{ path: string; content: string }>;
+  budget?: () => string | undefined;
+}
+
+export interface Reviewer {
+  review(input: TestReviewInput): Promise<import("../protocol/schema.ts").TestReviewResult>;
+}

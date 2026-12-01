@@ -9,7 +9,7 @@ import { promisify } from "node:util";
 import type { Config } from "../src/config.ts";
 import { runTask } from "../src/graph/orchestrator.ts";
 import { readEvents } from "../src/log/events.ts";
-import { ScriptedCoder, ScriptedDebugger, ScriptedPlanner } from "../src/roles/scripted.ts";
+import { ScriptedCoder, ScriptedDebugger, ScriptedPlanner, ScriptedReviewer } from "../src/roles/scripted.ts";
 import { recordUsage } from "../src/roles/usage.ts";
 import { createCommandTester } from "../src/roles/tester.ts";
 import type { Coder, CoderInput, CoderSession, PlannerInput, Tester } from "../src/roles/types.ts";
@@ -366,6 +366,154 @@ test("re-bootstrap：只针对本次新增的错测试，重写后重新红-绿"
     );
     // 已有测试文件不能被改写
     assert.equal(await readFile(join(result.workPath, "test", "add.test.ts"), "utf8"), MATH_TEST);
+  });
+});
+
+test("no-progress：同一组测试连续失败 3 次就停止", async () => {
+  await withFixture(async ({ repo, root }) => {
+    class StuckCoder implements Coder {
+      private turn = 0;
+      async code(): Promise<never> {
+        throw new Error("session 存在时不应调用 code()");
+      }
+      session(): CoderSession {
+        return {
+          next: async () => {
+            this.turn += 1;
+            const edit =
+              this.turn % 2 === 1
+                ? { oldText: "a - b", newText: "a * b" }
+                : { oldText: "a * b", newText: "a - b" };
+            return {
+              edits: [{ path: "src/math.ts", op: "replace", ...edit, reason: "反复改错" }],
+              done: false,
+            };
+          },
+        };
+      }
+    }
+
+    const plan: Plan = {
+      steps: [
+        {
+          id: "fix",
+          kind: "feature",
+          title: "修 add",
+          files: ["src/math.ts"],
+          intent: "让测试通过",
+          estNewLines: 5,
+        },
+      ],
+      constraints: [],
+      assumptions: [],
+    };
+
+    const result = await runTask({
+      task: "修复 add",
+      repoPath: repo,
+      mode: "isolated",
+      config: configFor(root, { maxReplans: 0, maxSelfChecks: 5 }),
+      planner: new ScriptedPlanner([plan]),
+      coder: new StuckCoder(),
+      tester: createCommandTester(),
+    });
+
+    assert.equal(result.verdict, "fail");
+    assert.equal(result.terminatedReason, "NO_PROGRESS");
+    const events = await readEvents(result.runPath);
+    assert.ok(events.some((event) => event.type === "no_progress"));
+  });
+});
+
+test("reviewer：测试审查发现问题后重写一次 bootstrap", async () => {
+  await withFixture(async ({ repo, root }) => {
+    const firstTest = [
+      'import test from "node:test";',
+      'import assert from "node:assert/strict";',
+      'import { add } from "../src/math.ts";',
+      "",
+      'test("first extra", () => {',
+      "  assert.equal(add(2, 3), 5);",
+      "});",
+      "",
+    ].join("\n");
+
+    const plan: Plan = {
+      steps: [
+        {
+          id: "boot",
+          kind: "bootstrap",
+          title: "补测试",
+          files: ["test/extra.test.ts"],
+          intent: "覆盖 add 行为",
+          estNewLines: 10,
+        },
+        {
+          id: "fix",
+          kind: "feature",
+          title: "修 add",
+          files: ["src/math.ts"],
+          intent: "让 add 正确",
+          estNewLines: 5,
+        },
+      ],
+      constraints: [],
+      assumptions: [],
+    };
+
+    const result = await runTask({
+      task: "修复 add",
+      repoPath: repo,
+      mode: "isolated",
+      config: configFor(root, {}, "node --test test/add.test.ts test/extra.test.ts"),
+      planner: new ScriptedPlanner([plan]),
+      coder: new ScriptedCoder({
+        boot: [
+          {
+            edits: [
+              {
+                path: "test/extra.test.ts",
+                op: "create",
+                newText: firstTest,
+                reason: "第一版测试",
+              },
+            ],
+          },
+          {
+            edits: [
+              {
+                path: "test/extra.test.ts",
+                op: "replace",
+                oldText: "first extra",
+                newText: "second extra",
+                reason: "按审查修正测试",
+              },
+            ],
+          },
+        ],
+        fix: [
+          {
+            edits: [
+              { path: "src/math.ts", op: "replace", oldText: "a - b", newText: "a + b", reason: "修" },
+            ],
+          },
+        ],
+      }),
+      reviewer: new ScriptedReviewer([
+        { issues: ["断言了任务没要求的行为"] },
+      ]),
+      tester: createCommandTester(),
+    });
+
+    assert.equal(result.verdict, "pass");
+    const events = await readEvents(result.runPath);
+    const review = events.find((event) => event.type === "test_review");
+    assert.ok(review);
+    assert.deepEqual(review?.data.issues, ["断言了任务没要求的行为"]);
+    assert.match(
+      await readFile(join(result.workPath, "test", "extra.test.ts"), "utf8"),
+      /second extra/u,
+    );
   });
 });
 

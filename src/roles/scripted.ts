@@ -5,10 +5,21 @@ import {
   codeResultSchema,
   debugResultSchema,
   planSchema,
+  testReviewSchema,
   type CodeResult,
   type DebugResult,
+  type TestReviewResult,
 } from "../protocol/schema.ts";
-import type { Coder, CoderInput, DebugInput, Debugger, Planner, PlannerInput } from "./types.ts";
+import type {
+  Coder,
+  CoderInput,
+  DebugInput,
+  Debugger,
+  Planner,
+  PlannerInput,
+  Reviewer,
+  TestReviewInput,
+} from "./types.ts";
 
 type Scripted<TIn, TOut> = readonly TOut[] | ((input: TIn) => TOut | Promise<TOut>);
 
@@ -68,5 +79,23 @@ export class ScriptedDebugger implements Debugger {
     }
     this.index += 1;
     return debugResultSchema.parse(next);
+  }
+}
+
+export class ScriptedReviewer implements Reviewer {
+  private readonly outputs: readonly TestReviewResult[];
+  private index = 0;
+
+  constructor(outputs: readonly TestReviewResult[]) {
+    this.outputs = outputs;
+  }
+
+  async review(_input: TestReviewInput): Promise<TestReviewResult> {
+    const next = this.outputs[this.index];
+    if (next === undefined) {
+      throw new Error("ScriptedReviewer 已无输出（脚本用尽）");
+    }
+    this.index += 1;
+    return testReviewSchema.parse(next);
   }
 }

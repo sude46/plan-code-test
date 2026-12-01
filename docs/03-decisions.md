@@ -870,3 +870,22 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - 测试：orchestrator 用例（错断言 → 失败 → rebootstrap → 重写 → red check → pass；已有测试未被改）。
 - 267 tests pass、tsc clean。
 - 这是对 H1 冻结语义的受控例外，已记录在案。
+
+## D114. no-progress：同一组测试连续失败 3 次就停
+
+- 在 in-session 自检循环里，按失败测试名排序生成签名；同一 step 连续 3 次相同签名 → `NO_PROGRESS`。
+- 路由沿用既有规则：有 replan 预算回 planner，否则终止；不再继续烧 tool loop。
+- 新增 `no_progress` 事件（stepId / count / failures）。
+- 测试：反复改错但失败集合不变的 session，3 次后终止为 `NO_PROGRESS`。
+- 269 tests pass、tsc clean。
+
+## D115. 测试审查角色：bootstrap 过度约束的二次检查
+
+- 新增辅助角色 `Reviewer.review`：在 bootstrap 红-绿通过后、冻结 H1 前，审查新增测试。
+- 输出 `{ issues: string[] }`；只列测试问题（额外场景、未指定的状态码/字段、与任务矛盾），不改生产代码。
+- 有问题：记录 `test_review` 事件，把 issues 注入 coder 约束，重试 bootstrap（attempts 归零）；每个 step 只审查一次。
+- 无问题：继续冻结 H1。
+- 用 planner 模型（pro）做一次结构化输出；成本只在 bootstrap 通过后发生。
+- 测试：reviewer 报一次问题 → coder 重写测试 → 第二次不再审查 → 运行通过；`test_review` 事件带 issues。
+- 状态机边不变；reviewer 是辅助角色。
+- 269 tests pass、tsc clean；尚未用真实模型验证。

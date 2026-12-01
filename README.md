@@ -38,5 +38,5 @@ transfer run `20261201-083510-9b1ab6`：8/8 步、隐藏断言 55 passed；按�
 fast 评分卡：**4/4**（正式 suite，1.67 元）；5 任务 **4/5**（transfer 当前 commit fail，历史通过过）。
 第二个陌生仓库 pflag（Go）已通过：run `20261201-134448-c358df`，73 calls、0.93 元。
 
-代码：`267 tests pass`，`tsc exit 0`。
-新增 debugger（失败定位）、契约账本（provides/consumes）、re-bootstrap（错测试受控重写）；后两者已单测。
+代码：`269 tests pass`，`tsc exit 0`。
+新增 debugger（失败定位）、契约账本（provides/consumes）、re-bootstrap（错测试受控重写）、测试审查、no-progress 早停；均已单测。

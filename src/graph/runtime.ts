@@ -30,7 +30,7 @@ import {
   type Failure,
   type RunState,
 } from "../state/state.ts";
-import type { Coder, CoderTools, Debugger, Planner, Tester } from "../roles/types.ts";
+import type { Coder, CoderTools, Debugger, Planner, Reviewer, Tester } from "../roles/types.ts";
 import { ToolError, writeFileTool, type CreatedFiles } from "../tools/fs.ts";
 import { normalizeRelative } from "../tools/guard.ts";
 import { runScript } from "../tools/script.ts";
@@ -75,6 +75,8 @@ export interface RunTaskInput {
   tester: Tester;
   /** 失败定位器；不提供则跳过诊断。 */
   debugger?: Debugger;
+  /** 测试审查器；不提供则跳过审查。 */
+  reviewer?: Reviewer;
   now?: () => Date;
   onEvent?: (event: import("../log/events.ts").Event) => void;
   warnings?: readonly WarningCode[];
@@ -158,6 +160,12 @@ interface Context {
   /** re-bootstrap 只允许一次；只允许重写本次 run 新建的测试。 */
   rebootstrapUsed: boolean;
   allowTestRewrite: boolean;
+  /** 同一组测试失败的重复计数；连续 N 次不变就停。 */
+  selfCheckSignatures: Map<string, { key: string; count: number }>;
+  /** 测试审查每个 bootstrap step 只做一次。 */
+  reviewedSteps: Set<string>;
+  lastReviewIssues: string;
+  lastReviewStep: string;
   lastGoodSha: string;
   lastAttemptDiff: string;
   lastNeedMoreInfo: string;
@@ -324,6 +332,10 @@ export async function runTask(rawInput: RunTaskInput): Promise<RunResult> {
     contracts: resume === undefined ? [] : contractsOf(resume.plan),
     rebootstrapUsed: false,
     allowTestRewrite: false,
+    selfCheckSignatures: new Map(),
+    reviewedSteps: new Set(),
+    lastReviewIssues: "",
+    lastReviewStep: "",
     lastGoodSha: resume?.lastGoodSha ?? workspace.baselineSha,
     lastAttemptDiff: "",
     lastNeedMoreInfo: "",
@@ -929,12 +941,18 @@ async function codeNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
       task: ctx.input.task,
       repoPath: ctx.workspace.workPath,
       step,
-      constraints: ctx.allowTestRewrite
-        ? [
-            ...ctx.constraints,
+      constraints: (() => {
+        const constraints = [...ctx.constraints];
+        if (ctx.allowTestRewrite) {
+          constraints.push(
             "本次失败只涉及本次 run 新建的测试：可以重写这些测试（只限自己新建的），不要修改已有测试；重写后必须仍能在 baseline 上失败（红）。",
-          ]
-        : ctx.constraints,
+          );
+        }
+        if (ctx.lastReviewStep === step.id && ctx.lastReviewIssues !== "") {
+          constraints.push(`测试审查问题：${ctx.lastReviewIssues}`);
+        }
+        return constraints;
+      })(),
       attempt: run.attempts,
       repoFiles: ctx.fileList,
       bootstrapTemplate,
@@ -1062,6 +1080,34 @@ async function codeNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
           turn,
         });
         if (check.passed) break;
+
+        const signature =
+          check.failures
+            .map((failure) => failure.test)
+            .sort()
+            .join("|") || `exit:${check.exitCode}`;
+        const previousSignature = ctx.selfCheckSignatures.get(step.id);
+        const repeatCount =
+          previousSignature?.key === signature ? previousSignature.count + 1 : 1;
+        ctx.selfCheckSignatures.set(step.id, { key: signature, count: repeatCount });
+        if (repeatCount >= 3) {
+          codeFailure = "NO_PROGRESS";
+          ctx.lastAttemptDiff = await diffSince(ctx.workspace.workPath, ctx.lastGoodSha);
+          run = {
+            ...run,
+            lastFailure: {
+              code: "NO_PROGRESS",
+              message: `同一组测试连续失败 ${repeatCount} 次，停止重复尝试`,
+              detail: check,
+            },
+          };
+          await ctx.emit("no_progress", {
+            stepId: step.id,
+            count: repeatCount,
+            failures: check.failures.slice(0, 10),
+          });
+          break;
+        }
 
         // tool loop 里的自检失败不会走 codeNode 的失败出口；在这里也做一次定位，
         // 否则 debugger 永远看不到 transfer 这类“同一步反复自检失败”的模式。
@@ -1601,6 +1647,51 @@ async function testBootstrap(
     }
     if (next === "failed") return failed(run, bootstrapFailure.code);
     return { run: { ...run, lastFailure: bootstrapFailure }, next };
+  }
+
+  if (ctx.input.reviewer !== undefined && !ctx.reviewedSteps.has(stepId) && addedTests.length > 0) {
+    ctx.reviewedSteps.add(stepId);
+    try {
+      const files: Array<{ path: string; content: string }> = [];
+      for (const path of addedTests) {
+        try {
+          files.push({ path, content: await readFile(join(ctx.workspace.workPath, path), "utf8") });
+        } catch {
+          // 读不到就跳过
+        }
+      }
+      const currentStep = run.plan[run.cursor];
+      if (currentStep !== undefined) {
+        const review = await ctx.input.reviewer.review({
+          task: ctx.input.task,
+          repoPath: ctx.workspace.workPath,
+          step: currentStep,
+          testFiles: files,
+          budget: ctx.budget,
+        });
+        await ctx.emit("test_review", { stepId, issues: review.issues });
+        if (review.issues.length > 0) {
+          ctx.lastReviewIssues = review.issues.join("；");
+          ctx.lastReviewStep = stepId;
+          return {
+            run: {
+              ...run,
+              attempts: 0,
+              lastFailure: {
+                code: "INVALID_TEST",
+                message: `测试审查：${ctx.lastReviewIssues}`,
+              },
+            },
+            next: "code",
+          };
+        }
+      }
+    } catch (error) {
+      await ctx.emit("test_review", {
+        stepId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
   }
 
   if (run.cursor + 1 >= run.plan.length) {
