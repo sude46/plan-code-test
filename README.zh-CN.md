@@ -103,6 +103,7 @@ node src/cli.ts pr <runId>       # PR 文案（密钥已脱敏）
 | `pr <runId>` | PR 文案（成本、diff stat、命令、密钥脱敏） |
 | `init --repo <path>` | 生成 `.pct.json` |
 | `list` | 列出 run（判定/成本/失败原因） |
+| `doctor [--repo <path>]` | 预检：Node、git/工作区、`.pct.json`、verify、API key、runs 目录 |
 | `eval --tasks <file>` | 跑任务集；`--resume <runId>` 续某一题 |
 
 ## 仓库配置

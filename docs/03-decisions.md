@@ -1015,3 +1015,11 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - README 英/中的 License 段改为 MIT + LICENSE 链接。
 - 新增 `.github/workflows/ci.yml`：Node 24 + `npm ci` + `npm test` + `npx tsc --noEmit`。
 - 280 tests pass、tsc clean；tag `v0.1.0`。
+
+## D130. 产品壳：pct doctor 环境预检
+
+- `pct doctor [--repo <path>] [--runs-dir runs]`：只读预检 + 确保 runs 可写。
+- 检查：Node >=24、git 仓库、工作区干净、`.pct.json` 合法、verify 命令、API key（env/key 文件）、node_modules、runs 目录。
+- 任一 error 退出码 1；只有 warn（如未配置 key）退出码 0。
+- 测试：全绿、脏工作区、非法 `.pct.json`、无 verify、无 API key 五种场景。
+- 285 tests pass、tsc clean。

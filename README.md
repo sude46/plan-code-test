@@ -104,6 +104,7 @@ Optional: `npm link` installs the `pct` command, so you can use `pct run ...`.
 | `pr <runId>` | PR description (cost, diff stat, commands, redacted secrets) |
 | `init --repo <path>` | Write `.pct.json` (verify / self-check) |
 | `list` | List runs with verdict, cost, failure reason |
+| `doctor [--repo <path>]` | Preflight: Node, git/worktree, `.pct.json`, verify, API key, runs dir |
 | `eval --tasks <file>` | Run a task set; `--resume <runId>` continues one task |
 
 ## Per-repo config

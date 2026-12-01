@@ -18,6 +18,7 @@ import {
   type Role,
 } from "./config.ts";
 import { buildInventory } from "./context/inventory.ts";
+import { runDoctor } from "./context/doctor.ts";
 import { initRepoConfig, loadRepoConfig, repoConfigLayer } from "./context/repo-config.ts";
 import { detectVerifyCommand } from "./context/verify.ts";
 import { CheckpointError, readCheckpoint } from "./graph/checkpoint.ts";
@@ -75,6 +76,8 @@ async function main(argv: readonly string[]): Promise<number> {
       return commandRun(flags);
     case "init":
       return commandInit(flags);
+    case "doctor":
+      return commandDoctor(flags);
     case "resume":
       return commandResume(flags);
     case "replay":
@@ -395,6 +398,20 @@ async function commandInit(flags: Flags): Promise<number> {
   }
 }
 
+async function commandDoctor(flags: Flags): Promise<number> {
+  const repoPath = flags.values.get("repo") ?? ".";
+  const checks = await runDoctor({
+    repoPath,
+    env: process.env,
+    runsDir: flags.values.get("runs-dir"),
+  });
+  for (const check of checks) {
+    const symbol = check.level === "ok" ? "✔" : check.level === "warn" ? "⚠" : "✖";
+    console.log(`${symbol} ${check.name}: ${check.detail}`);
+  }
+  return checks.some((check) => check.level === "error") ? 1 : 0;
+}
+
 async function commandReplay(flags: Flags): Promise<number> {
   const runId = flags.positionals[0];
   if (runId === undefined) {
@@ -641,6 +658,7 @@ function printHelp(): void {
       "  patch  <runId>        # 输出基线到当前的 unified diff",
       "  pr     <runId>        # 输出 PR 文案（Markdown）",
       '  init   --repo <path> [--verify "<命令>"] [--self-check "<命令>"] [--force]',
+      "  doctor [--repo <path>] [--runs-dir runs]",
       "  list   [--runs-dir runs]",
       "  eval   [--tasks evals/tasks.json] [--config <file>] [--resume <runId>]",
     ].join("\n"),
