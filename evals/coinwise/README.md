@@ -32,8 +32,8 @@ DATA_ENCRYPTION_KEY=test-data-encryption-key-0123456789abcdef \
 ```bash
 cd /home/ubuntu/plan-code-test
 JWT_SECRET=... ENCRYPTION_KEY=... DATA_ENCRYPTION_KEY=... \
-PCT_API_KEY_FILE_PLANNER=/home/ubuntu/.config/pct/deepseek.key \
-PCT_API_KEY_FILE_CODER=/home/ubuntu/.config/pct/deepseek.key \
+PCT_API_KEY_FILE_PLANNER=$HOME/.config/pct/deepseek.key \
+PCT_API_KEY_FILE_CODER=$HOME/.config/pct/deepseek.key \
 PCT_TIMEOUT_MS=1200000 \
 node src/cli.ts eval --tasks evals/heldout-coinwise.json --task coinwise-transaction-summary
 ```

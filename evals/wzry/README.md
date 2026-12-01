@@ -31,8 +31,8 @@ cd /home/ubuntu/plan-code-test
 PCT_TIMEOUT_MS=1800000 \
 PCT_MAX_COST_PER_RUN=10 \
 PCT_MAX_EDIT_CHARS_PER_CALL=20000 \
-PCT_API_KEY_FILE_PLANNER=/home/ubuntu/.config/pct/deepseek.key \
-PCT_API_KEY_FILE_CODER=/home/ubuntu/.config/pct/deepseek.key \
+PCT_API_KEY_FILE_PLANNER=$HOME/.config/pct/deepseek.key \
+PCT_API_KEY_FILE_CODER=$HOME/.config/pct/deepseek.key \
 node src/cli.ts eval \
   --tasks evals/heldout-wzry-contract.json \
   --task wzry-16-heroes-contract \

@@ -262,7 +262,7 @@ type WarningCode = 'MODEL_DOWNGRADED' | 'SELFCHECK_UNSUPPORTED'
                  "apiKeyEnv": "DEEPSEEK_API_KEY",
                  "thinking": true, "reasoningEffort": "high", "tools": false },
     "coder":   { "baseURL": "https://api.deepseek.com", "model": "deepseek-flash",
-                 "apiKeyFile": "/home/ubuntu/.config/pct/deepseek.key",
+                 "apiKeyFile": "$HOME/.config/pct/deepseek.key",
                  "thinking": false, "temperature": 0.2, "tools": true },
     "tester":  { "model": null }
   },

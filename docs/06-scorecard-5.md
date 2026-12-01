@@ -38,8 +38,8 @@ PCT_MODEL_CODER=deepseek-v4-pro \
 PCT_MAX_MODEL_CALLS=180 \
 PCT_TIMEOUT_MS=1800000 \
 PCT_MAX_COST_PER_RUN=8 \
-PCT_API_KEY_FILE_PLANNER=/home/ubuntu/.config/pct/deepseek.key \
-PCT_API_KEY_FILE_CODER=/home/ubuntu/.config/pct/deepseek.key \
+PCT_API_KEY_FILE_PLANNER=$HOME/.config/pct/deepseek.key \
+PCT_API_KEY_FILE_CODER=$HOME/.config/pct/deepseek.key \
 node src/cli.ts eval --tasks evals/scorecard-5.json
 ```
 

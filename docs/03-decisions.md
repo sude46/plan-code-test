@@ -1039,3 +1039,13 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - 脚本检查 Node >= 24；否则给出明确错误（系统 `node` 可能是 v18）。
 - README 英/中 quick start 改为 `bash scripts/demo-off-by-one.sh`，并给出手动 `--repo /path/to/your/repo` 示例。
 - 285 tests pass、tsc clean。
+
+## D133. 仓库卫生 + 未完成项说明
+
+- 清理本地残留 `docs/.dsh-ops-update-*.lock`（gitignore 内的工具锁，不该留在工作区）。
+- 文档中的机器路径 `/home/ubuntu/.config/pct/deepseek.key` 统一改为 `$HOME/.config/pct/deepseek.key`，避免把个人环境写死进开源文档。
+- 新增 `docs/10-roadmap.md`：8 个未完成能力的现状/不做原因/启动条件/预估成本，5 项已知工程债，明确 non-goals。
+- 新增 `.github/ISSUE_TEMPLATE/feature_request.md`：要求先给真实任务、验收命令和失败证据，不接受“先建能力再找问题”。
+- README 英/中的 Known limitations 与文档索引加上 roadmap 链接；`08-scope.md` 指向 roadmap。
+- 仓库无 tracked 的日志/临时文件/密钥；`fixtures/wzry-pages/` 仍按设计 gitignore，由抓取脚本生成。
+- 285 tests pass、tsc clean。

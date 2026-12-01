@@ -207,6 +207,8 @@ START → plan → code ──→ test ──→ done
 
 ## 已知局限
 
+哪些能力**故意没做**、做到什么条件才值得做，统一记在 [docs/10-roadmap.md](docs/10-roadmap.md)。
+
 - 单次结果，没有方差评测
 - 大仓库（>500 文件）未验证；上下文索引仍是启发式
 - 模糊需求只做到测试审查，没有完整需求账本
@@ -241,6 +243,7 @@ runs/          gitignore 的运行产物
 - [docs/07-final-report.md](docs/07-final-report.md) — 最终报告
 - [docs/08-scope.md](docs/08-scope.md) — 范围与非目标
 - [docs/09-case-study.md](docs/09-case-study.md) — 真实成功/失败复盘
+- [docs/10-roadmap.md](docs/10-roadmap.md) — 未完成项、非目标、启动条件
 - [CHANGELOG.md](CHANGELOG.md) — 版本记录
 - [docs/99-failure-case.md](docs/99-failure-case.md) — 真实失败案例
 

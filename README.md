@@ -208,6 +208,8 @@ Latest fast suite (4 tasks, same commit/config): **4/4**, 2.14 CNY.
 
 ## Limitations
 
+What is intentionally **not** implemented, and the condition for starting it, is tracked in [docs/10-roadmap.md](docs/10-roadmap.md).
+
 - Single-run results; variance is not measured.
 - Large repositories (>500 files) are not validated; the context index is still heuristic.
 - Vague requirements are only partially handled (test review, not a full requirements ledger).
@@ -242,6 +244,7 @@ runs/          gitignored run artifacts
 - [docs/07-final-report.md](docs/07-final-report.md) — final report
 - [docs/08-scope.md](docs/08-scope.md) — supported scope and non-goals
 - [docs/09-case-study.md](docs/09-case-study.md) — real success/failure postmortems
+- [docs/10-roadmap.md](docs/10-roadmap.md) — not implemented, non-goals, start criteria
 - [CHANGELOG.md](CHANGELOG.md) — release notes
 - [docs/99-failure-case.md](docs/99-failure-case.md) — real failure cases
 

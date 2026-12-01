@@ -31,8 +31,8 @@ PATH="$HOME/.local/node/24/bin:$PATH" npx tsc --noEmit
 ## 2. 评测集
 
 ```bash
-PCT_API_KEY_FILE_PLANNER=/home/ubuntu/.config/pct/deepseek.key \
-PCT_API_KEY_FILE_CODER=/home/ubuntu/.config/pct/deepseek.key \
+PCT_API_KEY_FILE_PLANNER=$HOME/.config/pct/deepseek.key \
+PCT_API_KEY_FILE_CODER=$HOME/.config/pct/deepseek.key \
 PATH="$HOME/.local/node/24/bin:$PATH" node src/cli.ts eval
 ```
 
@@ -165,8 +165,8 @@ PCT_MAX_REPLANS=2 node src/cli.ts eval --task wzry-new-heroes \
 ### 3.5 T2 creator-follow-throttle 最终结果（2026-11-30）
 
 ```bash
-PCT_API_KEY_FILE_PLANNER=/home/ubuntu/.config/pct/deepseek.key \
-PCT_API_KEY_FILE_CODER=/home/ubuntu/.config/pct/deepseek.key \
+PCT_API_KEY_FILE_PLANNER=$HOME/.config/pct/deepseek.key \
+PCT_API_KEY_FILE_CODER=$HOME/.config/pct/deepseek.key \
 PATH="$HOME/.local/node/24/bin:$PATH" node src/cli.ts eval --task creator-follow-throttle
 ```
 
@@ -195,8 +195,8 @@ run `20261130-101038-98547f`：
 ```bash
 PCT_TIMEOUT_MS=1200000 \
 PCT_MAX_COST_PER_RUN=8 \
-PCT_API_KEY_FILE_PLANNER=/home/ubuntu/.config/pct/deepseek.key \
-PCT_API_KEY_FILE_CODER=/home/ubuntu/.config/pct/deepseek.key \
+PCT_API_KEY_FILE_PLANNER=$HOME/.config/pct/deepseek.key \
+PCT_API_KEY_FILE_CODER=$HOME/.config/pct/deepseek.key \
 PATH="$HOME/.local/node/24/bin:$PATH" node src/cli.ts eval --task creator-dm
 ```
 
