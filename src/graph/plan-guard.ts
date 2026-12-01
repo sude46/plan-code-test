@@ -30,6 +30,9 @@ export function validatePlanFiles(
   const migrationCheck = validateModelMigration(plan, inventory);
   if (!migrationCheck.ok) return migrationCheck;
 
+  const contractCheck = validateContracts(plan);
+  if (!contractCheck.ok) return contractCheck;
+
   for (const step of plan.steps) {
     const check = validateStepFiles(step, inventory, testFiles);
     if (!check.ok) {
@@ -109,6 +112,60 @@ function validateModelMigration(
     files: newModels,
     reason: `新增 model 必须在计划中包含 alembic 迁移：${newModels.join(", ")}`,
   };
+}
+
+/**
+ * 跨文件契约账本：同名契约只能有一个定义；consumer 不能早于 provider。
+ * 没被任何 step 提供的 consume 允许（可能是标准库/外部 API）。
+ */
+function validateContracts(plan: { steps: readonly PlanStep[] }): PlanCheck {
+  const providers = new Map<string, { index: number; definition: string; stepId: string }>();
+  const consumers: Array<{ name: string; index: number; stepId: string; files: readonly string[] }> = [];
+
+  plan.steps.forEach((step, index) => {
+    for (const contract of step.provides ?? []) {
+      if (!providers.has(contract.name)) {
+        providers.set(contract.name, { index, definition: contract.definition, stepId: step.id });
+      }
+    }
+    for (const name of step.consumes ?? []) {
+      consumers.push({ name, index, stepId: step.id, files: step.files });
+    }
+  });
+
+  // 冲突：同名契约在不同 step 给了不同定义。
+  const seen = new Map<string, { definition: string; stepId: string }>();
+  for (const step of plan.steps) {
+    for (const contract of step.provides ?? []) {
+      const prior = seen.get(contract.name);
+      if (prior === undefined) {
+        seen.set(contract.name, { definition: contract.definition, stepId: step.id });
+        continue;
+      }
+      if (prior.definition.trim() !== contract.definition.trim()) {
+        return {
+          ok: false,
+          stepId: step.id,
+          files: step.files,
+          reason: `契约 ${contract.name} 定义冲突：${prior.stepId}=${prior.definition}；${step.id}=${contract.definition}`,
+        };
+      }
+    }
+  }
+
+  for (const consumer of consumers) {
+    const provider = providers.get(consumer.name);
+    if (provider !== undefined && provider.index > consumer.index) {
+      return {
+        ok: false,
+        stepId: consumer.stepId,
+        files: consumer.files,
+        reason: `契约 ${consumer.name} 在 ${consumer.stepId} 被消费，但由更晚的 ${provider.stepId} 提供`,
+      };
+    }
+  }
+
+  return { ok: true };
 }
 
 export function validateStepFiles(

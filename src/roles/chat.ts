@@ -174,7 +174,7 @@ async function investigate(
 export function buildPlannerSystemPrompt(maxSteps: number | undefined): string {
   return [
     "你是规划器。只输出一个 JSON 对象，不要解释，不要 Markdown。",
-    `JSON 结构：{"steps":[{"id":"step-1","kind":"bootstrap|feature|verify|generate","title":"...","files":["相对路径"],"intent":"...","estNewLines":20,"verify":["命令"],"command":["python","scripts/x.py"],"outputs":["data/x.jsonl"],"network":false}],"constraints":["..."],"assumptions":["..."]}`,
+    `JSON 结构：{"steps":[{"id":"step-1","kind":"bootstrap|feature|verify|generate","title":"...","files":["相对路径"],"intent":"...","estNewLines":20,"provides":[{"name":"TransferService.create","definition":"async create(user_id, payload) -> Transfer"}],"consumes":["..."],"verify":["命令"],"command":["python","scripts/x.py"],"outputs":["data/x.jsonl"],"network":false}],"constraints":["..."],"assumptions":["..."]}`,
     "规则：单步最多 3 个文件；文件必须来自 inventory 的文件清单；最后一步用 verify 跑验收命令。",
     "重要：feature/verify 阶段测试文件只读，files 里不要放测试文件（test/、*.test.*、__tests__/、spec/）；需要补测试时只能排 bootstrap 步骤。",
     "基线测试必须是绿的，所以现有测试只能证明“没回归”，不能证明新增/修改的行为。任务新增或修改可观察行为、API、数据契约，或修未覆盖的缺陷时，即使已有测试也要排 bootstrap；纯重构可以不排。",
@@ -195,6 +195,7 @@ export function buildPlannerSystemPrompt(maxSteps: number | undefined): string {
     "bootstrap 测试只断言任务描述里明确的行为；不要新增任务没要求的场景或约束（例如额外的对象切换、并发、性能）。",
     "bootstrap 测试必须复用项目现有输入格式：先读 parser/schema/现有测试，再决定列名、请求体字段、文件结构；不要自创格式。",
     "跨文件契约（路由路径、请求/响应字段名、函数签名、表名/列名、事件名）必须在第一处出现的 intent 里写死；后续步骤按同一名字实现，不要各步自行改名。",
+    "跨文件契约用 provides/consumes 声明：provides 是 [{name,definition}]（签名/路由/表列/事件名），consumes 是 name 列表；同一 name 全计划只能有一个 definition，consumer 必须在 provider 同一步或之后。",
     "同一原子功能的 repository/service/api/model 变更尽量放在同一个 feature 步（≤3 文件）一起验收；拆成多步时，前面的 feature 步不会被单独验收，错误会推迟到最后一步。",
     "alembic 项目里新建 models/*.py 时，必须在计划中排 alembic/versions 迁移文件；不要只改模型不建迁移。",
   ].join("\n");
@@ -285,6 +286,12 @@ export function buildToolCoderPrompt(input: CoderInput, observation?: string): s
     input.constraints.length > 0 ? `约束：${input.constraints.join("；")}` : "",
     input.diagnosis !== undefined && input.diagnosis !== ""
       ? `失败定位（优先检查这些文件）：\n${truncate(input.diagnosis, 2000)}`
+      : "",
+    input.contracts !== undefined && input.contracts.length > 0
+      ? `跨文件契约（保持同名/同签名，不要自行改名）：\n${input.contracts
+          .slice(0, 30)
+          .map((contract) => `- ${contract.name} [${contract.stepId}]：${contract.definition}`)
+          .join("\n")}`
       : "",
     input.schemaIndex !== undefined && input.schemaIndex !== ""
       ? `Schema/DDL 索引（写 SQL 前先确认列与方言）：\n${truncate(input.schemaIndex, 5000)}`
@@ -1015,6 +1022,14 @@ async function buildCoderPrompt(input: CoderInput, readPhase: ReadPhaseResult): 
   }
   if (input.diagnosis !== undefined && input.diagnosis !== "") {
     parts.push(`失败定位（优先检查这些文件）：\n${truncate(input.diagnosis, 2000)}`);
+  }
+  if (input.contracts !== undefined && input.contracts.length > 0) {
+    parts.push(
+      `跨文件契约（保持同名/同签名，不要自行改名）：\n${input.contracts
+        .slice(0, 30)
+        .map((contract) => `- ${contract.name} [${contract.stepId}]：${contract.definition}`)
+        .join("\n")}`,
+    );
   }
   if (input.previousFailure) {
     parts.push(`上一次失败：${input.previousFailure.code}`);

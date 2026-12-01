@@ -65,6 +65,8 @@ export interface CoderInput {
   };
   /** debugger 的失败定位：优先检查这些文件。 */
   diagnosis?: string;
+  /** 跨文件契约账本：实现时保持同名/同签名。 */
+  contracts?: readonly { name: string; definition: string; stepId: string }[];
 }
 
 export interface Coder {

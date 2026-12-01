@@ -49,6 +49,14 @@ export type StepKind = z.infer<typeof stepKindSchema>;
 /** §1.2 / §4：每个 step 最多写 3 个文件，超出即应被 planner 拆分。 */
 export const MAX_FILES_PER_STEP = 3;
 
+/** 跨文件契约：name 在整份计划里唯一，definition 是签名/路由/表列/事件。 */
+export const contractSchema = z.strictObject({
+  name: z.string().min(1, "契约名不能为空"),
+  definition: z.string().min(1, "契约定义不能为空"),
+});
+
+export type Contract = z.infer<typeof contractSchema>;
+
 export const planStepSchema = z.strictObject({
   id: z.string().min(1, "step id 不能为空"),
   kind: stepKindSchema,
@@ -59,6 +67,10 @@ export const planStepSchema = z.strictObject({
   intent: z.string().min(1, "intent 不能为空"),
   /** 计划期预估新增行数；≤60 允许 ≤3 文件，>60 必须 ≤1 且拆步。 */
   estNewLines: z.number().int("estNewLines 必须是整数").nonnegative("estNewLines 不能为负"),
+  /** 本步提供的跨文件契约：名字 + 定义（签名/路由/表列/事件）。 */
+  provides: z.array(contractSchema).optional(),
+  /** 本步消费的契约名；必须由同一步或更早的步骤提供。 */
+  consumes: z.array(z.string().min(1)).optional(),
   verify: z.array(z.string().min(1, "verify 命令不能为空")).optional(),
   /** 仅 generate：argv 数组，不走 shell。 */
   command: z.array(z.string().min(1)).min(1, "command 不能为空数组").optional(),

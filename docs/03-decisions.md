@@ -836,3 +836,16 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - 测试：`ScriptedDebugger` + orchestrator 用例（先改错文件 b.ts → 失败 → 诊断 math.ts → 自动授权 → 第二次改对）；debugger prompt 单测。
 - 状态机边不变；debugger 是辅助角色，不替代 planner/coder/tester。
 - 265 tests pass、tsc clean；尚未用真实模型验证效果。
+
+## D111. 跨文件契约账本：provides/consumes
+
+- 协议：`PlanStep` 新增可选 `provides: [{name, definition}]` 与 `consumes: string[]`；不填不影响旧计划。
+- 定义：name 是契约名（函数/路由/表列/事件），definition 是签名/路径/列定义。
+- 校验（plan guard）：
+  - 同一 name 在整份计划里只能有一个 definition；不同定义直接拒绝并免费 replan。
+  - consumer 不能早于 provider；由更晚步骤提供则拒绝。
+  - 没有任何 provider 的 consume 允许（可能是标准库/外部 API）。
+- 注入：计划通过后，runtime 把契约账本传给 coder；coder prompt 列出 `name [stepId]：definition`，要求保持同名/同签名。
+- 审计：`plan_proposed` 事件带 provides/consumes；resume 从 checkpoint 的 plan 重建账本。
+- 测试：plan-guard 冲突/顺序、planner prompt、coder prompt 渲染。
+- 266 tests pass、tsc clean；尚未用真实模型验证效果。

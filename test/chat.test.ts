@@ -95,6 +95,7 @@ test("planner 系统提示：基线绿时要求 bootstrap 覆盖新行为", asyn
   assert.match(text, /只断言任务描述里明确的行为/u);
   assert.match(text, /复用项目现有输入格式/u);
   assert.match(text, /同一个 feature 步/u);
+  assert.match(text, /provides\/consumes/u);
 });
 
 test("planner 提示：工件画像进入最终计划提示", async () => {
@@ -144,6 +145,7 @@ test("coder tool loop 提示：带 schema、模板、observation 和工具说明
       dataIndex: "data/page.html（html）: class：skill-name×5",
       repoNotes: "- src/a.ts（10 行，已读 2 次）",
       bootstrapTemplate: { path: "test/a.test.ts", content: "class ATest {}" },
+      contracts: [{ name: "TransferService.create", definition: "async create()", stepId: "s" }],
     },
     "上一轮测试失败：expected 5 but was 6",
   );
@@ -159,6 +161,7 @@ test("coder tool loop 提示：带 schema、模板、observation 和工具说明
   assert.match(text, /现有测试全绿只证明没回归/u);
   assert.match(text, /必须让覆盖该行为的测试变绿/u);
   assert.match(text, /新建文件必须用 op=create/u);
+  assert.match(text, /TransferService\.create/u);
   assert.match(text, /authorize 申请修改它/u);
   assert.match(text, /加密存储（随机 IV）/u);
   assert.match(text, /不要用 needMoreInfo 表示代码或测试问题/u);

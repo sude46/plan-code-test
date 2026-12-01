@@ -126,6 +126,35 @@ test("plan_guard：bootstrap 允许根目录测试文件（Go 扁平布局）", 
   );
 });
 
+test("plan_guard：契约同名不同定义拒绝；consumer 不能早于 provider", () => {
+  const first = {
+    ...step("feature", ["src/math.ts"]),
+    provides: [{ name: "add", definition: "(a: number, b: number) => number" }],
+  };
+  const conflicting = {
+    ...step("feature", ["src/math.ts"]),
+    provides: [{ name: "add", definition: "(a: number, b: number) => string" }],
+  };
+  const conflict = validatePlanFiles({ steps: [first, conflicting] }, INVENTORY, TESTS);
+  assert.equal(conflict.ok, false);
+  assert.match(conflict.ok ? "" : conflict.reason, /定义冲突/u);
+
+  const consumer = {
+    ...step("feature", ["src/math.ts"]),
+    consumes: ["later"],
+  };
+  const provider = {
+    ...step("feature", ["src/math.ts"]),
+    provides: [{ name: "later", definition: "later()" }],
+  };
+  const early = validatePlanFiles({ steps: [consumer, provider] }, INVENTORY, TESTS);
+  assert.equal(early.ok, false);
+  assert.match(early.ok ? "" : early.reason, /更晚/u);
+  assert.deepEqual(validatePlanFiles({ steps: [provider, consumer] }, INVENTORY, TESTS), {
+    ok: true,
+  });
+});
+
 test("plan_guard：feature 不允许父目录都不存在的新文件", () => {
   const check = validateStepFiles(step("feature", ["ghost/ghost.ts"]), INVENTORY, TESTS);
   assert.equal(check.ok, false);

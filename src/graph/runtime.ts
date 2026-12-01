@@ -153,6 +153,8 @@ interface Context {
   /** 最近一次 debugger 定位文本；只对同一 step 生效。 */
   lastDiagnosis: string;
   lastDiagnosisStep: string;
+  /** 计划里的跨文件契约（名字/定义/提供步骤）。 */
+  contracts: Array<{ name: string; definition: string; stepId: string }>;
   lastGoodSha: string;
   lastAttemptDiff: string;
   lastNeedMoreInfo: string;
@@ -316,6 +318,7 @@ export async function runTask(rawInput: RunTaskInput): Promise<RunResult> {
     diagnosedSteps: new Set(),
     lastDiagnosis: "",
     lastDiagnosisStep: "",
+    contracts: resume === undefined ? [] : contractsOf(resume.plan),
     lastGoodSha: resume?.lastGoodSha ?? workspace.baselineSha,
     lastAttemptDiff: "",
     lastNeedMoreInfo: "",
@@ -643,6 +646,8 @@ async function planNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
       title: step.title,
       intent: step.intent,
       files: step.files,
+      ...(step.provides === undefined ? {} : { provides: step.provides }),
+      ...(step.consumes === undefined ? {} : { consumes: step.consumes }),
       ...(step.command === undefined ? {} : { command: step.command }),
       ...(step.outputs === undefined ? {} : { outputs: step.outputs }),
     })),
@@ -670,6 +675,7 @@ async function planNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
     return { ...step, id };
   });
   const mergedSteps = [...ctx.completedSteps, ...freshSteps];
+  ctx.contracts = contractsOf(mergedSteps);
   return {
     run: {
       ...restartWithPlan(run, mergedSteps),
@@ -941,6 +947,7 @@ async function codeNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
         ctx.lastDiagnosisStep === step.id && ctx.lastDiagnosis !== ""
           ? ctx.lastDiagnosis
           : undefined,
+      contracts: ctx.contracts,
     };
 
     const session = ctx.input.coder.session?.(coderInput);
@@ -1569,8 +1576,13 @@ function routeFailure(
   return run.attempts < limits.maxAttemptsPerStep ? "code" : "failed";
 }
 
-function rememberCompleted(ctx: Context, step: PlanStep): void {
-  if (ctx.completedIds.has(step.id)) return;
+function contractsOf(steps: readonly PlanStep[]): Array<{ name: string; definition: string; stepId: string }> {
+  return steps.flatMap((step) =>
+    (step.provides ?? []).map((contract) => ({ ...contract, stepId: step.id })),
+  );
+}
+
+function rememberCompleted(ctx: Context, step: PlanStep): void {  if (ctx.completedIds.has(step.id)) return;
   ctx.completedIds.add(step.id);
   ctx.completedSteps.push(step);
   ctx.completed.push(`${step.id}: ${step.title}`);
