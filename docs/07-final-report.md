@@ -87,7 +87,7 @@ node src/cli.ts patch <runId>
 ## 7. 当前代码
 
 ```
-272 tests pass
+277 tests pass
 tsc exit 0
 tag v0.5-5of5
 ```
