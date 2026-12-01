@@ -898,3 +898,12 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - `debugger` 在 step-5 被调用，但预算已接近上限，诊断调用直接超支；只产生 error 事件。
 - 修复：debugger/reviewer 在预算 80% 后跳过（`auxiliaryBudgetBlocked`），把剩余预算留给真正的实现/验收。
 - 269 tests pass、tsc clean；transfer 仍 4/5。
+
+## D117. transfer 最后一次：7/8 步，预算仍是瓶颈
+
+- run `20261201-153019-17951c`：7/8 步、123 calls、19.4 分钟、10.22 元（cap 10）；step-8 audit_logs API 首次 COMPILE_ERROR 后预算耗尽。
+- 契约账本完整填写；test_review 无误报；no-progress 未触发；debugger 被 80% 预算门跳过。
+- 改动 9 文件、399 行；前 7 步全 pass，只差最后一个 audit API 和最终 verify。
+- 当前 commit 的 transfer 仍是 fail；历史 pass（3.22）保留。
+- 按“最后一次”约定停止，不再 resume。
+- 269 tests pass、tsc clean。

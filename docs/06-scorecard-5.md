@@ -177,3 +177,9 @@ transfer 历史 pass `20261201-083510-9b1ab6`（4.5165）在更早的 commit 上
 - 契约账本：planner 实际填写 provides/consumes；test_review 指出 bootstrap 的 201/固定用户名问题。
 - debugger 触发但诊断调用超支；已加辅助调用 80% 预算门。
 - 5 任务仍 4/5。
+
+### 4.8 transfer 最后一次：7/8 步，预算耗尽
+
+- run `20261201-153019-17951c`：7/8 步、9 文件、399 行、10.22 元（cap 10）。
+- 契约账本完整；test_review 无误报；debugger 被 80% 预算门跳过。
+- 5 任务仍 4/5；这是当前 commit 的最好 transfer 结果。

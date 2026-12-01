@@ -863,3 +863,20 @@ run 20261201-150912-34062b
 - **debugger 触发了但没跑起来**：step-5 失败后调用 debugger，预算在此之前已接近上限，诊断调用直接抛 `预算耗尽 6.1707/5`，只留下 error 事件。
 - 修复：辅助模型调用（debugger/reviewer）在预算 80% 后跳过，避免把硬闸推爆。
 - 本轮只跑一次，未 resume。
+
+### 3.33 transfer 最后一次：7/8 步，只差 audit API（2026-12-01）
+
+```
+run 20261201-153019-17951c
+7/8 步, 123 calls, 19.4 分钟, 10.22 元（cap 10）
+step-8 audit_logs API COMPILE_ERROR 后预算耗尽
+```
+
+- 计划 8 步，前 7 步全部 pass；改动 9 文件、399 行
+- 契约账本完整填写，分层清晰：model/schema → migration → API/main → bootstrap → repository → service → transfers API → audit API
+- `test_review` step-4 `issues: []`，无误报
+- `no-progress` 未触发（阈值 5）
+- `debugger` 在 step-8 失败时被 80% 预算门跳过（当时已 10.22）
+- 隐藏验收未执行：step-8 失败，run 在 verify 前终止
+
+这是当前 commit 上 transfer 的最好结果（此前最好 6/8）。仍未通过。
