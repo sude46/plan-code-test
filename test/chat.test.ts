@@ -160,6 +160,7 @@ test("coder tool loop 提示：带 schema、模板、observation 和工具说明
   assert.match(text, /必须让覆盖该行为的测试变绿/u);
   assert.match(text, /新建文件必须用 op=create/u);
   assert.match(text, /authorize 申请修改它/u);
+  assert.match(text, /加密存储（随机 IV）/u);
 });
 
 test("coder 提示：bootstrap 步骤要求先读现有输入格式", async () => {
