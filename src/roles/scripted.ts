@@ -3,10 +3,12 @@
  */
 import {
   codeResultSchema,
+  debugResultSchema,
   planSchema,
   type CodeResult,
+  type DebugResult,
 } from "../protocol/schema.ts";
-import type { Coder, CoderInput, Planner, PlannerInput } from "./types.ts";
+import type { Coder, CoderInput, DebugInput, Debugger, Planner, PlannerInput } from "./types.ts";
 
 type Scripted<TIn, TOut> = readonly TOut[] | ((input: TIn) => TOut | Promise<TOut>);
 
@@ -48,5 +50,23 @@ export class ScriptedCoder implements Coder {
     }
     this.cursor.set(input.step.id, index + 1);
     return codeResultSchema.parse(next);
+  }
+}
+
+export class ScriptedDebugger implements Debugger {
+  private readonly outputs: readonly DebugResult[];
+  private index = 0;
+
+  constructor(outputs: readonly DebugResult[]) {
+    this.outputs = outputs;
+  }
+
+  async diagnose(_input: DebugInput): Promise<DebugResult> {
+    const next = this.outputs[this.index];
+    if (next === undefined) {
+      throw new Error("ScriptedDebugger 已无输出（脚本用尽）");
+    }
+    this.index += 1;
+    return debugResultSchema.parse(next);
   }
 }

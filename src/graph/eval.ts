@@ -17,8 +17,7 @@ import type { Config } from "../config.ts";
 import { runTask, type RunResult } from "./runtime.ts";
 import { detectSelfCheckCommand } from "../context/verify.ts";
 import { runCommandTool } from "../tools/exec.ts";
-import type { Coder, Planner, Tester } from "../roles/types.ts";
-
+import type { Coder, Debugger, Planner, Tester } from "../roles/types.ts";
 const exec = promisify(execFile);
 
 const hiddenFileSchema = z.strictObject({ from: z.string().min(1), to: z.string().min(1) });
@@ -57,6 +56,7 @@ export interface RunEvalOptions {
   planner: Planner;
   coder: Coder;
   tester: Tester;
+  debugger?: Debugger;
   runsDir?: string;
   allowUnisolated?: boolean;
   /** 只跑指定任务（id）。 */
@@ -107,6 +107,7 @@ export async function runEval(options: RunEvalOptions): Promise<EvalOutcome[]> {
         planner: options.planner,
         coder: options.coder,
         tester: options.tester,
+        debugger: options.debugger,
         resumeRunId: options.resumeRunId,
         allowUnisolated: options.allowUnisolated,
       });
@@ -170,6 +171,7 @@ export async function runEval(options: RunEvalOptions): Promise<EvalOutcome[]> {
       planner: options.planner,
       coder: options.coder,
       tester: options.tester,
+      debugger: options.debugger,
       setup: (task.setup ?? []).map((item) => ({
         from: join(source, item.to),
         to: item.to,

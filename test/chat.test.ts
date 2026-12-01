@@ -186,6 +186,33 @@ test("coder 提示：bootstrap 步骤要求先读现有输入格式", async () =
   assert.match(text, /只断言任务明确要求的行为/);
 });
 
+test("debugger 提示：包含失败用例、前序文件与输出", async () => {
+  const { buildDebuggerPrompt } = await import("../src/roles/chat.ts");
+  const text = buildDebuggerPrompt({
+    task: "修 add",
+    repoPath: "/repo",
+    step: {
+      id: "s",
+      kind: "feature",
+      title: "修 add",
+      files: ["src/b.ts"],
+      intent: "让测试通过",
+      estNewLines: 5,
+    },
+    failure: {
+      code: "TEST_FAILED",
+      failures: [{ test: "test/add.test.ts", message: "1 != 2" }],
+      output: "assert 1 == 2",
+    },
+    changedFiles: ["src/a.ts"],
+    currentFiles: ["src/b.ts"],
+    repoFiles: ["src/a.ts", "src/b.ts"],
+  });
+  assert.match(text, /test\/add\.test\.ts/);
+  assert.match(text, /src\/a\.ts/);
+  assert.match(text, /assert 1 == 2/);
+});
+
 test("repeatedReadNotice：第二次整文件读取不再回传全文", async () => {
   const { repeatedReadNotice } = await import("../src/roles/chat.ts");
   const text = repeatedReadNotice("src/a.ts", 120, 2);

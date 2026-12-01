@@ -160,6 +160,7 @@ async function commandRun(flags: Flags): Promise<number> {
     config,
     planner: roles.planner,
     coder: roles.coder,
+    debugger: roles.debugger,
     tester: createCommandTester(),
     warnings,
     allowUnisolated: flags.switches.has("allow-unisolated"),
@@ -217,6 +218,7 @@ async function commandResume(flags: Flags): Promise<number> {
     config,
     planner: roles.planner,
     coder: roles.coder,
+    debugger: roles.debugger,
     tester: createCommandTester(),
     resumeRunId: runId,
     allowUnisolated: flags.switches.has("allow-unisolated"),
@@ -265,6 +267,7 @@ async function commandEval(flags: Flags): Promise<number> {
     config,
     planner: roles.planner,
     coder: roles.coder,
+    debugger: roles.debugger,
     tester: createCommandTester(),
     allowUnisolated: flags.switches.has("allow-unisolated"),
     only: flags.values.get("task"),
@@ -346,6 +349,11 @@ function printEvent(event: Event): void {
       break;
     case "replan":
       console.error(`[replan] ${String(data.code ?? "")}`);
+      break;
+    case "diagnose":
+      console.error(
+        `[diagnose] ${Array.isArray(data.suspectFiles) ? data.suspectFiles.join(", ") : String(data.error ?? "")}`,
+      );
       break;
     case "script_run":
       console.error(

@@ -4,7 +4,7 @@
  * 图只依赖这三个接口；真实模型适配器（LangChain）和数据脚本实现都挂在这里，
  * 所以单测不需要 API key。
  */
-import type { CodeResult, Edit, FailureCode, Plan, PlanStep, VerifyResult } from "../protocol/schema.ts";
+import type { CodeResult, DebugResult, Edit, FailureCode, Plan, PlanStep, VerifyResult } from "../protocol/schema.ts";
 import type { Inventory } from "../context/inventory.ts";
 import type { BootstrapTemplate } from "../context/template.ts";
 
@@ -63,6 +63,8 @@ export interface CoderInput {
     /** 上一次尝试的 unified diff（§1.3）。 */
     diff?: string;
   };
+  /** debugger 的失败定位：优先检查这些文件。 */
+  diagnosis?: string;
 }
 
 export interface Coder {
@@ -110,4 +112,26 @@ export interface TesterInput {
 
 export interface Tester {
   verify(input: TesterInput): Promise<VerifyResult>;
+}
+
+/** 失败定位器：读失败输出 + 变更文件，指出最可能该改的文件。 */
+export interface DebugInput {
+  task: string;
+  repoPath: string;
+  step: PlanStep;
+  failure: {
+    code: FailureCode;
+    message?: string;
+    failures?: VerifyResult["failures"];
+    output?: string;
+  };
+  /** 前序步骤已写过的文件（含本次 run 新建）。 */
+  changedFiles: readonly string[];
+  currentFiles: readonly string[];
+  repoFiles: readonly string[];
+  budget?: () => string | undefined;
+}
+
+export interface Debugger {
+  diagnose(input: DebugInput): Promise<DebugResult>;
 }

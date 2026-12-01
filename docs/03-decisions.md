@@ -825,3 +825,14 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - 三个修复都带单测；263 tests pass、tsc clean。
 - 泛化证据：现在有 2 个陌生仓库、2 种语言（Python humanize、Go pflag）通过；仍只覆盖小型库，不外推大仓库。
 - pflag 累计约 6.70 元（含失败尝试），最终通过 0.93 元。
+
+## D110. 新增辅助角色 debugger：失败定位 + 自动授权
+
+- 背景：跨层/transfer 的失败模式是“authorize 了前一步文件，却一直改当前文件”。缺的是失败定位。
+- 角色：`Debugger.diagnose(input) -> { suspectFiles, reasoning }`；用 planner 模型（pro）做一次结构化输出，只在失败重试前调用，每个 step 最多一次。
+- 触发点：`codeNode` 的失败重试、`testNode` 的失败重试；`INFO_INSUFFICIENT`/重规划路径不触发。
+- 行为：可疑文件必须是仓库内、本次 run 已创建、且非测试文件；命中的文件自动加入本步授权（emit `authorize`，source=diagnose），并把定位文本注入 coder 的 `diagnosis`。
+- 事件：新增 `diagnose`（suspectFiles / accepted / reasoning）。
+- 测试：`ScriptedDebugger` + orchestrator 用例（先改错文件 b.ts → 失败 → 诊断 math.ts → 自动授权 → 第二次改对）；debugger prompt 单测。
+- 状态机边不变；debugger 是辅助角色，不替代 planner/coder/tester。
+- 265 tests pass、tsc clean；尚未用真实模型验证效果。

@@ -141,7 +141,7 @@ node src/cli.ts eval \
 ## 8. 当前代码
 
 ```
-261 tests pass
+265 tests pass
 tsc exit 0
 commit 90c885e + 正式 fast suite 4/4
 ```

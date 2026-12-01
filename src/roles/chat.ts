@@ -11,8 +11,8 @@ import { HumanMessage, SystemMessage } from "@langchain/core/messages";
 import { tool } from "@langchain/core/tools";
 
 import { resolveApiKey, type Config, type ModelConfig } from "../config.ts";
-import type { CodeResult, Plan, PlanStep } from "../protocol/schema.ts";
-import { codeResultSchema, planSchema } from "../protocol/schema.ts";
+import type { CodeResult, DebugResult, Plan, PlanStep } from "../protocol/schema.ts";
+import { codeResultSchema, debugResultSchema, planSchema } from "../protocol/schema.ts";
 import { parseCodeBlocks } from "../protocol/blocks.ts";
 import { recordUsage } from "./usage.ts";
 import { listFilesTool, readFileTool, grepTool } from "../tools/fs.ts";
@@ -23,13 +23,14 @@ import { renderSchemaIndex } from "../context/schema.ts";
 import { ReadBudget } from "../context/read-budget.ts";
 import { BudgetExceededError, assertBudget } from "./budget.ts";
 import { withModelRetry } from "./retry.ts";
-import type { Coder, CoderInput, CoderSession, Planner, PlannerInput } from "./types.ts";
+import type { Coder, CoderInput, CoderSession, DebugInput, Debugger, Planner, PlannerInput } from "./types.ts";
 
 const MAX_STRUCTURED_RETRIES = 2;
 
 export interface ChatRoles {
   planner: Planner;
   coder: Coder;
+  debugger: Debugger;
 }
 
 export async function createChatRoles(config: Config, env: NodeJS.ProcessEnv): Promise<ChatRoles> {
@@ -41,6 +42,8 @@ export async function createChatRoles(config: Config, env: NodeJS.ProcessEnv): P
   return {
     planner: createPlanner(plannerModel, plannerKey),
     coder: createCoder(coderModel, coderKey),
+    // 失败定位用 planner 模型（pro）：只在失败重试前调用一次，成本可控。
+    debugger: createDebugger(plannerModel, plannerKey),
   };
 }
 
@@ -213,8 +216,51 @@ function createPlanner(model: ModelConfig, apiKey: string | undefined): Planner 
   };
 }
 
-/** 工具循环里已经落过盘时，needMoreInfo 不应再终止本步；交给 harness 验收。 */
-export function toolLoopOutcome(
+function createDebugger(model: ModelConfig, apiKey: string | undefined): Debugger {
+  return {
+    async diagnose(input: DebugInput): Promise<DebugResult> {
+      const chat = makeChat(model, apiKey, true);
+      const system = [
+        "你是失败定位器。只输出一个 JSON 对象，不要解释，不要 Markdown。",
+        'JSON 结构：{"suspectFiles":["相对路径"],"reasoning":"..."}',
+        "根据失败输出、traceback、测试名和已改文件，找出最可能需要修改的文件（最多 5 个）。",
+        "优先级：traceback 中出现的文件 > 前序步骤已改文件 > 调用链上下游；不要建议修改测试文件。",
+        "suspectFiles 必须是仓库内的相对路径；没有把握时给最可能的 1-3 个。",
+      ].join("\n");
+      return invokeStructured(
+        chat,
+        system,
+        buildDebuggerPrompt(input),
+        { parse: (value: unknown) => debugResultSchema.parse(value) },
+        model.model ?? "unknown",
+        input.budget === undefined ? undefined : () => assertBudget(input.budget),
+      );
+    },
+  };
+}
+
+export function buildDebuggerPrompt(input: DebugInput): string {
+  const failures = (input.failure.failures ?? [])
+    .slice(0, 10)
+    .map((failure) => `- ${failure.test}${failure.message ? `：${failure.message}` : ""}`);
+  return [
+    `任务：${input.task}`,
+    `当前步骤：${input.step.id} ${input.step.title}（${input.step.kind}）`,
+    `意图：${input.step.intent}`,
+    `当前授权文件：${input.currentFiles.join(", ") || "（无）"}`,
+    `前序已改文件：${input.changedFiles.join(", ") || "（无）"}`,
+    `失败码：${input.failure.code}`,
+    input.failure.message ? `失败信息：${input.failure.message}` : "",
+    failures.length > 0 ? `失败用例：\n${failures.join("\n")}` : "",
+    input.failure.output ? `失败输出（截断）：\n${truncate(input.failure.output, 5000)}` : "",
+    `仓库文件（最多 100 条）：\n${input.repoFiles.slice(0, 100).join("\n") || "（无）"}`,
+    "只输出 JSON。",
+  ]
+    .filter((line) => line !== "")
+    .join("\n\n");
+}
+
+/** 工具循环里已经落过盘时，needMoreInfo 不应再终止本步；交给 harness 验收。 */export function toolLoopOutcome(
   appliedEdits: number,
   needMoreInfo?: string,
 ): { done: true; needMoreInfo?: string } {
@@ -237,6 +283,9 @@ export function buildToolCoderPrompt(input: CoderInput, observation?: string): s
       ? "bootstrap 步骤：先读同目录现有测试和输入 parser/schema，复用项目真实格式；只断言任务明确要求的行为，不要新增场景。"
       : "",
     input.constraints.length > 0 ? `约束：${input.constraints.join("；")}` : "",
+    input.diagnosis !== undefined && input.diagnosis !== ""
+      ? `失败定位（优先检查这些文件）：\n${truncate(input.diagnosis, 2000)}`
+      : "",
     input.schemaIndex !== undefined && input.schemaIndex !== ""
       ? `Schema/DDL 索引（写 SQL 前先确认列与方言）：\n${truncate(input.schemaIndex, 5000)}`
       : "",
@@ -963,6 +1012,9 @@ async function buildCoderPrompt(input: CoderInput, readPhase: ReadPhaseResult): 
 
   if (input.constraints.length > 0) {
     parts.push(`约束：${input.constraints.join("；")}`);
+  }
+  if (input.diagnosis !== undefined && input.diagnosis !== "") {
+    parts.push(`失败定位（优先检查这些文件）：\n${truncate(input.diagnosis, 2000)}`);
   }
   if (input.previousFailure) {
     parts.push(`上一次失败：${input.previousFailure.code}`);

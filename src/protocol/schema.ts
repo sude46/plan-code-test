@@ -230,3 +230,11 @@ export const verifyResultSchema = z.strictObject({
 });
 
 export type VerifyResult = z.infer<typeof verifyResultSchema>;
+
+/** debugger 输出：只给可疑文件 + 依据；不允许改测试文件。 */
+export const debugResultSchema = z.strictObject({
+  suspectFiles: z.array(z.string().min(1, "可疑文件路径不能为空")).max(5, "最多 5 个可疑文件"),
+  reasoning: z.string().min(1, "reasoning 不能为空"),
+});
+
+export type DebugResult = z.infer<typeof debugResultSchema>;

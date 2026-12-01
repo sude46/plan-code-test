@@ -30,7 +30,7 @@ import {
   type Failure,
   type RunState,
 } from "../state/state.ts";
-import type { Coder, CoderTools, Planner, Tester } from "../roles/types.ts";
+import type { Coder, CoderTools, Debugger, Planner, Tester } from "../roles/types.ts";
 import { ToolError, writeFileTool, type CreatedFiles } from "../tools/fs.ts";
 import { normalizeRelative } from "../tools/guard.ts";
 import { runScript } from "../tools/script.ts";
@@ -73,6 +73,8 @@ export interface RunTaskInput {
   planner: Planner;
   coder: Coder;
   tester: Tester;
+  /** 失败定位器；不提供则跳过诊断。 */
+  debugger?: Debugger;
   now?: () => Date;
   onEvent?: (event: import("../log/events.ts").Event) => void;
   warnings?: readonly WarningCode[];
@@ -146,6 +148,11 @@ interface Context {
   /** 已完成的真实步骤：重规划时作为前缀保留，不能从计划里删掉。 */
   completedSteps: PlanStep[];
   completedIds: Set<string>;
+  /** 每个 step 只诊断一次，避免失败重试时重复烧模型。 */
+  diagnosedSteps: Set<string>;
+  /** 最近一次 debugger 定位文本；只对同一 step 生效。 */
+  lastDiagnosis: string;
+  lastDiagnosisStep: string;
   lastGoodSha: string;
   lastAttemptDiff: string;
   lastNeedMoreInfo: string;
@@ -306,6 +313,9 @@ export async function runTask(rawInput: RunTaskInput): Promise<RunResult> {
     completed: resume?.completed ?? [],
     completedSteps: resume?.completedSteps ?? [],
     completedIds: new Set((resume?.completedSteps ?? []).map((step) => step.id)),
+    diagnosedSteps: new Set(),
+    lastDiagnosis: "",
+    lastDiagnosisStep: "",
     lastGoodSha: resume?.lastGoodSha ?? workspace.baselineSha,
     lastAttemptDiff: "",
     lastNeedMoreInfo: "",
@@ -927,6 +937,10 @@ async function codeNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
             diff: await diffSince(ctx.workspace.workPath, attemptBase),
           }
         : undefined,
+      diagnosis:
+        ctx.lastDiagnosisStep === step.id && ctx.lastDiagnosis !== ""
+          ? ctx.lastDiagnosis
+          : undefined,
     };
 
     const session = ctx.input.coder.session?.(coderInput);
@@ -1114,6 +1128,11 @@ async function codeNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
       ? (denials <= 1 ? "code" : "failed")
       : routeFailure(run, codeFailure, ctx.limits);
     if (next === "code") {
+      const diagnosis = await diagnoseFailure(ctx, step, codeFailure, run.lastFailure);
+      if (diagnosis !== undefined) {
+        ctx.lastDiagnosis = diagnosis;
+        ctx.lastDiagnosisStep = step.id;
+      }
       await ctx.emit("retry", {
         stepId: step.id,
         code: codeFailure,
@@ -1127,6 +1146,75 @@ async function codeNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
   }
 
   return { run, next: "test", attemptBase, codeFailure: null, stepsRun };
+}
+
+/** 失败后调用一次 debugger：定位可疑文件并自动扩展本步授权。 */
+async function diagnoseFailure(
+  ctx: Context,
+  step: PlanStep,
+  code: FailureCode,
+  failure: Failure | undefined,
+): Promise<string | undefined> {
+  if (ctx.input.debugger === undefined) return undefined;
+  if (ctx.diagnosedSteps.has(step.id)) return undefined;
+  const detail = failure?.detail;
+  if (detail === undefined && (failure?.message === undefined || failure.message === "")) {
+    return undefined;
+  }
+  ctx.diagnosedSteps.add(step.id);
+  try {
+    const result = await ctx.input.debugger.diagnose({
+      task: ctx.input.task,
+      repoPath: ctx.workspace.workPath,
+      step,
+      failure: {
+        code,
+        ...(failure?.message === undefined ? {} : { message: failure.message }),
+        ...(detail === undefined ? {} : { failures: detail.failures, output: detail.output }),
+      },
+      changedFiles: [
+        ...new Set([...ctx.completedSteps.flatMap((item) => item.files), ...ctx.tracking.created]),
+      ],
+      currentFiles: step.files,
+      repoFiles: ctx.fileList,
+      budget: ctx.budget,
+    });
+    const suspects = result.suspectFiles
+      .map((path) => normalizeRelative(path))
+      .filter(
+        (path): path is string =>
+          path !== undefined &&
+          (ctx.repoFiles.includes(path) || ctx.tracking.created.has(path)) &&
+          !isTestFile(path),
+      );
+    const already = [...step.files, ...(ctx.extraAuthorized.get(step.id) ?? [])];
+    const accepted = suspects.filter((path) => !already.includes(path));
+    if (accepted.length > 0) {
+      ctx.extraAuthorized.set(step.id, [...(ctx.extraAuthorized.get(step.id) ?? []), ...accepted]);
+      await ctx.emit("authorize", {
+        stepId: step.id,
+        accepted,
+        rejected: [],
+        source: "diagnose",
+      });
+    }
+    await ctx.emit("diagnose", {
+      stepId: step.id,
+      suspectFiles: suspects,
+      accepted,
+      reasoning: result.reasoning.slice(0, 1500),
+    });
+    return [
+      suspects.length > 0 ? `可疑文件：${suspects.join(", ")}` : "没有高置信度可疑文件",
+      result.reasoning.slice(0, 1200),
+    ].join("\n");
+  } catch (error) {
+    await ctx.emit("diagnose", {
+      stepId: step.id,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return undefined;
+  }
 }
 
 async function generateNode(ctx: Context, state: GraphState): Promise<Partial<GraphState>> {
@@ -1296,6 +1384,13 @@ async function testNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
     }
 
     const next = routeFailure(run, failure.code, ctx.limits);
+    if (next === "code" && step.files.length > 0) {
+      const diagnosis = await diagnoseFailure(ctx, step, failure.code, failure);
+      if (diagnosis !== undefined) {
+        ctx.lastDiagnosis = diagnosis;
+        ctx.lastDiagnosisStep = step.id;
+      }
+    }
     await ctx.emit("retry", {
       stepId: step.id,
       code: failure.code,

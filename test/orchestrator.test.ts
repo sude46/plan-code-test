@@ -9,7 +9,7 @@ import { promisify } from "node:util";
 import type { Config } from "../src/config.ts";
 import { runTask } from "../src/graph/orchestrator.ts";
 import { readEvents } from "../src/log/events.ts";
-import { ScriptedCoder, ScriptedPlanner } from "../src/roles/scripted.ts";
+import { ScriptedCoder, ScriptedDebugger, ScriptedPlanner } from "../src/roles/scripted.ts";
 import { recordUsage } from "../src/roles/usage.ts";
 import { createCommandTester } from "../src/roles/tester.ts";
 import type { Coder, CoderInput, CoderSession, PlannerInput, Tester } from "../src/roles/types.ts";
@@ -52,6 +52,7 @@ async function withFixture(
     await mkdir(join(repo, "src"), { recursive: true });
     await mkdir(join(repo, "test"), { recursive: true });
     await writeFile(join(repo, "src", "math.ts"), BUGGY_MATH);
+    await writeFile(join(repo, "src", "b.ts"), "export const b = 1;\n");
     await writeFile(join(repo, "test", "add.test.ts"), MATH_TEST);
     await git(repo, "init", "-b", "main");
     await git(repo, "add", "-A");
@@ -210,6 +211,72 @@ test("orchestrator：第一次改错 → 测试失败 → 回滚重试 → 第�
     const finished = events.at(-1);
     assert.equal(finished?.type, "run_finished");
     assert.equal(finished?.data.verdict, "pass");
+  });
+});
+
+test("debugger：失败后定位可疑文件并自动授权", async () => {
+  await withFixture(async ({ repo, root }) => {
+    const plan: Plan = {
+      steps: [
+        {
+          id: "fix",
+          kind: "feature",
+          title: "修 add",
+          files: ["src/b.ts"],
+          intent: "让测试通过",
+          estNewLines: 5,
+        },
+      ],
+      constraints: [],
+      assumptions: [],
+    };
+
+    const result = await runTask({
+      task: "修复 add",
+      repoPath: repo,
+      mode: "isolated",
+      config: configFor(root),
+      planner: new ScriptedPlanner([plan]),
+      coder: new ScriptedCoder({
+        fix: [
+          {
+            edits: [
+              {
+                path: "src/b.ts",
+                op: "replace",
+                oldText: "export const b = 1;",
+                newText: "export const b = 2;",
+                reason: "先改错文件",
+              },
+            ],
+          },
+          {
+            edits: [
+              {
+                path: "src/math.ts",
+                op: "replace",
+                oldText: "a - b",
+                newText: "a + b",
+                reason: "按诊断修",
+              },
+            ],
+          },
+        ],
+      }),
+      debugger: new ScriptedDebugger([
+        { suspectFiles: ["src/math.ts"], reasoning: "测试失败指向 math.ts" },
+      ]),
+      tester: createCommandTester(),
+    });
+
+    assert.equal(result.verdict, "pass");
+    const events = await readEvents(result.runPath);
+    assert.ok(events.some((event) => event.type === "diagnose"));
+    const authorize = events.find(
+      (event) => event.type === "authorize" && event.data.source === "diagnose",
+    );
+    assert.deepEqual(authorize?.data.accepted, ["src/math.ts"]);
+    assert.equal(await readFile(join(result.workPath, "src", "math.ts"), "utf8"), GOOD_MATH);
   });
 });
 

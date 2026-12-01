@@ -34,6 +34,7 @@ test("事件类型与设计 §5 一致", () => {
     "retry",
     "replan",
     "schema_violation",
+    "diagnose",
     "warning",
     "script_run",
     "self_check",
