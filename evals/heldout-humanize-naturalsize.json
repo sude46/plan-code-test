@@ -1,0 +1,24 @@
+{
+  "tasks": [
+    {
+      "id": "humanize-naturalsize-rollover",
+      "repo": "../humanize-foreign",
+      "task": "文件大小格式化在单位边界上会给错单位：999999 字节显示成 1000.0 kB（应为 1.0 MB）；1024^2-1 在二进制模式显示成 1024.0 KiB（应为 1.0 MiB）；GNU 无空格模式同理（1024.0K 应为 1.0M）。期望：四舍五入把尾数推到进制上限（1000 或 1024）且还有更大单位可用时，自动进位到下一个单位并显示为 1.0；没有更大单位时保持现状。现有测试不能回归，不要改测试文件。",
+      "verify": "PYTHONPATH=src /home/ubuntu/humanize-foreign/.venv/bin/python -m pytest -q tests --ignore=tests/test_benchmarks.py",
+      "difficulty": "medium",
+      "exclude": [
+        ".git",
+        ".venv",
+        "__pycache__",
+        ".pytest_cache",
+        ".ruff_cache"
+      ],
+      "hidden": [
+        {
+          "from": "evals/humanize/test_naturalsize_hidden.py",
+          "to": "tests/test_naturalsize_hidden.py"
+        }
+      ]
+    }
+  ]
+}

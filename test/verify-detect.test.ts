@@ -57,7 +57,7 @@ test("detectSelfCheckCommand：Java / TS / Python", async () => {
   });
   await withDir(async (dir) => {
     await writeFile(join(dir, "pyproject.toml"), "[project]");
-    assert.match((await detectSelfCheckCommand(dir)) ?? "", /compileall/);
+    assert.equal(await detectSelfCheckCommand(dir), "python3 -m compileall -q .");
   });
   await withDir(async (dir) => {
     await mkdir(join(dir, "backend"), { recursive: true });

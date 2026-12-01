@@ -715,3 +715,12 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - 判定口径写进 `docs/01-criteria.md` §5 的注：跨模块看结构，文件数只作参考。
 - 该结论的边界：它补的是 **CoinWise 仓库内的跨模块一致性**，不等于「陌生仓库也能做」。近期 4 道题都在 CoinWise，存在拟合仓库约定的风险。
 - 剩余泛化缺口：陌生仓库 + 不同技术栈；这也是下一步唯一值得花钱的验证。
+
+## D98. 陌生仓库泛化闸门：humanize naturalsize 单位进位
+
+- 选型：`python-humanize/humanize`（纯 Python 库，无 web/DB/ORM），用真实修复提交 `823ad60` 的父提交作基线；任务取该提交修复的真实 bug：999999 字节显示 `1000.0 kB`，应为 `1.0 MB`。
+- 隐藏断言：`evals/humanize/test_naturalsize_hidden.py`，只调公共 API `naturalsize`，不依赖内部函数；已在基线红（3 failed）、参考修复后绿（4 passed）验证。
+- 工作副本：`/home/ubuntu/humanize-foreign`（src layout，`.venv` 有 pytest/freezegun/babel；`src/humanize/_version.py` 是构建生成文件，补齐后基线绿）。
+- 验收：`PYTHONPATH=src .venv/bin/python -m pytest -q tests --ignore=tests/test_benchmarks.py`；基线 693 passed / 69 skipped。
+- 顺带发现并修掉一个 CoinWise/wzry 专用缺口：`detectSelfCheckCommand` 原来硬编码 `agent ingest scripts api`，改为通用的 `python3 -m compileall -q .`（D94 同类问题）。
+- 该任务是本仓库第一次真正的“陌生仓库”验证，不计入 5 任务评分卡，单独作为泛化闸门。

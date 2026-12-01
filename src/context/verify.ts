@@ -33,7 +33,7 @@ export async function detectSelfCheckCommand(repoPath: string): Promise<string |
     return "cd backend && python3 -m compileall -q .";
   }
   if ((await read(join(repoPath, "pyproject.toml"))) !== undefined) {
-    return "python3 -m compileall -q agent ingest scripts api";
+    return "python3 -m compileall -q .";
   }
   return undefined;
 }
