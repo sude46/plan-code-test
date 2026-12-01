@@ -141,6 +141,8 @@ export interface LoadConfigOptions {
   configPath?: string;
   /** CLI `--model coder=xxx`，值 "off" 表示关闭该角色。 */
   models?: Partial<Record<Role, string>>;
+  /** 仓库内 `.pct.json` 转成的覆盖层；低于项目配置/环境/CLI。 */
+  repoConfig?: unknown;
 }
 
 export async function loadConfig(options: LoadConfigOptions = {}): Promise<Config> {
@@ -167,7 +169,10 @@ export async function loadConfig(options: LoadConfigOptions = {}): Promise<Confi
   }
 
   const merged = deepMerge(
-    deepMerge(deepMerge(deepMerge(DEFAULTS, fileConfig), localConfig), envConfig),
+    deepMerge(
+      deepMerge(deepMerge(deepMerge(DEFAULTS, options.repoConfig), fileConfig), localConfig),
+      envConfig,
+    ),
     cliConfig,
   );
 

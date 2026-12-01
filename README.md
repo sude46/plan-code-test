@@ -30,6 +30,21 @@ node src/cli.ts eval --tasks evals/scorecard-5.json   # 5 任务评分卡
 - `docs/07-final-report.md` 最终报告（5/5 证据、成本、局限）
 - `docs/99-failure-case.md` 真实失败案例
 
+## 仓库配置（可选）
+
+目标仓库根放 `.pct.json`：
+
+```json
+{
+  "verify": "npm test",
+  "selfCheck": "npx tsc --noEmit",
+  "limits": { "maxSteps": 10, "maxModelCalls": 150 }
+}
+```
+
+只允许 `verify` / `selfCheck` / `limits`；**不能放模型、baseURL、API key**。  
+优先级：默认值 < 仓库配置 < 项目配置 < local config < 环境变量 < CLI。`run` 会自动读取；`eval` 仍以任务定义里的 verify 为准。
+
 ## 环境
 
 Node 24（本机在 `~/.local/node/24`），密钥走 `DEEPSEEK_API_KEY` 或 `apiKeyFile`（仓库外，权限 `600/400`）。

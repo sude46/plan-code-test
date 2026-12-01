@@ -970,3 +970,13 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - `package.json` 增加 `bin: { pct: src/cli.ts }`，`npm link` 后可直接用 `pct ...`。
 - 新增 `docs/07-final-report.md`：5/5 证据、成本、机制、局限、复现命令。
 - 272 tests pass、tsc clean。
+
+## D125. 仓库内 `.pct.json`：只允许验证/自检/预算
+
+- `src/context/repo-config.ts`：读取仓库根 `.pct.json`，strict 校验。
+- 允许字段：`verify`（完整验收命令）、`selfCheck`（自检命令）、`limits`（步数/调用/成本等预算）。
+- 禁止字段：模型、baseURL、API key——目标仓库可能不可信，不能让它改模型端点或注入凭证。
+- 优先级：默认值 < 仓库配置 < 项目配置 < local config < 环境变量 < CLI。
+- `run` 使用仓库配置；`eval` 仍以任务定义里的 verify 为准（避免任务集被仓库配置悄悄改写）。
+- 测试：读取/非法字段/无文件/合并/项目配置覆盖仓库配置。
+- 272 tests pass、tsc clean。

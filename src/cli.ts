@@ -18,6 +18,7 @@ import {
   type Role,
 } from "./config.ts";
 import { buildInventory } from "./context/inventory.ts";
+import { loadRepoConfig, repoConfigLayer } from "./context/repo-config.ts";
 import { detectVerifyCommand } from "./context/verify.ts";
 import { CheckpointError, readCheckpoint } from "./graph/checkpoint.ts";
 import { diffRange, rootCommit } from "./graph/workspace.ts";
@@ -109,10 +110,12 @@ async function commandRun(flags: Flags): Promise<number> {
   }
 
   const env: NodeJS.ProcessEnv = { ...process.env };
+  const repoConfig = await loadRepoConfig(resolve(repo));
+  const repoLayer = repoConfig === undefined ? undefined : repoConfigLayer(repoConfig);
   const verifyOverride = flags.values.get("verify");
   if (verifyOverride !== undefined) env.PCT_VERIFY_COMMAND = verifyOverride;
-  if (env.PCT_VERIFY_COMMAND === undefined) {
-    const detected = await detectVerifyCommand(repo);
+  if (env.PCT_VERIFY_COMMAND === undefined && repoConfig?.verify === undefined) {
+    const detected = await detectVerifyCommand(resolve(repo));
     if (detected !== undefined) env.PCT_VERIFY_COMMAND = detected;
   }
   const keyFile = flags.values.get("api-key-file");
@@ -131,6 +134,7 @@ async function commandRun(flags: Flags): Promise<number> {
     env,
     configPath: flags.values.get("config"),
     models: modelOverrides,
+    repoConfig: repoLayer,
   });
 
   const quiet = flags.switches.has("quiet");
