@@ -9,9 +9,11 @@ import { promisify } from "node:util";
 import {
   WorkspaceError,
   commitAll,
+  diffRange,
   diffSince,
   prepareWorkspace,
   resetHard,
+  rootCommit,
 } from "../src/graph/workspace.ts";
 
 const exec = promisify(execFile);
@@ -47,6 +49,17 @@ async function withRepo(fn: (repo: string, root: string) => Promise<void>): Prom
     await rm(root, { recursive: true, force: true });
   }
 }
+
+test("diffRange / rootCommit：导出基线与变化", async () => {
+  await withRepo(async (repo) => {
+    const baseline = await rootCommit(repo);
+    await writeFile(join(repo, "src", "a.ts"), "export const a = 2;\n");
+    await commitAll(repo, "change a");
+    const patch = await diffRange(repo, baseline);
+    assert.match(patch, /export const a = 1/u);
+    assert.match(patch, /export const a = 2/u);
+  });
+});
 
 test("prepareWorkspace：isolated 模式克隆到 runs/<id>/work，原仓库不受影响", async () => {
   await withRepo(async (repo, root) => {

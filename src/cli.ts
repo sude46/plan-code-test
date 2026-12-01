@@ -20,6 +20,7 @@ import {
 import { buildInventory } from "./context/inventory.ts";
 import { detectVerifyCommand } from "./context/verify.ts";
 import { CheckpointError, readCheckpoint } from "./graph/checkpoint.ts";
+import { diffRange, rootCommit } from "./graph/workspace.ts";
 import { runTask, type RunResult } from "./graph/orchestrator.ts";
 import { formatEvalTable, runEval } from "./graph/eval.ts";
 import { formatEvent, readEvents, type Event } from "./log/events.ts";
@@ -76,6 +77,8 @@ async function main(argv: readonly string[]): Promise<number> {
       return commandReplay(flags);
     case "report":
       return commandReport(flags);
+    case "patch":
+      return commandPatch(flags);
     case "list":
       return commandList(flags);
     case "eval":
@@ -231,6 +234,35 @@ async function commandResume(flags: Flags): Promise<number> {
   return result.verdict === "pass" ? 0 : 1;
 }
 
+async function commandPatch(flags: Flags): Promise<number> {
+  const runId = flags.positionals[0];
+  if (runId === undefined) {
+    console.error("patch 需要 <runId>");
+    return 2;
+  }
+  const runsDir = flags.values.get("runs-dir") ?? "runs";
+  const runDir = join(runsDir, runId);
+  let workPath = join(runDir, "work");
+  let baseline: string | undefined;
+  try {
+    const checkpoint = await readCheckpoint(runDir);
+    workPath = checkpoint.workPath;
+    baseline = checkpoint.baselineSha;
+  } catch {
+    // 旧 run 没有 checkpoint：用 work 副本的根提交当基线。
+  }
+  try {
+    const from = baseline ?? (await rootCommit(workPath));
+    process.stdout.write(await diffRange(workPath, from, "HEAD"));
+    return 0;
+  } catch (error) {
+    console.error(
+      `导出 patch 失败：${error instanceof Error ? error.message : String(error)}`,
+    );
+    return 2;
+  }
+}
+
 async function commandReplay(flags: Flags): Promise<number> {
   const runId = flags.positionals[0];
   if (runId === undefined) {
@@ -295,7 +327,7 @@ async function commandList(flags: Flags): Promise<number> {
   for (const runId of entries.sort().reverse()) {
     try {
       const events = await readEvents(join(runsDir, runId, "run.jsonl"));
-      const finished = events.find((event) => event.type === "run_finished");
+      const finished = events.filter((event) => event.type === "run_finished").at(-1);
       const started = events.find((event) => event.type === "run_started");
       const verdict = String(finished?.data.verdict ?? "?");
       const attempts = String(finished?.data.attempts ?? "?");
@@ -394,7 +426,7 @@ function printResult(result: RunResult): void {
 
 function renderReport(events: readonly Event[]): string {
   const started = events.find((event) => event.type === "run_started");
-  const finished = events.find((event) => event.type === "run_finished");
+  const finished = events.filter((event) => event.type === "run_finished").at(-1);
   const steps = events.filter((event) => event.type === "step_started").length;
   const tests = events.filter((event) => event.type === "test_run");
   const retries = events.filter((event) => event.type === "retry").length;
@@ -412,6 +444,22 @@ function renderReport(events: readonly Event[]): string {
     `- steps: ${steps}, retries: ${retries}`,
     `- terminated_reason: ${String(finished?.data.reason ?? "-")}`,
   ];
+  const usage = finished?.data.usage as
+    | { calls?: unknown; totalTokens?: unknown }
+    | undefined;
+  const cost = typeof finished?.data.costCNY === "number" ? finished.data.costCNY : undefined;
+  if (usage !== undefined || cost !== undefined) {
+    lines.push(
+      `- cost: ${cost === undefined ? "?" : cost.toFixed(4)} 元, ` +
+        `calls: ${String(usage?.calls ?? "?")}, tokens: ${String(usage?.totalTokens ?? "?")}`,
+    );
+  }
+  if (started !== undefined && finished !== undefined) {
+    const minutes = (Date.parse(finished.ts) - Date.parse(started.ts)) / 60000;
+    if (Number.isFinite(minutes) && minutes >= 0) {
+      lines.push(`- duration: ${minutes.toFixed(1)} 分钟`);
+    }
+  }
   if (warnings.length > 0) {
     lines.push(`- warnings: ${warnings.map((event) => String(event.data.code)).join(", ")}`);
   }
@@ -447,6 +495,7 @@ function printHelp(): void {
       '  resume <runId>  [--config <file>] [--model coder=<id>] [--api-key-file <path>]',
       "  replay <runId>",
       "  report <runId>",
+      "  patch  <runId>        # 输出基线到当前的 unified diff",
       "  list   [--runs-dir runs]",
       "  eval   [--tasks evals/tasks.json] [--config <file>] [--resume <runId>]",
     ].join("\n"),

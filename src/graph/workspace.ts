@@ -125,6 +125,18 @@ export async function diffSince(workPath: string, sha: string): Promise<string> 
   return result.stdout;
 }
 
+/** 从基线到当前的 unified diff（用于 patch 导出）。 */
+export async function diffRange(workPath: string, from: string, to = "HEAD"): Promise<string> {
+  const result = await git(workPath, ["diff", "--no-color", `${from}..${to}`]);
+  return result.stdout;
+}
+
+/** 工作副本的根提交；没有 checkpoint 的旧 run 用它当基线。 */
+export async function rootCommit(workPath: string): Promise<string> {
+  const result = await git(workPath, ["rev-list", "--max-parents=0", "HEAD"]);
+  return result.stdout.trim();
+}
+
 export async function revParse(workPath: string, ref: string): Promise<string> {
   const result = await git(workPath, ["rev-parse", ref]);
   return result.stdout.trim();

@@ -11,10 +11,13 @@ node src/cli.ts run --repo <path> --task "<描述>" [--mode isolated|branch] [--
 node src/cli.ts resume <runId>           # 从 checkpoint 续跑失败的 run
 node src/cli.ts replay <runId>
 node src/cli.ts report <runId>
+node src/cli.ts patch <runId>            # 输出基线到当前的 unified diff
 node src/cli.ts list
 node src/cli.ts eval [--task <id>] [--resume <runId>]
 node src/cli.ts eval --tasks evals/scorecard-5.json   # 5 任务评分卡
 ```
+
+安装为命令（可选）：`npm link` 后可直接用 `pct run/report/patch/...`。
 
 ## 设计文档
 
@@ -24,6 +27,7 @@ node src/cli.ts eval --tasks evals/scorecard-5.json   # 5 任务评分卡
 - `docs/03-eval.md` 评测与结果
 - `docs/05-scorecard.md` 当前成绩单与下一步
 - `docs/06-scorecard-5.md` 5 任务评分卡（执行定义）
+- `docs/07-final-report.md` 最终报告（5/5 证据、成本、局限）
 - `docs/99-failure-case.md` 真实失败案例
 
 ## 环境
@@ -32,11 +36,11 @@ Node 24（本机在 `~/.local/node/24`），密钥走 `DEEPSEEK_API_KEY` 或 `ap
 
 ## 当前状态
 
-已通过：T2、creator-dm、coinwise summary、T3（contract/stranger/B0）、coinwise defect/medium/cross-layer、coinwise transfer、humanize 陌生仓库、T4/T5。
-transfer run `20261201-083510-9b1ab6`：8/8 步、隐藏断言 55 passed；按结构认定跨模块（D97），不凑 9 文件。
-陌生仓库：humanize run `20261201-091155-f1eae9` pass，709 passed（小型纯 Python 库，不外推大仓库/模糊需求）。
-fast 评分卡：**4/4**（当前代码，2.14 元）；transfer 已通过（8/8，13.57 元）。5 任务 5/5 证据跨最后两个 commit；严格同 commit transfer 未重跑。
-第二个陌生仓库 pflag（Go）已通过：run `20261201-134448-c358df`，73 calls、0.93 元。
+5 任务 **5/5**：defect / medium / 跨层 / transfer / 陌生仓库全部通过。
+transfer run `20261201-153019-17951c`：8/8 步、隐藏断言通过、13.567 元（fresh + resume）。
+fast 评分卡（当前代码）：**4/4**，2.1393 元。
+陌生仓库：humanize（Python）、pflag（Go）均通过。
+严格“同一 commit 的 5/5”未重跑 transfer；详见 `docs/07-final-report.md`。
 
-代码：`269 tests pass`，`tsc exit 0`。
+代码：`271 tests pass`，`tsc exit 0`。
 新增 debugger（失败定位）、契约账本（provides/consumes）、re-bootstrap（错测试受控重写）、测试审查（含需求覆盖）、no-progress 早停；均已单测。

@@ -962,3 +962,11 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - 当前能力证据：transfer pass（8/8，13.57 元）+ fast 4/4（2.14 元）。
 - 口径说明：transfer 跑在更早的 harness 版本（输出头尾/覆盖检查之前）；严格同 commit 5/5 需要重跑 transfer，本次未做。
 - 271 tests pass、tsc clean。
+
+## D124. 产品壳第一刀：pct patch / report / bin / 最终报告
+
+- `pct patch <runId>`：从 checkpoint 的 baseline（或 work 根提交）输出 unified diff，便于把改动应用到真实仓库。
+- `pct report` 增加 cost / calls / tokens / duration；resume 的 run 取**最后一个** `run_finished`（之前取第一个，会显示失败那段）。
+- `package.json` 增加 `bin: { pct: src/cli.ts }`，`npm link` 后可直接用 `pct ...`。
+- 新增 `docs/07-final-report.md`：5/5 证据、成本、机制、局限、复现命令。
+- 272 tests pass、tsc clean。

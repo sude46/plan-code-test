@@ -11,6 +11,9 @@
     "test": "node --test test/*.test.ts",
     "typecheck": "tsc --noEmit"
   },
+  "bin": {
+    "pct": "src/cli.ts"
+  },
   "dependencies": {
     "@langchain/core": "^1.5.1",
     "@langchain/langgraph": "^1.7.5",
