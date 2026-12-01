@@ -42,5 +42,5 @@ fast 评分卡（当前代码）：**4/4**，2.1393 元。
 陌生仓库：humanize（Python）、pflag（Go）均通过。
 严格“同一 commit 的 5/5”未重跑 transfer；详见 `docs/07-final-report.md`。
 
-代码：`271 tests pass`，`tsc exit 0`。
+代码：`272 tests pass`，`tsc exit 0`。
 新增 debugger（失败定位）、契约账本（provides/consumes）、re-bootstrap（错测试受控重写）、测试审查（含需求覆盖）、no-progress 早停；均已单测。
