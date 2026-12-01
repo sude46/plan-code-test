@@ -71,12 +71,18 @@ export PCT_API_KEY_FILE_PLANNER="$HOME/.config/pct/deepseek.key"
 export PCT_API_KEY_FILE_CODER="$HOME/.config/pct/deepseek.key"
 ```
 
-Run the agent on the bundled failing fixture (it edits an isolated copy):
+Run the agent on a bundled failing fixture. The script copies the fixture into a temporary git repo, so `--repo` points at a real repository:
+
+```bash
+bash scripts/demo-off-by-one.sh
+```
+
+Or point it at your own repo:
 
 ```bash
 node src/cli.ts run \
-  --repo fixtures/off-by-one \
-  --task "clamp(10, 0, 10) returns 9; it should return 10" \
+  --repo /path/to/your/repo \
+  --task-file ./task.md \
   --mode isolated
 ```
 

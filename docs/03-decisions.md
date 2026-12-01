@@ -1031,3 +1031,11 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - 新增 `CHANGELOG.md`：v0.1.0 特性、结果、局限。
 - README 英/中加入 Mermaid 状态图 + 真实 run 的文字演示（不依赖截图/API）。
 - 285 tests pass、tsc clean。
+
+## D132. demo 脚本：fixture 不是独立 git 仓库
+
+- 发现 README quick start 的 `--repo fixtures/off-by-one` 会失败：fixture 是父仓库的子目录，不是独立 git 仓库。
+- 新增 `scripts/demo-off-by-one.sh`：复制 fixture 到临时目录，`git init` + commit，再跑 `pct run --mode isolated`。
+- 脚本检查 Node >= 24；否则给出明确错误（系统 `node` 可能是 v18）。
+- README 英/中 quick start 改为 `bash scripts/demo-off-by-one.sh`，并给出手动 `--repo /path/to/your/repo` 示例。
+- 285 tests pass、tsc clean。

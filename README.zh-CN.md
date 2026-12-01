@@ -70,12 +70,18 @@ export PCT_API_KEY_FILE_PLANNER="$HOME/.config/pct/deepseek.key"
 export PCT_API_KEY_FILE_CODER="$HOME/.config/pct/deepseek.key"
 ```
 
-用仓库自带的小 fixture 跑一次（改的是隔离副本，不动原目录）：
+用仓库自带的小 fixture 跑一次。脚本会先把 fixture 复制成一个独立的临时 git 仓库（`--repo` 必须指向真实仓库）：
+
+```bash
+bash scripts/demo-off-by-one.sh
+```
+
+或者指向你自己的仓库：
 
 ```bash
 node src/cli.ts run \
-  --repo fixtures/off-by-one \
-  --task "clamp(10, 0, 10) 返回 9，应该返回 10" \
+  --repo /path/to/your/repo \
+  --task-file ./task.md \
   --mode isolated
 ```
 
