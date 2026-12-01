@@ -8,10 +8,11 @@
 npm test                 # 单测（不需要 API key）
 npx tsc --noEmit         # 类型检查
 node src/cli.ts run --repo <path> --task "<描述>" [--mode isolated|branch] [--allow-unisolated]
+node src/cli.ts resume <runId>           # 从 checkpoint 续跑失败的 run
 node src/cli.ts replay <runId>
 node src/cli.ts report <runId>
 node src/cli.ts list
-node src/cli.ts eval [--task <id>]
+node src/cli.ts eval [--task <id>] [--resume <runId>]
 ```
 
 ## 设计文档

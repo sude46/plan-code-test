@@ -676,3 +676,28 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - `docs/03-eval.md` 去重：删除重复的 §4/§5 和 3.11–3.14 旧副本；保留修正后的 3.14（跨层 pass）与 3.15–3.21。
 - README 增加当前状态与 scorecard 链接。
 - 当前代码 251 tests pass、tsc clean；下一步等充值后只跑一次 transfer。
+
+## D93. checkpoint/resume：长任务失败后可续跑
+
+- 背景：transfer 最好只到 6/8 步，失败后只能整轮重跑，单次 5–8 元；重跑浪费已完成步骤。
+- 落盘：`runs/<runId>/checkpoint.json`（原子写），只存继续执行所需状态：plan、cursor、attempts、replans、completedSteps、h0/h1、lastGoodSha、constraints、验证/自检命令、累计 usage/cost。
+- 写入时机：每个图节点返回后写一次；run 结束再写一次。进程被 kill 时最多丢当前节点。
+- 续跑：`node src/cli.ts resume <runId>` 或 `eval --resume <runId>`。复用 `runs/<runId>/work`，不重新 clone、不重跑已完成步骤；入图后跳过 planner。
+- 预算语义：续跑视为一次新尝试——模型调用/成本/时间从 0 计；累计 usage/cost 仍写进 `run_finished`，用于记账。成本上限由续跑时的配置重新设定。
+- attempts：续跑从 0 开始，否则一旦上轮用满 attempts 会立刻判死。
+- 日志：`openRunLog` 读取已有文件最后一条 seq 后继续递增，新增 `run_resumed` 事件；replay 不变。
+- 拒绝：已完成的 run（checkpoint.status=done）拒绝续跑；没有计划的 checkpoint 拒绝续跑。
+- 新增 `test/checkpoint.test.ts`：失败后 resume 通过、已完成拒绝、找不到 checkpoint 报错、日志 seq 连续。
+
+## D94. plan guard：model 必须有迁移；跨文件契约写进 intent
+
+- Alembic 项目里新建 `models/*.py` 但计划没有 `alembic/versions/*.py` → 计划阶段拒绝（免费 replan）。只在 inventory 里出现 `alembic.ini` 或 `alembic/versions/` 时触发，非 Alembic 仓库不受影响。
+- planner prompt 增加两条：跨文件契约（路由路径、字段名、函数签名、表名/列名、事件名）必须在 intent 里写死；新建 model 必须排迁移。
+- 目的：减少“每个文件单独看都对、合起来不一致”的漂移，避免跑到 step-8 才发现缺迁移/改名。
+
+## D95. HTTP 402 归为 BUDGET_EXHAUSTED，不再伪装 SCHEMA_VIOLATION
+
+- 事实：run `20261130-225828-69d87b` 的 `402 Insufficient Balance` 被归成 `SCHEMA_VIOLATION`，误导诊断。
+- 处理：`withModelRetry` 识别 HTTP 402 后直接抛 `BudgetExceededError`（不重试），最终 terminatedReason 为 `BUDGET_EXHAUSTED`；充值后可直接 resume。
+- 没有新增失败码，只是把 402 映射到语义正确的既有码；401/403 等认证错误仍未单独分类。
+- 新增 retry 单测：402 只调用一次且抛 BudgetExceededError。
