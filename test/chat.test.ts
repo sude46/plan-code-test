@@ -93,6 +93,7 @@ test("planner 系统提示：基线绿时要求 bootstrap 覆盖新行为", asyn
   assert.match(text, /跨文件契约（路由路径/u);
   assert.match(text, /每一项都是一条完整命令/u);
   assert.match(text, /只断言任务描述里明确的行为/u);
+  assert.match(text, /复用项目现有输入格式/u);
 });
 
 test("planner 提示：工件画像进入最终计划提示", async () => {
@@ -157,6 +158,27 @@ test("coder tool loop 提示：带 schema、模板、observation 和工具说明
   assert.match(text, /现有测试全绿只证明没回归/u);
   assert.match(text, /必须让覆盖该行为的测试变绿/u);
   assert.match(text, /新建文件必须用 op=create/u);
+});
+
+test("coder 提示：bootstrap 步骤要求先读现有输入格式", async () => {
+  const { buildToolCoderPrompt } = await import("../src/roles/chat.ts");
+  const text = buildToolCoderPrompt({
+    task: "从 CSV 导入交易",
+    repoPath: "/repo",
+    step: {
+      id: "s",
+      kind: "bootstrap",
+      title: "写导入测试",
+      files: ["test/import.test.ts"],
+      intent: "覆盖导入后的余额",
+      estNewLines: 10,
+    },
+    constraints: [],
+    attempt: 1,
+    repoFiles: ["test/import.test.ts"],
+  });
+  assert.match(text, /复用项目真实格式/);
+  assert.match(text, /只断言任务明确要求的行为/);
 });
 
 test("repeatedReadNotice：第二次整文件读取不再回传全文", async () => {

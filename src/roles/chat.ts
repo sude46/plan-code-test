@@ -190,6 +190,7 @@ export function buildPlannerSystemPrompt(maxSteps: number | undefined): string {
     "新增 API router 时，注册它的 main.py / api/v1/__init__.py 必须出现在同一步或紧接步骤的 files 里；不要只创建 router 文件而不注册。",
     "verify 数组的每一项都是一条完整命令（可以包含 KEY=VALUE、&&、参数）；不要把一条命令拆成多个数组元素，也不要用 env/true 这类恒真命令充当验收。",
     "bootstrap 测试只断言任务描述里明确的行为；不要新增任务没要求的场景或约束（例如额外的账户切换、并发、性能）。",
+    "bootstrap 测试必须复用项目现有输入格式：先读 parser/schema/现有测试，再决定 CSV 列名、请求体字段；不要自创格式。",
     "跨文件契约（路由路径、请求/响应字段名、函数签名、表名/列名、事件名）必须在第一处出现的 intent 里写死；后续步骤按同一名字实现，不要各步自行改名。",
     "alembic 项目里新建 models/*.py 时，必须在计划中排 alembic/versions 迁移文件；不要只改模型不建迁移。",
   ].join("\n");
@@ -230,6 +231,9 @@ export function buildToolCoderPrompt(input: CoderInput, observation?: string): s
     `授权文件（只能改这些）：${input.step.files.join(", ") || "（无）"}`,
     input.isContinuation === true
       ? "该文件在前面的步骤已经写过（可能是骨架/部分实现）：先读当前内容，直接补全或局部修改，不要重建整个文件。"
+      : "",
+    input.step.kind === "bootstrap"
+      ? "bootstrap 步骤：先读同目录现有测试和输入 parser/schema，复用项目真实格式；只断言任务明确要求的行为，不要新增场景。"
       : "",
     input.constraints.length > 0 ? `约束：${input.constraints.join("；")}` : "",
     input.schemaIndex !== undefined && input.schemaIndex !== ""
@@ -287,7 +291,7 @@ function createCoder(model: ModelConfig, apiKey: string | undefined): Coder {
         "replace 的 oldText 必须与目标文件当前内容逐字符唯一匹配；不要改测试文件；只改授权文件。",
         "bootstrap 步骤只能 create 新测试文件；feature/verify 阶段的测试文件只读，不要尝试 replace 它们。",
         "bootstrap 测试必须断言当前尚未实现的行为，并且必须在现有代码上失败（红）；只断言现状的测试会被判 INVALID_TEST。",
-        "bootstrap 测试优先用 service/repository API；必须写 SQL 时先读 db/migration 和 src/test/resources，只使用已有列和项目 SQL 方言，不要发明列名/函数。",
+        "bootstrap 测试优先走任务描述里的公共入口（HTTP API / CLI / 公共函数）；只有任务本身就是内部模块时才直接调 service/repository。写测试前先读实现里的 parser/schema/现有测试，复用项目真实输入格式，不要自创列名、字段或额外场景。必须写 SQL 时先读 db/migration 和 src/test/resources，只使用已有列和项目 SQL 方言，不要发明列名/函数。",
         "bootstrap 测试只覆盖任务要求的新行为，不要顺手锁定无关聚合/内部细节；测试应能在现有代码上因目标行为失败。",
         "bootstrap 测试必须使用唯一用户名/邮箱/ID，不要复用现有测试的固定账号，避免全量验收时 UNIQUE 冲突。",
         "新增/修改行为时，现有测试全绿不算完成；必须让覆盖新行为的测试变绿，不能只跑旧测试就宣布完成。",
@@ -597,7 +601,7 @@ function createCoder(model: ModelConfig, apiKey: string | undefined): Coder {
           {
             messages: [
               new SystemMessage(
-                "你是编码器。用工具读、查、改、跑目标测试；不要修改未授权文件或测试文件。最多 28 次工具调用；read_file 默认 200 行/6000 字符，优先 grep/find_symbol，避免重复读整文件或重复 grep。只读工具最多 12 次，之后必须 apply_edit。新建文件用 create；append 只能用于本次 run 新建的文件；已存在文件用 replace（oldText 非空且精确匹配）。单次 newText ≤ 6000 字符。最后只输出 JSON：{\"done\":true} 或 {\"needMoreInfo\":\"...\"}。",
+                "你是编码器。用工具读、查、改、跑目标测试；不要修改未授权文件或测试文件。最多 28 次工具调用；read_file 默认 200 行/6000 字符，优先 grep/find_symbol，避免重复读整文件或重复 grep。只读工具最多 12 次，之后必须 apply_edit。新建文件用 create；append 只能用于本次 run 新建的文件；已存在文件用 replace（oldText 非空且精确匹配）。bootstrap 测试优先走任务描述的公共入口，先读 parser/schema/现有测试复用真实输入格式；只断言任务明确行为。单次 newText ≤ 6000 字符。最后只输出 JSON：{\"done\":true} 或 {\"needMoreInfo\":\"...\"}。",
               ),
               new HumanMessage(buildToolCoderPrompt(input, observation)),
             ],

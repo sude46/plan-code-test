@@ -721,3 +721,22 @@ step-1..6 pass；step-7（注册 audit/transfers 路由）对已有 `backend/api
 2. **bootstrap 过度约束**：defect/跨层的 bootstrap 测试自己加了「切换账户」等任务没要求的场景，coder 一直追错测试。已加 planner 规则：bootstrap 只断言任务明确行为（D100）。
 
 这不是已证明的 harness 回归（defect/跨层的自检跑的是真实套件），但暴露稳定性问题：评分卡当前不能宣称 5/5。
+
+### 3.25 3.24 的根因复盘：三个失败不是同一种原因（2026-12-01）
+
+用历史成功 run 的正确修复，回放到 3.24 的失败工作副本，再单独跑 agent 自己写的 bootstrap 测试：
+
+| 任务 | 回放的正确修复 | agent bootstrap 测试结果 | 结论 |
+| :--- | :--- | :--- | :--- |
+| defect `20261201-091754-d4a96d` | `services/transaction.py` 一行（`if new_account_id:`） | 3 passed / 1 failed（`switch_account`） | agent 测试多加了任务没要求的「切换账户」场景 |
+| medium `20261201-093400-7b025c` | `services/report.py` | 1 passed | 测试没问题；唯一阻塞是 `verify` token 化导致自检跑了 `env` |
+| 跨层 `20261201-093655-3212bd` | `api/v1/import_export.py` + `repositories/transaction.py` | 2 failed（余额 600 vs 400） | agent 自创 CSV 格式（`type` 列 + 正数金额）；真实 `parse_csv` 只认 `date,amount,remark` 的带符号金额 |
+
+关键事实：**bootstrap 测试一旦通过红-绿就被冻结，agent 不能再改**。如果测试写错，任务对 agent 就是不可解的——defect/跨层就是这样被自己的测试卡死。
+
+修复（通用）：
+
+- plan guard 拒绝 token 化 `verify`（D100）。
+- coder prompt 从「优先用 service/repository」改为「优先走任务描述的公共入口；先读 parser/schema/现有测试，复用真实格式」。
+- planner/coder prompt 明确：bootstrap 只断言任务明确行为，不新增场景。
+- 任务文本补齐契约：跨层 CSV 格式（`date,amount,remark`，金额带符号）、defect 只要求同一账户内修改。

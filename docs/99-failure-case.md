@@ -453,3 +453,13 @@ cost 0.9183
 - `20261201-091754-d4a96d`（defect）、`20261201-093655-3212bd`（跨层）：coder 自写 bootstrap 测试过度约束，反复编辑同一文件 24 次仍未收敛，`COMPILE_ERROR`。属于测试设计能力边界，不是测试文件篡改。
 - 两个 run 的失败都在 feature 步；bootstrap 步均通过，说明红-绿机制本身正常。
 - 修复：plan guard 拒绝 token 化 verify；planner 要求 bootstrap 只断言任务明确行为（D100）。
+
+## 评分卡失败的根因复盘：错 bootstrap 测试被冻结（2026-12-01）
+
+用历史成功 run 的正确修复回放到失败副本，再跑 agent 自己的 bootstrap 测试：
+
+- defect `20261201-091754-d4a96d`：正确修复后 3 passed / 1 failed。失败的是 `test_update_switch_account_moves_amount`——agent 自己加的「切换账户」场景，隐藏测试并不要求。
+- 跨层 `20261201-093655-3212bd`：正确修复后仍 2 failed，余额 600 vs 400。agent 用 `type` 列 + 正数金额写 CSV；真实 `parse_csv` 只认 `date,amount,remark` 的带符号金额（支出为负）。这是自创输入格式。
+- medium `20261201-093400-7b025c`：正确修复后 agent 测试 1 passed；唯一问题是计划把 `verify` 拆成 token 数组，自检只跑了 `env`。
+
+结构性教训：bootstrap 测试通过红-绿后会被冻结（H1），写错就无法修正；隐藏测试才是最终判据。修复方向是让 bootstrap 测试更贴近任务（公共入口、现有格式、只断言明确行为），以及考虑允许一次受控的重新 bootstrap（判据变更，待确认）。

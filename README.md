@@ -37,4 +37,4 @@ transfer run `20261201-083510-9b1ab6`：8/8 步、隐藏断言 55 passed；按�
 陌生仓库：humanize run `20261201-091155-f1eae9` pass，709 passed（小型纯 Python 库，不外推大仓库/模糊需求）。
 5 任务评分卡：2026-12-01 fast 子集复跑 **1/4**，稳定性未达标（历史 5/5 无法同配置复现）。
 
-代码：`258 tests pass`，`tsc exit 0`。
+代码：`259 tests pass`，`tsc exit 0`。

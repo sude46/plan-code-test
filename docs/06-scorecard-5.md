@@ -84,10 +84,13 @@ node src/cli.ts eval --tasks evals/scorecard-5.json --task coinwise-account-bala
 | 跨层 | `20261201-093655-3212bd` | fail `COMPILE_ERROR` | 2.0695 |
 | 陌生仓库 | `20261201-095310-3cbfae` | pass | 0.7065 |
 
-合计 **5.4524 元**。原因：
+合计 **5.4524 元**。根因复盘（用历史正确修复回放到失败副本）：
 
-- medium：`verify` 被 planner 拆成 token 数组，自检只跑了 `env`（已修，D100）
-- defect / 跨层：coder 自写 bootstrap 测试过度约束，反复编辑不收敛（已加 prompt 规则，D100）
+- medium：`verify` 被 planner 拆成 token 数组，自检只跑了 `env`（已修，D100）；agent 测试本身没问题。
+- defect：agent 自己写的 bootstrap 测试多加了「切换账户」场景，正确修复后仍 1 failed（3 passed）；隐藏测试不要求它。
+- 跨层：agent 自创 CSV 格式（`type` 列 + 正数金额），正确修复后仍 2 failed（余额 600 vs 400）；真实 `parse_csv` 只认 `date,amount,remark` 的带符号金额。
+
+共同结构问题：**bootstrap 测试冻结后不可修改，测试写错 = 任务不可解**。已改 coder prompt（公共入口、先读 parser/schema、复用真实格式）、planner prompt（只断言明确行为），并补齐任务文本契约（D101）。
 
 结论：**历史 5/5 不能在同一配置下一次复现**；评分卡稳定性未达标，修复后需要复跑。transfer 仍是历史证据（3.22），未参与这次 fast run。
 

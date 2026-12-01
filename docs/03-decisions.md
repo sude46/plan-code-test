@@ -740,3 +740,14 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - defect/跨层失败是 coder 自写 bootstrap 测试过度约束（新增任务没要求的账户切换场景），24 次编辑仍不收敛，最终 `COMPILE_ERROR`。修复：planner prompt 要求 bootstrap 只断言任务明确行为；`verify` 每项必须是完整命令。
 - 258 tests pass、tsc clean。
 - 结论：历史 5/5 不能在同一配置下一次复现；评分卡稳定性未达标，修复后需复跑，当前不再连续重跑。
+
+## D101. 评分卡失败根因：错 bootstrap 测试被冻结
+
+- 复盘方法：把历史成功 run 的正确修复回放到失败工作副本，再单独跑 agent 的 bootstrap 测试。
+- defect `20261201-091754-d4a96d`：正确修复下 3 passed / 1 failed；只有 agent 自己加的「切换账户」场景失败，隐藏测试不要求它。
+- 跨层 `20261201-093655-3212bd`：正确修复下仍 2 failed（600 vs 400）；agent 自创了 `type` 列 + 正数金额的 CSV，真实 `parse_csv` 只认 `date,amount,remark` 的带符号金额。
+- medium `20261201-093400-7b025c`：正确修复下 agent 测试 1 passed；唯一阻塞是 token 化 verify（D100）。
+- 共同结构问题：bootstrap 测试冻结后不可修改，测试写错 = 任务不可解；历史通过有运气成分。
+- 已修：coder prompt 改为「公共入口 + 先读 parser/schema + 复用真实格式」；planner prompt 加「只断言明确行为」；任务文本补齐 CSV 格式与 defect 范围。
+- 待人确认的结构性修复：允许「错 bootstrap 测试」触发一次重新 bootstrap（会改动 H1 冻结语义，属于判据变更，暂不实现）。
+- 259 tests pass、tsc clean。

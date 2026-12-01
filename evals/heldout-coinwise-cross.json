@@ -3,7 +3,7 @@
     {
       "id": "coinwise-import-consistency",
       "repo": "${HOME}/coinwise-ai",
-      "task": "从 CSV 导入交易后，账户余额和月度报告没有变化；同一个文件导入两次还会重复记账。现有导入接口是 POST /api/v1/import-export/import?account_id=...（不要新建别名）。期望：导入的支出/收入要更新目标账户余额；导入后月报反映最新数据；重复导入同一文件不能重复记账；现有测试不能回归。",
+      "task": "从 CSV 导入交易后，账户余额和月度报告没有变化；同一个文件导入两次还会重复记账。现有导入接口是 POST /api/v1/import-export/import?account_id=...（不要新建别名）。期望：导入的支出/收入要更新目标账户余额；导入后月报反映最新数据；重复导入同一文件不能重复记账；现有测试不能回归。 CSV 首行是 date,amount,remark，金额带符号（支出为负、收入为正）；复用现有导入格式，不要自创列名。",
       "verify": "cd backend && JWT_SECRET=test-jwt-secret-0123456789abcdef0123456789abcdef ENCRYPTION_KEY=test-encryption-key-0123456789abcdef DATA_ENCRYPTION_KEY=test-data-encryption-key-0123456789abcdef ${HOME}/coinwise-ai/backend/.venv/bin/python -m pytest -q tests/integration -k \"not dashboard\"",
       "difficulty": "hard",
       "exclude": [
