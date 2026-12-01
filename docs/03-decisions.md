@@ -924,3 +924,12 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - 修复 reviewer prompt：只报行为/场景层面的额外约束；不报状态码、字段名、HTTP 方法、响应格式等实现惯例；不确定不报。
 - 269 tests pass、tsc clean。
 - 当前 5 任务：transfer 已通过（fresh+resume）；fast 3/4（medium 待复跑）。
+
+## D120. fast suite 3/4：输出只截尾导致编译错误不可见
+
+- 第二次 fast suite `2026-12-01 17:39–18:08`：defect/cross/humanize pass，medium fail `COMPILE_ERROR`；合计 3.5839 元。
+- reviewer 误报已修（medium 的 `test_review` 为 issues: []）。
+- 真正原因：`runCommandTool` 的 `output` 只 `tail(2000)`；pytest warnings 在尾部，`ImportError/ERROR collecting` 在头部被截掉，coder/debugger 只能看到 warnings。
+- 修复：`clipOutput` 保留头 1500 + 尾 1500；`selectFailureSection` 支持 `= ERRORS =` / `ERROR collecting`。
+- 271 tests pass、tsc clean。
+- 当前 5 任务：transfer pass；fast 3/4（medium 待复跑）。

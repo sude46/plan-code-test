@@ -43,7 +43,7 @@ export async function runCommandTool(input: RunCommandInput): Promise<VerifyResu
     passed: exitCode === 0 && !run.timedOut,
     failures,
     durationMs,
-    output: tail(`${run.stdout}\n${run.stderr}`, 2000),
+    output: clipOutput(`${run.stdout}\n${run.stderr}`),
   };
 }
 
@@ -161,6 +161,11 @@ function killTree(child: ReturnType<typeof spawn>): void {
   return failures;
 }
 
-function tail(text: string, max = 2000): string {
-  return text.length <= max ? text : text.slice(-max);
+/**
+ * 保留头部和尾部：pytest 的 collection/import 错误在头部，warnings 在尾部。
+ * 只截尾会把真正的编译错误挤掉，coder 只能看到 warnings。
+ */
+function clipOutput(text: string, headChars = 1500, tailChars = 1500): string {
+  if (text.length <= headChars + tailChars) return text;
+  return `${text.slice(0, headChars)}\n…（中间省略）…\n${text.slice(-tailChars)}`;
 }

@@ -916,3 +916,22 @@ medium 失败原因：
 - 这些是项目现有 API/测试惯例，不是额外行为 → reviewer 误报。
 
 修复：reviewer 只报**行为/场景层面**的过度约束；状态码、字段名、HTTP 方法、响应格式等实现惯例不报；不确定不报。
+
+### 3.36 fast suite 第二次：3/4，输出截断导致 coder 看不到编译错误（2026-12-01）
+
+时间：17:39–18:08（部分空闲）。
+
+| 任务 | run | 结果 | calls | cost |
+| :--- | :--- | :--- | ---: | ---: |
+| defect | `20261201-173955-503c10` | pass | 20 | 0.6197 |
+| medium | `20261201-174517-666507` | fail `COMPILE_ERROR` | 129 | 2.1098 |
+| 跨层 | `20261201-175925-e83ce1` | pass | 35 | 0.5919 |
+| 陌生仓库 | `20261201-180829-2a0d93` | pass | 15 | 0.2625 |
+
+合计 **3.5839 元**，3/4。
+
+- reviewer 修完后 medium 的 `test_review` 为 `issues: []`（误报消失）
+- 但 step-2 连续 `COMPILE_ERROR`；多次自检 `failures` 为空、输出尾部全是 pytest warnings
+- 根因：`runCommandTool` 的 output 只保留**最后 2000 字符**，collection/import 错误在头部，被 warnings 挤掉；coder 与 debugger 都看不到真正的错误
+- 修复：output 改为**头 1500 + 尾 1500**；`selectFailureSection` 增加 `= ERRORS =` / `ERROR collecting` 标记
+- 271 tests pass、tsc clean

@@ -195,3 +195,9 @@ transfer 历史 pass `20261201-083510-9b1ab6`（4.5165）在更早的 commit 上
 - 2026-12-01 16:12–16:42（高峰）：defect/cross/humanize pass，medium fail；合计 5.4617 元。
 - medium `20261201-161852-88969d`：120/120 calls；reviewer 误报状态码/字段名/PUT，强制重写 bootstrap。
 - 已修 reviewer 策略；medium 待复跑。transfer 已通过。
+
+### 4.11 fast suite 第二次：3/4（输出截断）
+
+- 2026-12-01 17:39–18:08：defect/cross/humanize pass，medium fail COMPILE_ERROR；合计 3.5839 元。
+- reviewer 误报已修；真正原因是 `runCommandTool` 只保留输出尾部，pytest warnings 挤掉了 import/collection 错误。
+- 已修：头尾各 1500 + ERRORS 段解析；medium 待复跑。

@@ -75,6 +75,21 @@ test("exec：超时被终止，不会挂住", async () => {
   });
 });
 
+test("exec：长输出保留头部的 import/collection 错误", async () => {
+  await withTmp(async (dir) => {
+    const script =
+      "node -e \"console.log('ImportError: boom'); console.log('w'.repeat(5000)); process.exit(1)\"";
+    const result = await runCommandTool({
+      cwd: dir,
+      command: script,
+      allowedCommands: [script],
+      timeoutMs: 5000,
+    });
+    assert.match(result.output ?? "", /ImportError: boom/);
+    assert.ok((result.output?.length ?? 0) <= 3200, "输出应保留头尾而不是只留尾部");
+  });
+});
+
 test("exec：解析 node:test 的失败用例名", async () => {
   await withTmp(async (dir) => {
     const script =

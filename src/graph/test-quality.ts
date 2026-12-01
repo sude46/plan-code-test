@@ -49,6 +49,8 @@ export function extractErrorLines(output: string, limit = 3): string[] {
 function selectFailureSection(output: string): string {
   const markers = [
     /^=+ FAILURES =+/m,
+    /^=+ ERRORS =+/m,
+    /^ERROR collecting/m,
     /^✖ failing tests:/m,
     /^\[ERROR\]/m,
   ];

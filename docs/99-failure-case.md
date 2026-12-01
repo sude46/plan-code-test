@@ -513,3 +513,10 @@ cost 0.9183
 - reviewer 对 bootstrap 测试报 3 条 issues：状态码 201/200、字段名 total_income/total_expense、PUT 部分更新。
 - 这些是项目现有 API/测试惯例，不是额外行为；强制重写 bootstrap 后 feature 步反复 COMPILE_ERROR，撞调用上限。
 - 修复：reviewer 只报行为/场景层面的过度约束；实现惯例不报；不确定不报。
+
+## fast suite 3/4：编译错误被 warnings 挤出输出（2026-12-01）
+
+- run `20261201-174517-666507`：129 calls、2.1098 元、COMPILE_ERROR。
+- 自检 `failures` 为空，`output` 尾部全是 pytest warnings；真正的 import/collection 错误在头部，被 `tail(2000)` 截掉。
+- coder 与 debugger 都只能看到警告，无法定位；连续两次 attempt 失败。
+- 修复：输出改为头尾各保留 1500；增加 ERRORS 段解析。

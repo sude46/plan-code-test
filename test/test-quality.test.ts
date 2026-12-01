@@ -49,6 +49,25 @@ test("formatCheckObservation：抽取 pytest FAILURES 段，warning 不挤掉断
   assert.ok(observation.length < 6000);
 });
 
+test("formatCheckObservation：pytest ERRORS 段（collection/import）", () => {
+  const observation = formatCheckObservation({
+    command: "pytest",
+    exitCode: 1,
+    passed: false,
+    failures: [],
+    durationMs: 1,
+    output: [
+      "warnings line\n".repeat(100),
+      "==================================== ERRORS ====================================",
+      "ERROR collecting tests/integration/test_x.py",
+      "ModuleNotFoundError: No module named 'services.report'",
+      "=========================== short test summary info ============================",
+      "warnings line\n".repeat(100),
+    ].join("\n"),
+  });
+  assert.match(observation, /No module named 'services\.report'/);
+});
+
 test("formatCheckObservation：500 异常行先于 assert 状态码", () => {
   const observation = formatCheckObservation({
     command: "pytest",
