@@ -4,6 +4,9 @@
 
 [English](README.md)
 
+[![CI](https://github.com/sude46/plan-code-test/actions/workflows/ci.yml/badge.svg)](https://github.com/sude46/plan-code-test/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
 **状态：** 参考实现。下面的结果来自本仓库维护的任务集，不是通用 SWE benchmark。能力和局限见 [结果](#结果) 与 [已知局限](#已知局限)。
 
 ## 它是什么

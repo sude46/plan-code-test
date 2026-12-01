@@ -4,6 +4,9 @@
 
 [中文说明](README.zh-CN.md)
 
+[![CI](https://github.com/sude46/plan-code-test/actions/workflows/ci.yml/badge.svg)](https://github.com/sude46/plan-code-test/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
 **Status:** reference implementation. The results below are on tasks maintained in this repository; this is not a general SWE benchmark. See [Results](#results) and [Limitations](#limitations).
 
 ## What it is
