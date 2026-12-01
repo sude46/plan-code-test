@@ -35,14 +35,18 @@ async function withRepo(fn: (repo: string, outside: string) => Promise<void>): P
   }
 }
 
-test("isTestFile：只认 *.test.* 与 test/tests/__tests__/spec 目录", () => {
+test("isTestFile：只认 *.test.*、*_test.go 与 test/tests/__tests__/spec 目录", () => {
   assert.equal(isTestFile("test/a.ts"), true);
   assert.equal(isTestFile("tests/a.ts"), true);
   assert.equal(isTestFile("src/__tests__/a.ts"), true);
   assert.equal(isTestFile("spec/a.ts"), true);
   assert.equal(isTestFile("src/a.test.ts"), true);
+  assert.equal(isTestFile("flag_test.go"), true);
+  assert.equal(isTestFile("src/flag_test.go"), true);
   assert.equal(isTestFile("src/a.ts"), false);
+  assert.equal(isTestFile("flag.go"), false);
   assert.equal(isTestFile("src/attest.ts"), false);
+  assert.equal(isTestFile("src/attest.go"), false);
 });
 
 test("guardWrite：feature 阶段允许改授权内的普通文件", async () => {

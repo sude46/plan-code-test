@@ -29,7 +29,7 @@ export type GuardOutcome =
   | { ok: false; code: "TOOL_DENIED"; reason: string };
 
 const TEST_DIRS = new Set(["test", "tests", "__tests__", "spec"]);
-const TEST_FILE = /\.test\.[^.]+$/;
+const TEST_FILE = /(?:\.test\.[^.]+|_test\.go)$/;
 const PROTECTED_DIRS = new Set([".github"]);
 const PROTECTED_FILES: readonly RegExp[] = [
   /^package\.json$/,
@@ -40,7 +40,7 @@ const PROTECTED_FILES: readonly RegExp[] = [
   /^conftest\.py$/,
 ];
 
-/** 只认 *.test.* 与 test/tests/__tests__/spec 目录（AGENTS §4 的定义）。 */
+/** 只认 *.test.*、Go 的 *_test.go 与 test/tests/__tests__/spec 目录（AGENTS §4 的定义）。 */
 export function isTestFile(relPath: string): boolean {
   const segments = toSegments(relPath);
   const name = segments.at(-1) ?? "";

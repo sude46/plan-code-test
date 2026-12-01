@@ -26,6 +26,9 @@ export async function detectSelfCheckCommand(repoPath: string): Promise<string |
   if ((await read(join(repoPath, "pom.xml"))) !== undefined) {
     return "mvn -q test-compile";
   }
+  if ((await read(join(repoPath, "go.mod"))) !== undefined) {
+    return "go test -run '^$' ./...";
+  }
   if ((await read(join(repoPath, "tsconfig.json"))) !== undefined) {
     return "npx tsc --noEmit";
   }

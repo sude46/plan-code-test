@@ -46,6 +46,13 @@ test("detectVerifyCommand：都没有时返回 undefined", async () => {
   });
 });
 
+test("detectSelfCheckCommand：Go 用编译测试的轻量命令", async () => {
+  await withDir(async (dir) => {
+    await writeFile(join(dir, "go.mod"), "module example.com/x\n\ngo 1.22\n");
+    assert.equal(await detectSelfCheckCommand(dir), "go test -run '^$' ./...");
+  });
+});
+
 test("detectSelfCheckCommand：Java / TS / Python", async () => {
   await withDir(async (dir) => {
     await writeFile(join(dir, "pom.xml"), "<project/>");
