@@ -3,7 +3,10 @@
  *
  * 只按 HTTP 状态码识别瞬时错误（429 / 5xx），不做错误文本匹配。
  * 非瞬时错误立即抛出，避免把 401/400 也重试成额外成本。
+ * 402（余额不足）不是代码错误：按预算耗尽处理，充值后可用 resume 续跑。
  */
+import { BudgetExceededError } from "./budget.ts";
+
 export interface RetryOptions {
   retries?: number;
   baseDelayMs?: number;
@@ -53,6 +56,9 @@ export async function withModelRetry<T>(
       return await fn();
     } catch (error) {
       const status = transientStatus(error);
+      if (status === 402) {
+        throw new BudgetExceededError("模型账户余额不足（HTTP 402）；充值后可用 resume 续跑");
+      }
       if (attempt >= retries || !isTransientStatus(status)) throw error;
       attempt += 1;
       await sleep(baseDelayMs * 2 ** (attempt - 1));

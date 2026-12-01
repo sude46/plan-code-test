@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
+import { BudgetExceededError } from "../src/roles/budget.ts";
 import {
   isTransientStatus,
   transientStatus,
@@ -54,6 +55,22 @@ test("withModelRetry：连续 5xx 用尽后抛出原错误", async () => {
     (error: unknown) => (error as { status?: number }).status === 503,
   );
   assert.equal(calls, 2);
+});
+
+test("withModelRetry：402 余额不足不重试，按预算错误抛出", async () => {
+  let calls = 0;
+  await assert.rejects(
+    () =>
+      withModelRetry(
+        async () => {
+          calls += 1;
+          throw { status: 402, message: "402 Insufficient Balance" };
+        },
+        { retries: 2, sleep: async () => {} },
+      ),
+    (error: unknown) => error instanceof BudgetExceededError,
+  );
+  assert.equal(calls, 1);
 });
 
 test("withModelRetry：401 不重试", async () => {
