@@ -24,6 +24,7 @@ async function withTmp(fn: (dir: string) => Promise<void>): Promise<void> {
 test("事件类型与设计 §5 一致", () => {
   assert.deepEqual(EVENT_TYPES, [
     "run_started",
+    "run_resumed",
     "plan_proposed",
     "step_started",
     "context_trimmed",
@@ -71,6 +72,25 @@ test("openRunLog：首次写入自动建目录，seq 从 1 递增，runId 一致
     assert.ok(events.every((e) => e.runId === "run-test-1"));
     assert.equal(events[0]?.ts, "2026-11-29T09:40:00.000Z");
     assert.equal(events[0]?.data.repoPath, "fixtures/x");
+  });
+});
+
+test("openRunLog：指定已有 runId 时 seq 接着已有文件递增", async () => {
+  await withTmp(async (dir) => {
+    const runsDir = join(dir, "runs");
+    const first = await openRunLog({ runsDir, runId: "run-resume-1" });
+    await first.append("run_started", { task: "修复" });
+    await first.append("run_finished", { verdict: "fail" });
+
+    const second = await openRunLog({ runsDir, runId: "run-resume-1" });
+    await second.append("run_resumed", { cursor: 1 });
+
+    const events = await readEvents(second.path);
+    assert.deepEqual(
+      events.map((event) => event.seq),
+      [1, 2, 3],
+    );
+    assert.equal(events[2]?.type, "run_resumed");
   });
 });
 

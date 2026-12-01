@@ -14,7 +14,7 @@ import { promisify } from "node:util";
 import { z } from "zod";
 
 import type { Config } from "../config.ts";
-import { runTask } from "./runtime.ts";
+import { runTask, type RunResult } from "./runtime.ts";
 import { detectSelfCheckCommand } from "../context/verify.ts";
 import { runCommandTool } from "../tools/exec.ts";
 import type { Coder, Planner, Tester } from "../roles/types.ts";
@@ -61,6 +61,8 @@ export interface RunEvalOptions {
   allowUnisolated?: boolean;
   /** 只跑指定任务（id）。 */
   only?: string;
+  /** 续跑已有 run；跳过复制/基线检查，只做剩余步骤与隐藏断言。 */
+  resumeRunId?: string;
   onProgress?: (line: string) => void;
 }
 
@@ -91,6 +93,27 @@ export async function runEval(options: RunEvalOptions): Promise<EvalOutcome[]> {
   const outcomes: EvalOutcome[] = [];
 
   for (const task of tasks) {
+    if (options.resumeRunId !== undefined) {
+      const resumeConfig: Config = {
+        ...options.config,
+        verify: { ...options.config.verify, command: task.verify },
+        runsDir,
+      };
+      const result = await runTask({
+        task: task.task,
+        repoPath: task.repo,
+        mode: "isolated",
+        config: resumeConfig,
+        planner: options.planner,
+        coder: options.coder,
+        tester: options.tester,
+        resumeRunId: options.resumeRunId,
+        allowUnisolated: options.allowUnisolated,
+      });
+      await judgeRun(options, task, result, outcomes);
+      continue;
+    }
+
     const stamp = new Date().toISOString().replace(/[:.]/g, "-");
     const base = join(runsDir, `eval-${stamp}-${task.id}`);
     const source = join(base, "source");
@@ -154,47 +177,57 @@ export async function runEval(options: RunEvalOptions): Promise<EvalOutcome[]> {
       allowUnisolated: options.allowUnisolated,
     });
 
-    if (result.verdict !== "pass") {
-      outcomes.push({
-        id: task.id,
-        difficulty: task.difficulty,
-        verdict: "fail",
-        reason: `agent run 未通过（${result.terminatedReason ?? "unknown"}）`,
-        runId: result.runId,
-        runVerdict: result.verdict,
-      });
-      options.onProgress?.(`[eval] ${task.id}: agent run fail (${result.terminatedReason ?? "?"})`);
-      continue;
-    }
-
-    for (const hidden of task.hidden ?? []) {
-      const from = resolve(options.cwd, hidden.from);
-      const to = join(result.workPath, hidden.to);
-      await mkdir(dirname(to), { recursive: true });
-      await cp(from, to);
-    }
-
-    const hiddenResult = await runCommandTool({
-      cwd: result.workPath,
-      command: task.verify,
-      allowedCommands: [task.verify],
-      timeoutMs: options.config.verify.timeoutMs,
-    });
-
-    outcomes.push({
-      id: task.id,
-      difficulty: task.difficulty,
-      verdict: hiddenResult.passed ? "pass" : "fail",
-      reason: hiddenResult.passed ? "验收通过" : "agent 改动未通过隐藏断言",
-      runId: result.runId,
-      runVerdict: result.verdict,
-    });
-    options.onProgress?.(
-      `[eval] ${task.id}: ${hiddenResult.passed ? "pass" : "fail"} (run ${result.runId})`,
-    );
+    await judgeRun(options, task, result, outcomes);
   }
 
   return outcomes;
+}
+
+/** 把一次 run 的结果落到成绩单；pass 时再跑隐藏断言。 */
+async function judgeRun(
+  options: RunEvalOptions,
+  task: EvalTask,
+  result: RunResult,
+  outcomes: EvalOutcome[],
+): Promise<void> {
+  if (result.verdict !== "pass") {
+    outcomes.push({
+      id: task.id,
+      difficulty: task.difficulty,
+      verdict: "fail",
+      reason: `agent run 未通过（${result.terminatedReason ?? "unknown"}）`,
+      runId: result.runId,
+      runVerdict: result.verdict,
+    });
+    options.onProgress?.(`[eval] ${task.id}: agent run fail (${result.terminatedReason ?? "?"})`);
+    return;
+  }
+
+  for (const hidden of task.hidden ?? []) {
+    const from = resolve(options.cwd, hidden.from);
+    const to = join(result.workPath, hidden.to);
+    await mkdir(dirname(to), { recursive: true });
+    await cp(from, to);
+  }
+
+  const hiddenResult = await runCommandTool({
+    cwd: result.workPath,
+    command: task.verify,
+    allowedCommands: [task.verify],
+    timeoutMs: options.config.verify.timeoutMs,
+  });
+
+  outcomes.push({
+    id: task.id,
+    difficulty: task.difficulty,
+    verdict: hiddenResult.passed ? "pass" : "fail",
+    reason: hiddenResult.passed ? "验收通过" : "agent 改动未通过隐藏断言",
+    runId: result.runId,
+    runVerdict: result.verdict,
+  });
+  options.onProgress?.(
+    `[eval] ${task.id}: ${hiddenResult.passed ? "pass" : "fail"} (run ${result.runId})`,
+  );
 }
 
 async function gitInit(dir: string): Promise<void> {

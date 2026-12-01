@@ -39,6 +39,25 @@ export function usageSnapshot(): UsageSnapshot {
   return { ...state, byModel: { ...state.byModel } };
 }
 
+/** 合并两次调用的用量：续跑时把上一段 run 的累计用量带回来。 */
+export function mergeUsage(left: UsageSnapshot, right: UsageSnapshot): UsageSnapshot {
+  const byModel: Record<string, ModelUsage> = { ...left.byModel };
+  for (const [model, item] of Object.entries(right.byModel)) {
+    const current = byModel[model] ?? { inputTokens: 0, outputTokens: 0 };
+    byModel[model] = {
+      inputTokens: current.inputTokens + item.inputTokens,
+      outputTokens: current.outputTokens + item.outputTokens,
+    };
+  }
+  return {
+    calls: left.calls + right.calls,
+    inputTokens: left.inputTokens + right.inputTokens,
+    outputTokens: left.outputTokens + right.outputTokens,
+    totalTokens: left.totalTokens + right.totalTokens,
+    byModel,
+  };
+}
+
 function number(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) ? value : 0;
 }

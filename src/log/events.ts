@@ -11,6 +11,7 @@ import { z } from "zod";
 
 export const EVENT_TYPES = [
   "run_started",
+  "run_resumed",
   "plan_proposed",
   "step_started",
   "context_trimmed",
@@ -67,6 +68,21 @@ export async function openRunLog(options: OpenRunLogOptions): Promise<RunLog> {
   const path = join(dir, "run.jsonl");
 
   let seq = 0;
+  // 续跑同一 runId 时不能从 1 重新计数，否则 replay/断言会看到重复 seq。
+  try {
+    const raw = await readFile(path, "utf8");
+    const last = raw.split("\n").filter((line) => line.trim() !== "").at(-1);
+    if (last !== undefined) {
+      const parsed = JSON.parse(last) as { seq?: unknown };
+      if (typeof parsed.seq === "number" && Number.isInteger(parsed.seq) && parsed.seq > 0) {
+        seq = parsed.seq;
+      }
+    }
+  } catch (error) {
+    if (!isNotFound(error)) {
+      throw new LogError(`已有日志无法读取：${path}`);
+    }
+  }
   let queue: Promise<unknown> = Promise.resolve();
 
   const append = (type: EventType, data: Record<string, unknown>): Promise<Event> => {
@@ -127,6 +143,15 @@ export function generateRunId(date: Date): string {
 
 function truncate(text: string, max = 120): string {
   return text.length <= max ? text : `${text.slice(0, max)}…`;
+}
+
+function isNotFound(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    (error as { code?: unknown }).code === "ENOENT"
+  );
 }
 
 function formatIssues(error: z.ZodError): string {

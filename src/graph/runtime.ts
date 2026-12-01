@@ -15,6 +15,13 @@ import type { Edit, FailureCode, PlanStep, VerifyResult, WarningCode } from "../
 import { classifyVerifyFailure, decideAfterTest } from "./decide.ts";
 import { auditPlan } from "./plan-audit.ts";
 import {
+  assertResumable,
+  emptyUsage,
+  readCheckpoint,
+  writeCheckpoint,
+  type Checkpoint,
+} from "./checkpoint.ts";
+import {
   bumpAttempt,
   bumpReplan,
   initialRunState,
@@ -27,7 +34,7 @@ import type { Coder, CoderTools, Planner, Tester } from "../roles/types.ts";
 import { ToolError, writeFileTool, type CreatedFiles } from "../tools/fs.ts";
 import { normalizeRelative } from "../tools/guard.ts";
 import { runScript } from "../tools/script.ts";
-import { resetUsage, usageSnapshot } from "../roles/usage.ts";
+import { resetUsage, mergeUsage, usageSnapshot, type UsageSnapshot } from "../roles/usage.ts";
 import { BudgetExceededError, budgetReason, budgetSoftReason } from "../roles/budget.ts";
 import { costCNY, usageCostCNY } from "../roles/pricing.ts";
 import { approveAuthorize } from "./authorize.ts";
@@ -44,6 +51,7 @@ import {
   diffSince,
   prepareWorkspace,
   resetHard,
+  resumeWorkspace,
   type Workspace,
   type WorkspaceMode,
 } from "./workspace.ts";
@@ -72,6 +80,8 @@ export interface RunTaskInput {
   setup?: Array<{ from: string; to: string }>;
   /** 人工授权：unshare 不可用时仍执行 generate（报告标注未断网）。 */
   allowUnisolated?: boolean;
+  /** 从已有 run 的 checkpoint 续跑；提供时复用其工作副本与计划。 */
+  resumeRunId?: string;
 }
 
 export interface RunResult {
@@ -144,6 +154,16 @@ interface Context {
   verifyRetried: Set<string>;
   /** plan_guard 的免费重试次数；不占内容 replan 预算。 */
   planGuardRetries: number;
+  /** 续跑时继承的累计用量与成本；首次运行为空/0。 */
+  usageBase: UsageSnapshot;
+  costBase: number;
+  /** 续跑首轮跳过 planner（计划已存在），避免重复规划。 */
+  resumePlanSkipped: boolean;
+  /** 原始仓库路径（写进 checkpoint，续跑不依赖它）。 */
+  originalRepoPath: string;
+  /** setup 复制项；续跑时补拷一次。 */
+  setup: ReadonlyArray<{ from: string; to: string }>;
+  resumed: boolean;
   emit: (type: EventType, data: Record<string, unknown>) => Promise<void>;
 }
 
@@ -162,23 +182,61 @@ function formatRepoNotes(
     .join("\n");
 }
 
-export async function runTask(input: RunTaskInput): Promise<RunResult> {
+export async function runTask(rawInput: RunTaskInput): Promise<RunResult> {
   resetUsage();
-  const runsDir = input.runsDir ?? input.config.runsDir;
-  const log = await openRunLog({ runsDir, now: input.now });
-  const workspace = await prepareWorkspace({
-    repoPath: input.repoPath,
-    runsDir,
-    runId: log.runId,
-    mode: input.mode,
-  });
+  const runsDir = rawInput.runsDir ?? rawInput.config.runsDir;
+  const resume = rawInput.resumeRunId === undefined
+    ? undefined
+    : await readCheckpoint(join(runsDir, rawInput.resumeRunId));
+  if (resume !== undefined) assertResumable(resume);
+
+  const input: RunTaskInput = resume === undefined
+    ? rawInput
+    : {
+        ...rawInput,
+        task: resume.task,
+        repoPath: resume.repoPath,
+        mode: resume.mode,
+        // 工作副本是按 checkpoint 里的命令建立的，续跑必须沿用。
+        config: {
+          ...rawInput.config,
+          verify: { ...rawInput.config.verify, command: resume.verifyCommand },
+          limits: {
+            ...rawInput.config.limits,
+            selfCheckCommand:
+              rawInput.config.limits.selfCheckCommand ?? resume.selfCheckCommand,
+            selfCheckTimeoutMs:
+              rawInput.config.limits.selfCheckTimeoutMs ?? resume.selfCheckTimeoutMs,
+          },
+        },
+        setup: resume.setup,
+      };
+
+  const log = await openRunLog({ runsDir, runId: resume?.runId, now: rawInput.now });
+  const workspace = resume === undefined
+    ? await prepareWorkspace({
+        repoPath: input.repoPath,
+        runsDir,
+        runId: log.runId,
+        mode: input.mode,
+      })
+    : await resumeWorkspace({
+        workPath: resume.workPath,
+        mode: resume.mode,
+        branch: resume.branch,
+        baselineSha: resume.baselineSha,
+      });
 
   // setup 输入可能在 .gitignore 里（如 data/raw/pages），clone 不会带过来；
-  // 在 work 副本创建后显式复制。
+  // 在 work 副本创建后显式复制。续跑补拷一次，源已消失不阻断。
   for (const item of input.setup ?? []) {
     const target = join(workspace.workPath, item.to);
     await mkdir(dirname(target), { recursive: true });
-    await cp(item.from, target, { recursive: true });
+    try {
+      await cp(item.from, target, { recursive: true });
+    } catch (error) {
+      if (resume === undefined) throw error;
+    }
   }
 
   const warnings = input.warnings ?? [];
@@ -188,19 +246,31 @@ export async function runTask(input: RunTaskInput): Promise<RunResult> {
   };
 
   const inventory = await inventoryOf(workspace.workPath, input.config.verify.command);
-  await emit("run_started", {
-    task: input.task,
-    repoPath: input.repoPath,
-    workPath: workspace.workPath,
-    mode: workspace.mode,
-    inventory,
-    warnings,
-  });
+  if (resume === undefined) {
+    await emit("run_started", {
+      task: input.task,
+      repoPath: input.repoPath,
+      workPath: workspace.workPath,
+      mode: workspace.mode,
+      inventory,
+      warnings,
+    });
+  } else {
+    await emit("run_resumed", {
+      workPath: workspace.workPath,
+      planSteps: resume.plan.length,
+      previousCursor: resume.cursor,
+      previousAttempts: resume.attempts,
+      previousTerminatedReason: resume.terminatedReason,
+      previousUsage: resume.usageTotal,
+      previousCostCNY: resume.costCNYTotal,
+    });
+  }
   for (const code of warnings) {
     await emit("warning", { code });
   }
 
-  const h0 = await hashTestFiles(workspace.workPath);
+  const h0 = resume?.h0 ?? (await hashTestFiles(workspace.workPath));
   const startedAt = Date.now();
   const ctx: Context = {
     input,
@@ -230,41 +300,78 @@ export async function runTask(input: RunTaskInput): Promise<RunResult> {
     budgetSoftReported: false,
     readCache: new Map(),
     readCounts: new Map(),
-    inventoryTestFiles: [...inventory.testFiles],
-    constraints: [],
-    completed: [],
-    completedSteps: [],
-    completedIds: new Set(),
-    lastGoodSha: workspace.baselineSha,
+    inventoryTestFiles:
+      resume === undefined ? [...inventory.testFiles] : Object.keys(resume.h0),
+    constraints: resume?.constraints ?? [],
+    completed: resume?.completed ?? [],
+    completedSteps: resume?.completedSteps ?? [],
+    completedIds: new Set((resume?.completedSteps ?? []).map((step) => step.id)),
+    lastGoodSha: resume?.lastGoodSha ?? workspace.baselineSha,
     lastAttemptDiff: "",
     lastNeedMoreInfo: "",
     extraAuthorized: new Map(),
     verifyRetried: new Set(),
     planGuardRetries: 0,
+    usageBase: resume?.usageTotal ?? emptyUsage(),
+    costBase: resume?.costCNYTotal ?? 0,
+    resumePlanSkipped: false,
+    originalRepoPath: input.repoPath,
+    setup: input.setup ?? [],
+    resumed: resume !== undefined,
     emit,
   };
 
+  // 续跑直接从 code 开始，planner 不会重排；文件排序/摘要仍要重建。
+  if (resume !== undefined) {
+    const ranked = await rankInventoryFromRepo(workspace.workPath, inventory, input.task);
+    ctx.fileList = ranked.files.map((file) => file.path);
+    ctx.schemaIndex = renderSchemaIndex(ranked.schemas, 6000);
+    ctx.artifactIndex = renderArtifactIndex(ranked.artifacts ?? []);
+  }
+
   const graph = buildGraph(ctx);
-  const initial: GraphState = {
-    run: initialRunState({
-      runId: log.runId,
-      task: input.task,
-      repoPath: workspace.workPath,
-    }),
-    next: "plan",
-    codeFailure: null,
-    attemptBase: workspace.baselineSha,
-    h1: h0,
-    stepsRun: 0,
-    denials: 0,
-  };
+  const initial: GraphState = resume === undefined
+    ? {
+        run: initialRunState({
+          runId: log.runId,
+          task: input.task,
+          repoPath: workspace.workPath,
+        }),
+        next: "plan",
+        codeFailure: null,
+        attemptBase: workspace.baselineSha,
+        h1: h0,
+        stepsRun: 0,
+        denials: 0,
+      }
+    : {
+        run: {
+          runId: log.runId,
+          task: resume.task,
+          repoPath: workspace.workPath,
+          plan: resume.plan,
+          cursor: resume.cursor,
+          // 续跑是一次新的尝试：attempts 从 0 开始，避免一上来就判死。
+          attempts: 0,
+          replans: resume.replans,
+          status: "coding",
+        },
+        next: "code",
+        codeFailure: null,
+        attemptBase: resume.lastGoodSha,
+        h1: resume.h1,
+        stepsRun: resume.stepsRun,
+        denials: resume.denials,
+      };
 
   const final = (await graph.invoke(initial, { recursionLimit: 500 })) as GraphState;
   const run = final.run;
   const verdict = run.status === "done" ? "pass" : "fail";
+  await writeRunCheckpoint(ctx, final, final.h1, final.stepsRun, final.denials);
 
-  const usage = usageSnapshot();
-  const cost = usageCostCNY(usage);
+  const currentUsage = usageSnapshot();
+  const usage = mergeUsage(ctx.usageBase, currentUsage);
+  const cost = ctx.costBase + usageCostCNY(currentUsage);
   await emit("run_finished", {
     verdict,
     attempts: run.attempts,
@@ -288,12 +395,79 @@ export async function runTask(input: RunTaskInput): Promise<RunResult> {
   };
 }
 
+/** 把当前可恢复状态写进 runs/<runId>/checkpoint.json。 */
+async function writeRunCheckpoint(
+  ctx: Context,
+  state: GraphState,
+  h1: HashSnapshot,
+  stepsRun: number,
+  denials: number,
+): Promise<void> {
+  const current = usageSnapshot();
+  const checkpoint: Checkpoint = {
+    version: 1,
+    runId: state.run.runId,
+    task: ctx.input.task,
+    repoPath: ctx.originalRepoPath,
+    workPath: ctx.workspace.workPath,
+    mode: ctx.workspace.mode,
+    ...(ctx.workspace.branch === undefined ? {} : { branch: ctx.workspace.branch }),
+    baselineSha: ctx.workspace.baselineSha,
+    h0: ctx.h0,
+    h1,
+    plan: state.run.plan,
+    cursor: state.run.cursor,
+    attempts: state.run.attempts,
+    replans: state.run.replans,
+    stepsRun,
+    denials,
+    completedSteps: ctx.completedSteps,
+    completed: ctx.completed,
+    constraints: ctx.constraints,
+    lastGoodSha: ctx.lastGoodSha,
+    verifyCommand: ctx.verifyCommand,
+    verifyTimeoutMs: ctx.input.config.verify.timeoutMs,
+    ...(ctx.input.config.limits.selfCheckCommand === undefined
+      ? {}
+      : { selfCheckCommand: ctx.input.config.limits.selfCheckCommand }),
+    ...(ctx.input.config.limits.selfCheckTimeoutMs === undefined
+      ? {}
+      : { selfCheckTimeoutMs: ctx.input.config.limits.selfCheckTimeoutMs }),
+    setup: [...ctx.setup],
+    status:
+      state.run.status === "done"
+        ? "done"
+        : state.run.status === "failed"
+          ? "failed"
+          : "running",
+    terminatedReason: state.run.terminatedReason ?? null,
+    usageTotal: mergeUsage(ctx.usageBase, current),
+    costCNYTotal: Number((ctx.costBase + usageCostCNY(current)).toFixed(6)),
+    updatedAt: new Date().toISOString(),
+  };
+  await writeCheckpoint(ctx.runDir, checkpoint);
+}
+
+/** 每个节点结束后落一份 checkpoint；进程被 kill 时最多丢当前节点。 */
 function buildGraph(ctx: Context) {
+  const persist = (
+    fn: (state: GraphState) => Promise<Partial<GraphState>>,
+  ) => async (state: GraphState): Promise<Partial<GraphState>> => {
+    const partial = await fn(state);
+    const merged: GraphState = {
+      ...state,
+      ...partial,
+      run: { ...state.run, ...(partial.run ?? {}) },
+    };
+    await writeRunCheckpoint(ctx, merged, merged.h1, merged.stepsRun, merged.denials);
+    return partial;
+  };
+
   return new StateGraph(RunAnnotation)
-    .addNode("plan", (state) => planNode(ctx, state))
-    .addNode("code", (state) => codeNode(ctx, state))
-    .addNode("generate", (state) => generateNode(ctx, state))
-    .addNode("test", (state) => testNode(ctx, state))
+    .addNode("plan", persist((state) => planNode(ctx, state)))
+    .addNode("code", persist((state) => codeNode(ctx, state)))
+    .addNode("generate", persist((state) => generateNode(ctx, state)))
+    .addNode("test", persist((state) => testNode(ctx, state)))
     .addNode("done", () => ({}))
     .addNode("failed", () => ({}))
     .addEdge(START, "plan")
@@ -326,6 +500,12 @@ function buildGraph(ctx: Context) {
 }
 
 async function planNode(ctx: Context, state: GraphState): Promise<Partial<GraphState>> {
+  // 续跑：计划已在 checkpoint 里，入图后直接回到 code；不重新调用 planner。
+  if (ctx.resumed && !ctx.resumePlanSkipped && state.run.plan.length > 0) {
+    ctx.resumePlanSkipped = true;
+    return { run: { ...state.run, status: "coding" }, next: "code", codeFailure: null };
+  }
+
   const replanning = state.run.lastFailure !== undefined && state.run.plan.length > 0;
   let run = state.run;
 

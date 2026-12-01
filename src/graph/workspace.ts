@@ -6,7 +6,7 @@
  * - 开跑前置检查：必须是 git 仓库、工作区必须干净（不自动 stash）
  */
 import { execFile } from "node:child_process";
-import { mkdir } from "node:fs/promises";
+import { mkdir, stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 
@@ -71,6 +71,34 @@ export async function prepareWorkspace(options: PrepareWorkspaceOptions): Promis
     await git(repoPath, ["checkout", "--quiet", branch]);
   }
   return { workPath: repoPath, mode: "branch", baselineSha, branch };
+}
+
+/** 续跑：复用已有工作副本，不重新 clone，也不要求原始仓库干净。 */
+export async function resumeWorkspace(options: {
+  workPath: string;
+  mode: WorkspaceMode;
+  branch?: string;
+  baselineSha: string;
+}): Promise<Workspace> {
+  let stats;
+  try {
+    stats = await stat(options.workPath);
+  } catch {
+    throw new WorkspaceError("GIT_FAILED", `续跑找不到工作副本：${options.workPath}`);
+  }
+  if (!stats.isDirectory()) {
+    throw new WorkspaceError("GIT_FAILED", `续跑工作副本不是目录：${options.workPath}`);
+  }
+  await assertGitRepo(options.workPath);
+  if (options.mode === "branch" && options.branch !== undefined) {
+    await git(options.workPath, ["checkout", "--quiet", options.branch]);
+  }
+  return {
+    workPath: options.workPath,
+    mode: options.mode,
+    baselineSha: options.baselineSha,
+    ...(options.branch === undefined ? {} : { branch: options.branch }),
+  };
 }
 
 /** 提交当前全部改动；没有改动时返回当前 HEAD（不产生空提交）。 */

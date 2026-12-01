@@ -19,6 +19,7 @@ import {
 } from "./config.ts";
 import { buildInventory } from "./context/inventory.ts";
 import { detectVerifyCommand } from "./context/verify.ts";
+import { CheckpointError, readCheckpoint } from "./graph/checkpoint.ts";
 import { runTask, type RunResult } from "./graph/orchestrator.ts";
 import { formatEvalTable, runEval } from "./graph/eval.ts";
 import { formatEvent, readEvents, type Event } from "./log/events.ts";
@@ -69,6 +70,8 @@ async function main(argv: readonly string[]): Promise<number> {
   switch (command) {
     case "run":
       return commandRun(flags);
+    case "resume":
+      return commandResume(flags);
     case "replay":
       return commandReplay(flags);
     case "report":
@@ -167,6 +170,63 @@ async function commandRun(flags: Flags): Promise<number> {
   return result.verdict === "pass" ? 0 : 1;
 }
 
+async function commandResume(flags: Flags): Promise<number> {
+  const runId = flags.positionals[0];
+  if (runId === undefined) {
+    console.error("resume 需要 <runId>");
+    return 2;
+  }
+
+  const modelOverrides: Partial<Record<Role, string>> = {};
+  for (const value of collectRepeated(flags, "model")) {
+    Object.assign(modelOverrides, parseModelFlag(value));
+  }
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  const keyFile = flags.values.get("api-key-file");
+  if (keyFile !== undefined) {
+    env.PCT_API_KEY_FILE_PLANNER = keyFile;
+    env.PCT_API_KEY_FILE_CODER = keyFile;
+  }
+  const keyEnv = flags.values.get("api-key-env");
+  if (keyEnv !== undefined) {
+    env.PCT_API_KEY_ENV_PLANNER = keyEnv;
+    env.PCT_API_KEY_ENV_CODER = keyEnv;
+  }
+  const config = await loadConfig({
+    cwd: process.cwd(),
+    env,
+    configPath: flags.values.get("config"),
+    models: modelOverrides,
+  });
+  const checkpoint = await readCheckpoint(join(config.runsDir, runId));
+  if (checkpoint.status === "done") {
+    console.error(`run ${runId} 已经完成，拒绝续跑`);
+    return 2;
+  }
+
+  const quiet = flags.switches.has("quiet");
+  if (!quiet) {
+    console.error(`[resume] ${runId}  cursor=${checkpoint.cursor}/${checkpoint.plan.length}`);
+  }
+
+  const roles = await createChatRoles(config, env);
+  const result = await runTask({
+    task: checkpoint.task,
+    repoPath: checkpoint.repoPath,
+    mode: checkpoint.mode,
+    config,
+    planner: roles.planner,
+    coder: roles.coder,
+    tester: createCommandTester(),
+    resumeRunId: runId,
+    allowUnisolated: flags.switches.has("allow-unisolated"),
+    onEvent: quiet ? undefined : printEvent,
+  });
+
+  printResult(result);
+  return result.verdict === "pass" ? 0 : 1;
+}
+
 async function commandReplay(flags: Flags): Promise<number> {
   const runId = flags.positionals[0];
   if (runId === undefined) {
@@ -208,6 +268,7 @@ async function commandEval(flags: Flags): Promise<number> {
     tester: createCommandTester(),
     allowUnisolated: flags.switches.has("allow-unisolated"),
     only: flags.values.get("task"),
+    resumeRunId: flags.values.get("resume"),
     onProgress: (line) => console.error(line),
   });
   console.log(formatEvalTable(outcomes));
@@ -258,6 +319,11 @@ function printEvent(event: Event): void {
   switch (event.type) {
     case "run_started":
       console.error(`[run] ${event.runId}  task=${String(data.task ?? "")}`);
+      break;
+    case "run_resumed":
+      console.error(
+        `[resume] ${event.runId}  cursor=${String(data.previousCursor ?? "?")}/${String(data.planSteps ?? "?")}`,
+      );
       break;
     case "plan_proposed": {
       const steps = Array.isArray(data.steps) ? data.steps.length : 0;
@@ -367,10 +433,11 @@ function printHelp(): void {
       "用法：",
       '  run    --repo <path> --task "<描述>" [--mode branch|isolated] [--dry-run] [--config <file>] [--model coder=<id>]',
       '         [--verify "<命令>"] [--api-key-file <path>] [--api-key-env <NAME>]',
+      '  resume <runId>  [--config <file>] [--model coder=<id>] [--api-key-file <path>]',
       "  replay <runId>",
       "  report <runId>",
       "  list   [--runs-dir runs]",
-      "  eval   [--tasks evals/tasks.json] [--config <file>]",
+      "  eval   [--tasks evals/tasks.json] [--config <file>] [--resume <runId>]",
     ].join("\n"),
   );
 }
@@ -381,6 +448,8 @@ main(process.argv.slice(2))
     if (error instanceof ConfigError) {
       console.error(`配置错误（${error.code}）：${error.message}`);
       for (const issue of error.issues) console.error(`  - ${issue}`);
+    } else if (error instanceof CheckpointError) {
+      console.error(`检查点错误（${error.code}）：${error.message}`);
     } else {
       console.error(error instanceof Error ? error.stack ?? error.message : String(error));
     }
