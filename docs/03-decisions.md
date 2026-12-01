@@ -849,3 +849,12 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - 审计：`plan_proposed` 事件带 provides/consumes；resume 从 checkpoint 的 plan 重建账本。
 - 测试：plan-guard 冲突/顺序、planner prompt、coder prompt 渲染。
 - 266 tests pass、tsc clean；尚未用真实模型验证效果。
+
+## D112. transfer：契约账本生效；debugger 补上 in-session 触发
+
+- fresh `20261201-140824-226a9a`：6/8 步、99 calls、26.5 分钟、9.0883 元（cap 8，超 1.09）；step-7 撞成本上限。
+- 契约账本生效：planner 填了 provides/consumes，计划合并为 model/schema/migration、repo/service、API/main 三组；前 6 步 0 retry。
+- resume：+3.0503 元、累计 12.1387；step-7 改了 5 次 service、2 次自检失败后再次撞预算。
+- 发现 debugger 缺口：它只在 step 级失败出口触发；tool loop 里的自检失败不会触发，所以这次根本没诊断。
+- 修复：in-session 自检失败后也调用一次 diagnose，并把定位拼进 observation；新增/扩展回归测试（observation 包含“失败定位”，产生 diagnose 事件）。
+- 266 tests pass、tsc clean；debugger 仍待真实模型验证。

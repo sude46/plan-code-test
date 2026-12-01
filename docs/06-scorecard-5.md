@@ -163,3 +163,10 @@ transfer 历史 pass `20261201-083510-9b1ab6`（4.5165）在更早的 commit 上
 - 合计 **1.6709 元**；全部 attempts=1、replans=0、无 retry
 - 这是同 commit、同配置的正式 4/4；4.3 的单次结果已被这次取代
 - 5 任务仍为 4/5：transfer 当前 commit fail（6/8，async ORM 误用）；历史 pass 见 3.22
+
+### 4.6 transfer 最新一轮：契约账本生效，debugger 待验证
+
+- fresh `20261201-140824-226a9a`：6/8 步、99 calls、9.0883 元；step-7 撞成本上限；resume +3.0503（累计 12.1387）。
+- 契约账本：planner 填写了 provides/consumes，计划按 model/schema/migration、repo/service、API/main 分组；前 6 步 0 retry。
+- debugger 未触发：预算在 tool loop 内耗尽，不走 step 级失败出口。已修：in-session 自检失败也诊断，并注入 observation。
+- 当前 5 任务仍 4/5；transfer 需下一次 fresh 才能验证 debugger。

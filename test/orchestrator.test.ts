@@ -346,6 +346,9 @@ test("orchestrator：步内自检循环——第二轮带 observation 修复，a
       config,
       planner: new ScriptedPlanner([PLAN]),
       coder,
+      debugger: new ScriptedDebugger([
+        { suspectFiles: ["src/math.ts"], reasoning: "self-check points to math.ts" },
+      ]),
       tester: createCommandTester(),
     });
 
@@ -354,6 +357,7 @@ test("orchestrator：步内自检循环——第二轮带 observation 修复，a
     assert.equal(coder.observations.length, 2);
     assert.equal(coder.observations[0], undefined);
     assert.ok((coder.observations[1]?.length ?? 0) > 0, "第二轮 observation 非空");
+    assert.match(coder.observations[1] ?? "", /失败定位|self-check points to math\.ts/u);
     assert.ok(coder.inputs.every((input) => input.step.id === "step-1"));
     assert.equal(await readFile(join(result.workPath, "src", "math.ts"), "utf8"), GOOD_MATH);
 
@@ -368,6 +372,7 @@ test("orchestrator：步内自检循环——第二轮带 observation 修复，a
     assert.equal(continues[0]?.data.turn, 1);
     assert.equal(continues[0]?.data.sessionExists, true);
     assert.ok(Number(continues[0]?.data.observationLength) > 0);
+    assert.ok(events.some((event) => event.type === "diagnose"));
   });
 });
 

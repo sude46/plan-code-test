@@ -1051,8 +1051,23 @@ async function codeNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
         });
         if (check.passed) break;
 
+        // tool loop 里的自检失败不会走 codeNode 的失败出口；在这里也做一次定位，
+        // 否则 debugger 永远看不到 transfer 这类“同一步反复自检失败”的模式。
+        let diagnosisText = "";
+        if (session !== undefined) {
+          const diagnosis = await diagnoseFailure(ctx, step, "COMPILE_ERROR", {
+            code: "COMPILE_ERROR",
+            detail: check,
+          });
+          if (diagnosis !== undefined) {
+            ctx.lastDiagnosis = diagnosis;
+            ctx.lastDiagnosisStep = step.id;
+            diagnosisText = `\n\n失败定位：\n${diagnosis}`;
+          }
+        }
+
         if (session !== undefined && turn < ctx.input.config.limits.maxSelfChecks) {
-          const observation = formatCheckObservation(check);
+          const observation = `${formatCheckObservation(check)}${diagnosisText}`;
           await ctx.emit("self_check_continue", {
             stepId: step.id,
             turn,
