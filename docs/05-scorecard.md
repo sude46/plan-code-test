@@ -82,11 +82,21 @@
 - T1 前端不可自动化
 - 测试集仍以自建 held-out 为主，不是外部 benchmark
 
-## 6. 下一次 run（仅一次）
+## 6. 离线改进（2026-12-01，未花 API）
+
+| 决策 | 内容 |
+| :--- | :--- |
+| D93 | checkpoint/resume：每节点写 `runs/<id>/checkpoint.json`；`resume <runId>` / `eval --resume <runId>` 复用工作副本，不重跑已完成步骤；续跑预算按新尝试重置，累计成本仍记账 |
+| D94 | plan guard：Alembic 仓库新建 `models/*.py` 必须有迁移；planner 要求把路由/字段/签名等跨文件契约写进 intent |
+| D95 | HTTP 402 归为 `BUDGET_EXHAUSTED`，不再伪装 `SCHEMA_VIOLATION`；充值后可直接 resume |
+
+这些都不含 coinwise 专用规则；效果仍需下一次真实 run 验证。
+
+## 7. 下一次 run（只跑一次，失败可续）
 
 前置：
 
-- 充值后余额 ≥ 10 元（预计 5–8 元）
+- 充值后余额 ≥ 10 元
 - 避开北京时间 9–12 / 14–18 高峰
 - `~/coinwise-ai` 工作区干净
 
@@ -100,15 +110,28 @@ node src/cli.ts eval \
   --task coinwise-transfer-integrity
 ```
 
+如果停在预算（`BUDGET_EXHAUSTED`），不要再从头跑，直接续：
+
+```bash
+PCT_MODEL_CODER=deepseek-v4-pro \
+PCT_MAX_MODEL_CALLS=180 \
+PCT_TIMEOUT_MS=1800000 \
+PCT_MAX_COST_PER_RUN=8 \
+node src/cli.ts eval \
+  --tasks evals/heldout-coinwise-transfer.json \
+  --task coinwise-transfer-integrity \
+  --resume <runId>
+```
+
 判定：
 
 - pass → 9 文件跨模块证据；进入 5 任务评分卡
-- fail → 停止 transfer，记录边界，不再连续重跑
+- 连续两次续跑仍 fail → 停止 transfer，记录边界，不再重跑
 
-## 7. 当前代码
+## 8. 当前代码
 
 ```
-251 tests pass
+257 tests pass
 tsc exit 0
-commit f2e440b
+commit 5e81469
 ```
