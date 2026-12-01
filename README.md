@@ -35,6 +35,6 @@ Node 24（本机在 `~/.local/node/24`），密钥走 `DEEPSEEK_API_KEY` 或 `ap
 已通过：T2、creator-dm、coinwise summary、T3（contract/stranger/B0）、coinwise defect/medium/cross-layer、coinwise transfer、humanize 陌生仓库、T4/T5。
 transfer run `20261201-083510-9b1ab6`：8/8 步、隐藏断言 55 passed；按结构认定跨模块（D97），不凑 9 文件。
 陌生仓库：humanize run `20261201-091155-f1eae9` pass，709 passed（小型纯 Python 库，不外推大仓库/模糊需求）。
-5 任务评分卡：修复后 fast 子集 **4/4**（defect / medium / 跨层 / 陌生仓库）；resume 已真实验证。
+5 任务评分卡：**4/5**（defect / medium / 跨层 / 陌生仓库 pass；transfer 当前 commit fail，历史通过过）。
 
-代码：`259 tests pass`，`tsc exit 0`。
+代码：`261 tests pass`，`tsc exit 0`。

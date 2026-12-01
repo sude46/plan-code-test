@@ -787,3 +787,13 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - 跨层不再是能力边界：新 prompt 下 fresh run 可以完成；但只验证了一次，仍有方差。
 - fast 子集（defect/medium/跨层/陌生仓库）现在 4/4；transfer 仍是历史证据。
 - 259 tests pass、tsc clean。
+
+## D106. transfer 当前 commit 未通过：async ORM 误用，停止重跑
+
+- fresh `20261201-120627-404036`：6/8 步、143 calls、5.8681 元，step-7 返回 needMoreInfo；replan 撞 router guard 误报。
+- resume：+99 calls、+4.5242 元，仍 COMPILE_ERROR；累计 10.3923 元。
+- 根因：agent 的 `repositories/transfer.py` 用 `session.query`，项目是 async SQLAlchemy → 500 `'AsyncSession' object has no attribute 'query'`。它 authorize 了 repository，但 13 次编辑仍只改 `services/transfer.py`。
+- 历史正确修复回放：agent 的 bootstrap 测试因 `201 vs 200` 失败；隐藏测试允许两者，所以测试略严，但不是主要阻塞。
+- 修复：plan 校验用当前 inventory（d464f1f）；禁止用 needMoreInfo 表达代码/测试失败；self-check observation 抽取异常行；提示 async SQLAlchemy 用 select/execute。
+- 5 任务当前 4/5；transfer 保留历史 pass（3.22），不再重跑。
+- 261 tests pass、tsc clean。

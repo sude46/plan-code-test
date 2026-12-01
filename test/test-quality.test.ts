@@ -49,6 +49,26 @@ test("formatCheckObservation：抽取 pytest FAILURES 段，warning 不挤掉断
   assert.ok(observation.length < 6000);
 });
 
+test("formatCheckObservation：500 异常行先于 assert 状态码", () => {
+  const observation = formatCheckObservation({
+    command: "pytest",
+    exitCode: 1,
+    passed: false,
+    failures: [{ test: "tests/integration/test_transfer_api.py::test_transfer_success", message: "" }],
+    durationMs: 1,
+    output: [
+      "=================================== FAILURES ===================================",
+      ">       assert r.status_code == 201",
+      "E       assert 500 == 201",
+      "Captured log call",
+      "ERROR    api.middlewares.exception:exception.py:30 Unhandled exception at POST /api/v1/transfers: 'AsyncSession' object has no attribute 'query'",
+      "=========================== short test summary info ============================",
+    ].join("\n"),
+  });
+  assert.match(observation, /错误行/);
+  assert.match(observation, /no attribute 'query'/);
+});
+
 test("test-quality：普通断言失败仍是有效红测试", () => {
   assert.equal(
     looksLikeSetupFailure("expected: <2> but was: <1> at FollowTest.test:42"),

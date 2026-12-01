@@ -137,3 +137,16 @@ node src/cli.ts eval --tasks evals/scorecard-5.json --task coinwise-account-bala
 四道通过合计约 **2.4013 元**（不含之前的失败尝试）。跨层含失败/resume 的累计成本约 5.1539 元。
 
 这是当前同 commit、同配置（flash coder / 120–150 calls）下的最好结果。它只证明这 4 道题能通过，不等于任意跨层任务都稳。transfer 仍是历史证据（3.22），未参与这轮 fast 复跑。
+
+
+### 4.4 含 transfer 的 5 任务：4/5（2026-12-01，当前 commit）
+
+| 任务 | run | 结果 | cost |
+| :--- | :--- | :--- | ---: |
+| defect | `20261201-103845-7b7cfc` | pass | 0.6728 |
+| medium | `20261201-104454-5df8e0` | pass | 0.5281 |
+| 跨层 | `20261201-115651-7b9a98` | pass | 0.5459 |
+| 陌生仓库 | `20261201-103441-1c15af` | pass | 0.6545 |
+| transfer | `20261201-120627-404036` | fail（6/8；fresh+resume 累计 10.3923） | 10.3923 |
+
+transfer 历史 pass `20261201-083510-9b1ab6`（4.5165）在更早的 commit 上；当前 commit 未复现。真实阻塞是 repository 使用 `session.query`（async session 无此方法）→ 500，coder 只改 service。停止重跑。

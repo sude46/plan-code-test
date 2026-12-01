@@ -12,12 +12,37 @@ export function formatCheckObservation(
     .slice(0, 12)
     .map((failure) => `- ${failure.test}${failure.message ? `：${failure.message}` : ""}`);
   const output = result.output ?? "";
+  const errorLines = extractErrorLines(output);
+  const errorSection = errorLines.length > 0 ? `错误行：\n${errorLines.join("\n")}` : "";
   const failureSection = selectFailureSection(output);
   const tail = output.slice(-maxOutputChars);
-  return [...failures, failureSection, failureSection === "" ? tail : ""]
+  return [...failures, errorSection, failureSection, failureSection === "" ? tail : ""]
     .filter((line) => line !== "")
     .join("\n")
     .slice(0, 6000);
+}
+
+/** 500/异常时，traceback 的异常行比 assert 状态码更有定位价值。 */
+export function extractErrorLines(output: string, limit = 3): string[] {
+  const found: string[] = [];
+  const patterns = [
+    /Unhandled exception at [^:]+:\s*(.+)$/u,
+    /^E\s+([A-Za-z_][\w.]*(?:Error|Exception):.*)$/u,
+    /^([A-Za-z_][\w.]*(?:Error|Exception):.*)$/u,
+  ];
+  for (const raw of output.split("\n")) {
+    const line = raw.trim();
+    if (line === "") continue;
+    for (const pattern of patterns) {
+      const match = pattern.exec(line);
+      if (match === null) continue;
+      const text = (match[1] ?? line).trim();
+      if (text !== "" && !found.includes(text)) found.push(text);
+      break;
+    }
+    if (found.length >= limit) break;
+  }
+  return found;
 }
 
 /** pytest/Node/Maven 的失败详情常在输出中段，不能只截 tail。 */

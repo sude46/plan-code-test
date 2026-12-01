@@ -791,3 +791,26 @@ run 20261201-115651-7b9a98  pass  47 calls  5.8 分钟  0.5459 元
 **fast 子集现在 4/4**（defect / medium / 跨层 / 陌生仓库，均在同一 commit 的修复后复跑）。
 
 跨层累计成本（含两次失败 + 两次 resume + 本次 fresh）：约 5.1539 元；本次通过只用 0.5459。
+
+### 3.29 transfer 当前 commit 未通过：6/8 步，async ORM 误用（2026-12-01）
+
+```
+run 20261201-120627-404036
+fresh: 6/8 步, 143 calls, 27.2 分钟, 5.8681 元, INFO_INSUFFICIENT
+resume: +99 calls, +4.5242 元, 仍 COMPILE_ERROR
+累计: 242 calls, 10.3923 元
+```
+
+- 8 步计划：model/schema/API → 迁移+main+audit → bootstrap → repository → service → transfers API → audit_logs → verify
+- 前 6 步完成；step-7 返回 `needMoreInfo`，随后 replan 撞 router guard 误报（本次 run 早先创建的 `audit_logs.py` 被当成新 router）
+- resume 从 step-7 继续（前 6 步未重做），coder authorize 了 model/repository/API，但 13 次编辑仍只落在 `services/transfer.py`
+- 真实错误：agent 的 `repositories/transfer.py` 用了 `session.query`，项目是 async SQLAlchemy → `'AsyncSession' object has no attribute 'query'` → 500
+- 历史正确修复回放：agent 的 bootstrap 测试仍 2 failed（`201` vs `200`）；隐藏测试允许 `(200, 201)`，所以测试略严，但 agent 自己的 API 返回 201，真实阻塞仍是 repository
+
+修复（通用）：
+
+- plan 校验改用当前工作副本 inventory，避免“本次创建的文件被当成新文件”（d464f1f）
+- coder 不得用 needMoreInfo 表达代码/测试失败；失败是 500/异常时按 traceback 定位，async SQLAlchemy 用 select/execute 而非 session.query
+- self-check observation 先抽取异常行（如 `AttributeError/Unhandled exception`），再放 FAILURES 段
+
+5 任务当前状态：**4/5**（defect / medium / 跨层 / 陌生仓库 pass，transfer 当前 fail；transfer 历史 pass 见 3.22）。停止重跑。

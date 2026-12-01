@@ -477,3 +477,11 @@ cost 0.9183
 - 前几次失败的关键根因是去重查询拿“重新加密后的密文”和库里的密文比较；项目加密是随机 IV，永远不相等。
 - 加入通用规则后，agent 实现为 `find_by_import_fingerprint`：稳定字段缩小 + 解密后比较明文，fresh run 一次通过。
 - 结论更新：跨层 dedup 不是能力边界；之前判为边界的两次 resume 是旧 prompt / 旧实现的产物。
+
+## transfer 当前 commit：session.query 导致 500（2026-12-01）
+
+- run `20261201-120627-404036`：fresh 6/8 步、5.8681 元；resume 后仍失败，累计 10.3923 元、242 calls。
+- 真实错误：`repositories/transfer.py` 用 `session.query`，项目是 async SQLAlchemy → `'AsyncSession' object has no attribute 'query'` → 500。
+- coder authorize 了 repository，但 13 次编辑全部落在 `services/transfer.py`；和跨层问题同一模式：敢改前一步文件，但定位不到。
+- 历史正确修复能让隐藏测试通过，但 agent 自己的 bootstrap 测试断言 201（实现/历史修复返回 200）；测试略严，不是主要阻塞。
+- 修复方向：异常行进 observation、500 按 traceback 定位、async SQLAlchemy 用 select/execute。
