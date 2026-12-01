@@ -751,3 +751,20 @@ run 20261201-103441-1c15af  pass  17 calls  2.2 分钟  0.6545 元
 - 3 步：bootstrap（自写红-绿）→ feature → verify；`redGreen=1`、0 retry
 - 改动只有 `src/humanize/filesize.py` + 自写测试；没有无关文件
 - 结论：在 held-out 仓库上没有观察到副作用；coinwise 的修复是否有效仍需 Phase 2/3 验证
+
+### 3.27 修复后验证：defect/medium 通过；跨层撞预算，首次真实 resume（2026-12-01）
+
+| phase | 任务 | run | 结果 | calls | 时间 | costCNY |
+| :--- | :--- | :--- | :--- | ---: | ---: | ---: |
+| 1 | humanize（held-out） | `20261201-103441-1c15af` | pass | 17 | 2.2 分钟 | 0.6545 |
+| 2 | defect | `20261201-103845-7b7cfc` | pass | 28 | 4.6 分钟 | 0.6728 |
+| 3a | medium | `20261201-104454-5df8e0` | pass | 17 | 4.67 分钟 | 0.5281 |
+| 3b | 跨层 | `20261201-105108-5c405d` | fail（BUDGET → resume → COMPILE_ERROR） | 209 | ~15.6 + 续跑 | 3.2409（累计） |
+
+- defect：bootstrap 改成 API 级、只测同一账户金额修改；生产改动就是历史正确的 1 行。
+- medium：`verify` 是完整命令；`report.py` 两处修改；0 retry。
+- 跨层：6 步计划（3 个 bootstrap + repository + import_export + verify），前 4 步完成，step-5 在 15 分钟预算处被砍。
+- **首次真实 resume**：`--resume 20261201-105108-5c405d` 从 step-5 继续，没有重做前 4 步；同一 runId、事件续写、累计成本 3.2409。机制有效。
+- 续跑仍在 step-5 `COMPILE_ERROR`：失败用例是 agent 自己的 dedup 测试；把历史正确修复回放后，3 个 agent 测试全部通过 → **测试是对的，实现没做对**。
+- 原因：dedup 的关键代码在 step-4 的 `repositories/transaction.py`，但 step-4 作为非最终 feature 被跳过验收；step-5 的 coder 只被授权 `import_export.py`，27 次编辑都没用 authorize 去改 repository。
+- 修复（D103）：planner 要求同一原子功能的 repository/service/api 尽量同步；coder 提示失败可能在前一步已提交文件，需要时 authorize 修改。

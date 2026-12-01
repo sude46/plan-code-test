@@ -94,6 +94,7 @@ test("planner 系统提示：基线绿时要求 bootstrap 覆盖新行为", asyn
   assert.match(text, /每一项都是一条完整命令/u);
   assert.match(text, /只断言任务描述里明确的行为/u);
   assert.match(text, /复用项目现有输入格式/u);
+  assert.match(text, /同一个 feature 步/u);
 });
 
 test("planner 提示：工件画像进入最终计划提示", async () => {
@@ -158,6 +159,7 @@ test("coder tool loop 提示：带 schema、模板、observation 和工具说明
   assert.match(text, /现有测试全绿只证明没回归/u);
   assert.match(text, /必须让覆盖该行为的测试变绿/u);
   assert.match(text, /新建文件必须用 op=create/u);
+  assert.match(text, /authorize 申请修改它/u);
 });
 
 test("coder 提示：bootstrap 步骤要求先读现有输入格式", async () => {

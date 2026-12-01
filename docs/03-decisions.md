@@ -758,3 +758,14 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - 改动面只有 `filesize.py` + 自写测试，没有无关编辑。
 - 说明 D101 的 prompt 改动没有在陌生仓库上产生明显副作用；但 coinwise 的失败是否被修复，尚未验证。
 - 259 tests pass、tsc clean。
+
+## D103. 修复后 3/4；resume 首次真实验证；跨层是规划粒度问题
+
+- defect `20261201-103845-7b7cfc` pass：bootstrap 变成 API 级、只测明确行为，生产改动 1 行；证明 D101 的测试约束有效。
+- medium `20261201-104454-5df8e0` pass：`verify` 是完整命令，没有 token 化。
+- 跨层 `20261201-105108-5c405d`：6 步计划，前 4 步完成；step-5 撞 15 分钟预算（2.0271 元）。
+- 首次真实 resume：从 step-5 继续、不重做前 4 步、事件续写、累计成本 3.2409；机制有效，但最终仍 `COMPILE_ERROR`。
+- 跨层根因：dedup 逻辑在 step-4 的 repository；step-4 作为非最终 feature 跳过验收，step-5 的 coder 只改 `import_export.py`，27 次编辑没有 authorize 去改 repository。把历史正确修复回放后，agent 的 3 个 bootstrap 测试全部通过 → 测试正确、实现错误。
+- 修复：planner 要求同一原子功能的 repository/service/api 尽量同一步；coder 提示失败可能在前一步已提交文件，需要时用 authorize 修改。
+- 未重跑跨层；当前 fast 子集状态 3/4（defect/medium/humanize pass，跨层 fail）。
+- 259 tests pass、tsc clean。

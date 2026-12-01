@@ -49,7 +49,7 @@
 - append 到已有文件时返回 replace 建议（D91）
 - plan guard：新 `api/v1/*.py` 必须包含 `main.py` 注册（D91）
 - `maxSteps` 不再把 retry 算一步（D89）
-- checkpoint/resume（D93）——本次未触发
+- checkpoint/resume（D93）——transfer 未触发；跨层已真实验证
 - Alembic model→迁移 guard、契约写进 intent（D94）
 - 402 归为 BUDGET_EXHAUSTED（D95）
 
@@ -81,9 +81,10 @@
 
 ## 5. 已知局限
 
-- **评分卡稳定性未达标**：2026-12-01 fast 子集复跑 1/4，历史 5/5 无法同配置复现（详见 `docs/06-scorecard-5.md` §4.1）
+- **评分卡 3/4**：2026-12-01 修复后复跑，defect/medium/陌生仓库 pass，跨层仍 fail（详见 `docs/06-scorecard-5.md` §4.2）
+- 跨层失败是规划粒度/错误定位，不是测试错；resume 机制已真实验证
 - 陌生仓库只验证了 1 个小型纯 Python 库（humanize）；未覆盖大仓库、复杂依赖、Go/Rust/前端
-- 长任务：resume 已实现，但还没有一次真实的“预算中断 → 续跑成功”run
+- 长任务：resume 机制已验证（复用前 4 步、累计成本正确），但还没有一次“中断后续跑最终通过”的 run
 - 401/403 等认证错误仍无独立失败码
 - 模糊需求（不给显式契约）未验证
 - T1 前端不可自动化

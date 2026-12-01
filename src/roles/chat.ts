@@ -192,6 +192,7 @@ export function buildPlannerSystemPrompt(maxSteps: number | undefined): string {
     "bootstrap 测试只断言任务描述里明确的行为；不要新增任务没要求的场景或约束（例如额外的对象切换、并发、性能）。",
     "bootstrap 测试必须复用项目现有输入格式：先读 parser/schema/现有测试，再决定列名、请求体字段、文件结构；不要自创格式。",
     "跨文件契约（路由路径、请求/响应字段名、函数签名、表名/列名、事件名）必须在第一处出现的 intent 里写死；后续步骤按同一名字实现，不要各步自行改名。",
+    "同一原子功能的 repository/service/api/model 变更尽量放在同一个 feature 步（≤3 文件）一起验收；拆成多步时，前面的 feature 步不会被单独验收，错误会推迟到最后一步。",
     "alembic 项目里新建 models/*.py 时，必须在计划中排 alembic/versions 迁移文件；不要只改模型不建迁移。",
   ].join("\n");
 }
@@ -261,6 +262,7 @@ export function buildToolCoderPrompt(input: CoderInput, observation?: string): s
     "同一文件不要重复读；每轮最多读 8 个不同文件，read_file 会提示已缓存，优先用 grep/find_symbol 精确定位。",
     "同一 pattern 不要重复 grep；无匹配就换关键词或直接编辑，不要机械重试。",
     "现有测试全绿只证明没回归；新增/修改行为必须让覆盖该行为的测试变绿，不能只跑旧测试就宣布完成。",
+    "失败可能发生在前面步骤已提交的文件（repository/service/model）；需要时用 authorize 申请修改它，不要只在当前 step 的文件里绕。",
     "单次 newText 不超过 6000 字符；本次 run 新建的大文件可用 append 分段，已存在文件必须用 replace（oldText 精确匹配）或 create 新文件，不要对已存在文件用 append。",
     "新建文件必须用 op=create；replace 只能用于已存在文件，oldText 必须非空且精确匹配；不确定时用 create/append，不要输出空 oldText 的 replace。",
     "step.files 里的文件已经授权；bootstrap 目标测试直接用 apply_edit create，不需要 authorize。authorize 只用于 step.files 之外、inventory 内的非测试文件。",

@@ -108,3 +108,17 @@ node src/cli.ts eval --tasks evals/scorecard-5.json --task coinwise-account-bala
 - 改上下文、规划、跨文件能力后：跑全量（含 transfer）
 - 单个任务失败：先判断是题错、harness 错、还是能力边界；不要连续重跑同一道题
 - 正式发布前：必须有一次同 commit、同配置的全量 5/5
+
+### 4.2 修复后复跑：3/4（2026-12-01）
+
+| 任务 | run | 结果 | cost |
+| :--- | :--- | :--- | ---: |
+| defect | `20261201-103845-7b7cfc` | pass | 0.6728 |
+| medium | `20261201-104454-5df8e0` | pass | 0.5281 |
+| 跨层 | `20261201-105108-5c405d` | fail（15 分钟预算 4/6；resume 后仍失败） | 3.2409 |
+| 陌生仓库 | `20261201-103441-1c15af` | pass | 0.6545 |
+
+- defect/medium 的修复生效；测试设计问题没有再次出现。
+- 跨层不是测试错：历史正确修复能过 agent 的 3 个 bootstrap 测试；是实现错，且错误在 step-4 的 repository，step-5 的 coder 没有 authorize 去改。
+- **resume 首次真实验证成功**：同一 runId、从 step-5 继续、不重做前 4 步、累计成本正确。
+- 已加规划/授权提示（D103），但**跨层尚未复跑**；3/4 是当前同 commit 的最好结果。
