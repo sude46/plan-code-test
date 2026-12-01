@@ -880,3 +880,18 @@ step-8 audit_logs API COMPILE_ERROR 后预算耗尽
 - 隐藏验收未执行：step-8 失败，run 在 verify 前终止
 
 这是当前 commit 上 transfer 的最好结果（此前最好 6/8）。仍未通过。
+
+### 3.34 transfer 通过：8/8 步 + 隐藏验收（2026-12-01）
+
+```
+run 20261201-153019-17951c
+pass, 8/8 步, 167 calls, 34.0 分钟, 13.567 元（fresh 10.22 + resume 3.35）
+9 文件, 422 行; 隐藏断言通过
+```
+
+- fresh 跑到 7/8（step-8 audit API COMPILE_ERROR 后撞 cap 10）
+- resume 从 step-8 继续，前 7 步未重做；step-8 一次通过
+- 契约账本完整；test_review step-4 无误报；resume 未触发 debugger/rebootstrap/no-progress
+- 这是当前代码上 transfer 第一次通过
+
+注意：fast 的 4 项（defect/medium/跨层/humanize）是在 `920c8d2` 上跑的；严格同 commit 的 5/5 还需一次 fast suite 复跑。

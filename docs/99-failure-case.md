@@ -499,3 +499,10 @@ cost 0.9183
 - step-8 audit_logs API 首次 COMPILE_ERROR；重试前预算已到 10.22，debugger 被 80% 门跳过，随后终止。
 - 这是当前 commit 的最好结果；不是“不会做”，是预算不足完成最后一步。
 - 未 resume，按约定停止。
+
+## 结果更新：transfer 通过（2026-12-01）
+
+- run `20261201-153019-17951c`：fresh 7/8（10.22）+ resume step-8（3.35）→ 8/8、隐藏断言通过。
+- 9 文件、422 行；总 13.567 元、167 calls、34 分钟。
+- 关键：checkpoint/resume 保住了前 7 步；step-8 一次改对。
+- 这不是“轻松通过”：需要 resume、成本 13.57；fast 4 项仍未在同一 commit 复跑。

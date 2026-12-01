@@ -907,3 +907,12 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - 当前 commit 的 transfer 仍是 fail；历史 pass（3.22）保留。
 - 按“最后一次”约定停止，不再 resume。
 - 269 tests pass、tsc clean。
+
+## D118. transfer 通过：8/8 步，resume 收尾
+
+- run `20261201-153019-17951c`：fresh 7/8（10.22 元）→ resume step-8（+3.35）→ 8/8、隐藏断言通过。
+- 改动 9 文件、422 行；总 167 calls、34.0 分钟、13.567 元。
+- 契约账本完整；test_review 无误报；resume 未触发 debugger/re-bootstrap/no-progress。
+- 结论：transfer 在当前代码上可以通过，但需要 resume，且成本高（13.57）。
+- fast 4 项上次跑在 `920c8d2`；严格同 commit 的 5/5 还需一次 fast suite。
+- 269 tests pass、tsc clean。
