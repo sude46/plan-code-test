@@ -141,6 +141,8 @@ export function validateStepFiles(
       if (!isTestFile(path)) return deny(`bootstrap 只能新建测试文件：${path}`);
       if (available.has(path)) return deny(`bootstrap 不允许修改已有文件：${path}`);
 
+      // 仓库根目录永远是合法包（Go/扁平布局常在根目录放 *_test.go）。
+      if (dirname(path) === ".") continue;
       // 已有测试根下的新包（例如 com/creator/message）是合法的。
       if (hasExistingAncestor(path, inventory)) continue;
       // 仓库还没有任何测试文件时，允许新建第一个测试根目录（例如 test/）。

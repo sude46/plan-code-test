@@ -117,6 +117,15 @@ test("plan_guard：已在 inventory 的 router 不再要求 main.py", () => {
   assert.deepEqual(validatePlanFiles(plan, inventory, []), { ok: true });
 });
 
+test("plan_guard：bootstrap 允许根目录测试文件（Go 扁平布局）", () => {
+  const inventory = ["flag.go", "flag_test.go"];
+  const bootstrap = step("bootstrap", ["short_flag_dash_value_test.go"]);
+  assert.deepEqual(
+    validateStepFiles(bootstrap, inventory, ["flag_test.go"]),
+    { ok: true },
+  );
+});
+
 test("plan_guard：feature 不允许父目录都不存在的新文件", () => {
   const check = validateStepFiles(step("feature", ["ghost/ghost.ts"]), INVENTORY, TESTS);
   assert.equal(check.ok, false);
