@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { ConfigError, loadConfig } from "../src/config.ts";
-import { loadRepoConfig, repoConfigLayer } from "../src/context/repo-config.ts";
+import { initRepoConfig, loadRepoConfig, repoConfigLayer } from "../src/context/repo-config.ts";
 
 async function withDir(fn: (dir: string) => Promise<void>): Promise<void> {
   const dir = await mkdtemp(join(tmpdir(), "pct-repo-config-"));
@@ -56,6 +56,33 @@ test("repo-config：不允许模型/密钥字段", async () => {
 test("repo-config：没有文件时返回 undefined", async () => {
   await withDir(async (dir) => {
     assert.equal(await loadRepoConfig(dir), undefined);
+  });
+});
+
+test("repo-config：init 写入 .pct.json", async () => {
+  await withDir(async (dir) => {
+    const path = await initRepoConfig({
+      repoPath: dir,
+      verify: "npm test",
+      selfCheck: "npx tsc --noEmit",
+    });
+    assert.equal(path, join(dir, ".pct.json"));
+    assert.deepEqual(await loadRepoConfig(dir), {
+      verify: "npm test",
+      selfCheck: "npx tsc --noEmit",
+    });
+  });
+});
+
+test("repo-config：init 已存在时拒绝，--force 覆盖", async () => {
+  await withDir(async (dir) => {
+    await initRepoConfig({ repoPath: dir, verify: "npm test" });
+    await assert.rejects(
+      () => initRepoConfig({ repoPath: dir, verify: "npm run other" }),
+      (error: unknown) => error instanceof ConfigError && error.code === "REPO_CONFIG_EXISTS",
+    );
+    await initRepoConfig({ repoPath: dir, verify: "npm run other", force: true });
+    assert.deepEqual(await loadRepoConfig(dir), { verify: "npm run other" });
   });
 });
 

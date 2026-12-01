@@ -7,7 +7,7 @@
  *   report <runId>
  *   list
  */
-import { readdir, readFile } from "node:fs/promises";
+import { access, readdir, readFile } from "node:fs/promises";
 import { isAbsolute, join, resolve } from "node:path";
 
 import {
@@ -18,7 +18,7 @@ import {
   type Role,
 } from "./config.ts";
 import { buildInventory } from "./context/inventory.ts";
-import { loadRepoConfig, repoConfigLayer } from "./context/repo-config.ts";
+import { initRepoConfig, loadRepoConfig, repoConfigLayer } from "./context/repo-config.ts";
 import { detectVerifyCommand } from "./context/verify.ts";
 import { CheckpointError, readCheckpoint } from "./graph/checkpoint.ts";
 import { diffNameOnly, diffRange, diffStat, rootCommit } from "./graph/workspace.ts";
@@ -73,6 +73,8 @@ async function main(argv: readonly string[]): Promise<number> {
   switch (command) {
     case "run":
       return commandRun(flags);
+    case "init":
+      return commandInit(flags);
     case "resume":
       return commandResume(flags);
     case "replay":
@@ -366,6 +368,33 @@ async function commandPr(flags: Flags): Promise<number> {
   return 0;
 }
 
+async function commandInit(flags: Flags): Promise<number> {
+  const repo = flags.values.get("repo");
+  if (repo === undefined) {
+    console.error("init 需要 --repo <path>");
+    return 2;
+  }
+  const root = resolve(repo);
+  const verify = flags.values.get("verify") ?? (await detectVerifyCommand(root));
+  if (verify === undefined) {
+    console.error("无法自动检测验收命令；请用 --verify \"<命令>\" 指定");
+    return 2;
+  }
+  try {
+    const path = await initRepoConfig({
+      repoPath: root,
+      verify,
+      selfCheck: flags.values.get("self-check"),
+      force: flags.switches.has("force"),
+    });
+    console.log(`写入 ${path}`);
+    return 0;
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    return 2;
+  }
+}
+
 async function commandReplay(flags: Flags): Promise<number> {
   const runId = flags.positionals[0];
   if (runId === undefined) {
@@ -429,13 +458,24 @@ async function commandList(flags: Flags): Promise<number> {
   const rows: string[] = [];
   for (const runId of entries.sort().reverse()) {
     try {
+      await access(join(runsDir, runId, "run.jsonl"));
+    } catch {
+      // eval-* / 临时目录没有 run.jsonl，不是一次 run
+      continue;
+    }
+    try {
       const events = await readEvents(join(runsDir, runId, "run.jsonl"));
       const finished = events.filter((event) => event.type === "run_finished").at(-1);
       const started = events.find((event) => event.type === "run_started");
       const verdict = String(finished?.data.verdict ?? "?");
       const attempts = String(finished?.data.attempts ?? "?");
+      const cost =
+        typeof finished?.data.costCNY === "number" ? finished.data.costCNY.toFixed(4) : "?";
+      const reason = String(finished?.data.reason ?? "-");
       const task = String(started?.data.task ?? "").slice(0, 50);
-      rows.push(`${runId}  ${verdict.padEnd(5)} attempts=${attempts}  ${task}`);
+      rows.push(
+        `${runId}  ${verdict.padEnd(5)} attempts=${attempts} cost=${cost} reason=${reason}  ${task}`,
+      );
     } catch {
       rows.push(`${runId}  (无法读取)`);
     }
@@ -600,6 +640,7 @@ function printHelp(): void {
       "  report <runId>",
       "  patch  <runId>        # 输出基线到当前的 unified diff",
       "  pr     <runId>        # 输出 PR 文案（Markdown）",
+      '  init   --repo <path> [--verify "<命令>"] [--self-check "<命令>"] [--force]',
       "  list   [--runs-dir runs]",
       "  eval   [--tasks evals/tasks.json] [--config <file>] [--resume <runId>]",
     ].join("\n"),

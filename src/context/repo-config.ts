@@ -6,7 +6,7 @@
  *
  * 优先级：默认值 < 仓库配置 < 项目配置 < local config < 环境变量 < CLI。
  */
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 
@@ -65,8 +65,35 @@ export async function loadRepoConfig(repoPath: string): Promise<RepoConfig | und
   return result.data;
 }
 
-/** 把仓库配置转成 loadConfig 的最低优先级覆盖层。 */
-export function repoConfigLayer(config: RepoConfig): Record<string, unknown> | undefined {
+export interface InitRepoConfigOptions {
+  repoPath: string;
+  verify: string;
+  selfCheck?: string;
+  force?: boolean;
+}
+
+/** 生成仓库内 `.pct.json`；已存在时默认拒绝，避免覆盖用户配置。 */
+export async function initRepoConfig(options: InitRepoConfigOptions): Promise<string> {
+  const path = join(options.repoPath, ".pct.json");
+  let exists = true;
+  try {
+    await readFile(path, "utf8");
+  } catch (error) {
+    if (isNotFound(error)) exists = false;
+    else throw new ConfigError(`读不到仓库配置：${path}`, "REPO_CONFIG_UNREADABLE");
+  }
+  if (exists && options.force !== true) {
+    throw new ConfigError(`仓库配置已存在：${path}（加 --force 覆盖）`, "REPO_CONFIG_EXISTS");
+  }
+  const config = repoConfigSchema.parse({
+    verify: options.verify,
+    ...(options.selfCheck === undefined ? {} : { selfCheck: options.selfCheck }),
+  });
+  await writeFile(path, `${JSON.stringify(config, null, 2)}\n`, "utf8");
+  return path;
+}
+
+/** 把仓库配置转成 loadConfig 的最低优先级覆盖层。 */export function repoConfigLayer(config: RepoConfig): Record<string, unknown> | undefined {
   const limits: Record<string, unknown> = { ...(config.limits ?? {}) };
   if (config.selfCheck !== undefined) limits.selfCheckCommand = config.selfCheck;
   const layer: Record<string, unknown> = {};

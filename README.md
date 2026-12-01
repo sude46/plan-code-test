@@ -13,6 +13,7 @@ node src/cli.ts replay <runId>
 node src/cli.ts report <runId>
 node src/cli.ts patch <runId>            # 输出基线到当前的 unified diff
 node src/cli.ts pr <runId>               # 输出 PR 文案（含密钥脱敏）
+node src/cli.ts init --repo <path> [--verify "<命令>"] [--self-check "<命令>"]
 node src/cli.ts list
 node src/cli.ts eval [--task <id>] [--resume <runId>]
 node src/cli.ts eval --tasks evals/scorecard-5.json   # 5 任务评分卡
@@ -58,5 +59,5 @@ fast 评分卡（当前代码）：**4/4**，2.1393 元。
 陌生仓库：humanize（Python）、pflag（Go）均通过。
 严格“同一 commit 的 5/5”未重跑 transfer；详见 `docs/07-final-report.md`。
 
-代码：`278 tests pass`，`tsc exit 0`。
+代码：`280 tests pass`，`tsc exit 0`。
 新增 debugger（失败定位）、契约账本（provides/consumes）、re-bootstrap（错测试受控重写）、测试审查（含需求覆盖）、no-progress 早停；均已单测。

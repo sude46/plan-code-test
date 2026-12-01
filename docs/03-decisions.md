@@ -988,3 +988,15 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - PR 文案中的验证命令做密钥脱敏（`*_SECRET/KEY/TOKEN/PASSWORD=...` → `***`），避免分享时带出凭证。
 - 新增 `src/log/redact.ts` + 单测；workspace 增加 diffNameOnly/diffStat。
 - 278 tests pass、tsc clean。
+
+## D127. 产品壳：pct init / list 成本展示
+
+- `pct init --repo <path> [--verify "..."] [--self-check "..."] [--force]`：
+  - 自动检测验收命令（缺省时用 detectVerifyCommand）；
+  - 写入仓库根 `.pct.json`；
+  - 已存在时默认拒绝，`--force` 才覆盖。
+- `pct list`：
+  - 只列含 `run.jsonl` 的真实 run，跳过 eval-* source 目录；
+  - 增加 cost / reason 列。
+- 测试：init 写入、已存在拒绝、force 覆盖；list 无 run.jsonl 跳过。
+- 280 tests pass、tsc clean。
