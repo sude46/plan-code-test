@@ -438,3 +438,9 @@ cost 0.9183
 - run `20261130-234520-4aa86f`：COMPILE_ERROR，132 calls、31.7 分钟、cost 5.9853。
 - step-1..6 pass；step-7 对已有 `api/v1/__init__.py` 用 append，PATCH_CONFLICT；重试后 6 条测试仍失败。
 - 不是时间/调用上限；是 append 语义/模型行为。task 仍未通过。
+
+## 结果更新：transfer 已在 2026-12-01 通过
+
+- run `20261201-083510-9b1ab6`：pass，8/8 步、113 calls、15.8 分钟、cost 4.5165，隐藏断言 55 passed。
+- 之前 6 次失败不是白跑：它们分别暴露并修掉了 hidden 路由推导、self-check 断言段、空 oldText、maxSteps 计 retry、append 语义、402 误分类。
+- 本次仍未达到判据字面的“跨模块 ≥9 文件”（实际 8 文件：7 生产 + 1 测试），见 03-eval §3.22 的说明。

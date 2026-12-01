@@ -661,3 +661,20 @@ step-1..6 pass；step-7（注册 audit/transfers 路由）对已有 `backend/api
 - T3 最终 run `20261130-155243-fd14f0` **pass**：65 条技能、docs 1280 条、chunks 重建、隐藏测试 24 项全过。
 - 早前的 `spawn python ENOENT` 已修；当前 T3 不再复跑。
 
+
+### 3.22 Cross-module transfer 通过：agent 自己完成 8/8 步（2026-12-01）
+
+```
+[eval] coinwise-transfer-integrity: pass (run 20261201-083510-9b1ab6)
+```
+
+- `attempts=1`、`replans=0`、**113 次模型调用**、**15.8 分钟**、`costCNY=4.5165`
+- 8 步全部 pass：model+schema → alembic 迁移 → router+main 注册 → bootstrap 测试（redGreen=1）→ repository+service → service 补全 → router/main 收尾 → verify
+- 工具调用 158 次：read_file 80、apply_edit 38、run_check 24、grep 10、authorize 4、list_files 1
+- 没有 schema_violation、没有 retry、没有 budget_soft
+- 工作副本改动 8 个文件、454 行：7 个生产文件（models/schemas/alembic/api/main/repositories/services）+ 1 个 bootstrap 测试
+- 隐藏断言复跑：`55 passed, 2 deselected`
+
+**与判据的关系**：这是首次由 agent 自己完成 6 层链路（模型→迁移→路由→服务→仓储→测试）并通过隐藏断言。但改动面是 **8 文件**（7 生产 + 1 测试），比 §5 里“跨模块 ≥9”少 1；不把它硬算成 9 文件，也不据此修改判据。是否把“跨模块”按结构而非纯文件数认定，需要人确认。
+
+这轮没有再出现之前 6 次失败的具体问题（路由 404、空 oldText、append 到已有文件、maxSteps 被 retry 偷走、402 误分类）；本次也没有用到 resume。

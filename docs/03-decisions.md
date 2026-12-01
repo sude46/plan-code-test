@@ -701,3 +701,10 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - 处理：`withModelRetry` 识别 HTTP 402 后直接抛 `BudgetExceededError`（不重试），最终 terminatedReason 为 `BUDGET_EXHAUSTED`；充值后可直接 resume。
 - 没有新增失败码，只是把 402 映射到语义正确的既有码；401/403 等认证错误仍未单独分类。
 - 新增 retry 单测：402 只调用一次且抛 BudgetExceededError。
+
+## D96. transfer 首次由 agent 自己通过
+
+- run `20261201-083510-9b1ab6`：pass，8/8 步、113 calls、15.8 分钟、cost 4.5165；bootstrap redGreen=1；隐藏断言 55 passed。
+- 本轮没有 retry / replan / schema_violation；之前的 checkpoint（D93）未被使用，但已落盘且 status=done。
+- 改动面 8 文件（7 生产 + 1 bootstrap 测试），比判据字面 “≥9” 少 1；不修改判据，记录为待确认口径。
+- 结论：6 层链路 + 隐藏断言可由 agent 自己完成；是否算“跨模块层通过”需人确认。

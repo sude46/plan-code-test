@@ -69,5 +69,5 @@ npx tsc --noEmit
 | coinwise defect（账户余额差额） | pass（真实 run `20261130-181912-e2f169`，bootstrap 在 tests/integration、redGreen=1、cost=0.3777；50 passed） |
 | coinwise medium（月报刷新） | pass（真实 run `20261130-190512-c3c6c9`，attempts=1、replans=0、cost=0.2359；51 passed） |
 | coinwise cross-layer（导入一致性） | pass（有效 run `20261130-205128-5ed335`，cost 0.9183、50 passed；实际 2 生产文件 + 1 测试，不是 ≥9 文件） |
-| coinwise 跨模块 transfer | **未通过**（最新 pro run `20261130-234520-4aa86f`：6/8 步、132 calls/31.7 分钟/5.985；step-7 append 冲突；10 元充值已用尽） |
+| coinwise 跨模块 transfer | **通过**（pro run `20261201-083510-9b1ab6`：8/8 步、113 calls/15.8 分钟/4.5165；隐藏断言 55 passed；改动面 8 文件） |
 | T1 | 未通过：不可自动化 |

@@ -30,7 +30,7 @@ Node 24（本机在 `~/.local/node/24`），密钥走 `DEEPSEEK_API_KEY` 或 `ap
 
 ## 当前状态
 
-已通过：T2、creator-dm、coinwise summary、T3（contract/stranger/B0）、coinwise defect/medium/cross-layer、T4/T5。
-未通过：coinwise transfer（9 文件跨模块，6/8 步，卡在 step-7 append/replace）。
+已通过：T2、creator-dm、coinwise summary、T3（contract/stranger/B0）、coinwise defect/medium/cross-layer、coinwise transfer、T4/T5。
+transfer run `20261201-083510-9b1ab6`：8/8 步、隐藏断言 55 passed；改动面 8 文件（判据字面 ≥9，口径待确认）。
 
-代码：`251 tests pass`，`tsc exit 0`。
+代码：`257 tests pass`，`tsc exit 0`。

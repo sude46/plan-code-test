@@ -18,13 +18,14 @@
 | T4 off-by-one | 玩具 | `20251129-120354-96dde5` | - | - | - | 早期未记成本 |
 | T5 async-config | 玩具 | `20251129-120459-2e15ab` | - | - | - | 早期未记成本 |
 
-## 2. 未通过：coinwise transfer（9 文件跨模块）
+## 2. 跨模块 transfer：2026-12-01 已通过（保留历史失败）
 
 任务：`evals/heldout-coinwise-transfer.json`。  
 契约：转账 API、两条流水、余额、幂等键、审计日志、transfers 迁移。
 
 | run | 模型 | 结果 | cost | 说明 |
 | :--- | :--- | :--- | ---: | :--- |
+| `20261201-083510-9b1ab6` | pro | **pass** | 4.5165 | 8/8 步、113 calls、15.8 分钟；隐藏断言 55 passed |
 | `20261130-211857-3001c0` | flash | COMPILE_ERROR | 1.2870 | 5 文件；API 整合失败 |
 | `20261130-213842-9c986b` | pro | BUDGET_EXHAUSTED | 3.7931 | 4/6 步；20 分钟时间 |
 | `20261130-221045-09cb2a` | pro | SCHEMA_VIOLATION | 3.6900 | 5/8 步；step-6 空 oldText |
@@ -32,20 +33,23 @@
 | `20261130-225828-69d87b` | pro | SCHEMA_VIOLATION | 2.1258 | 402 余额不足 |
 | `20261130-234520-4aa86f` | pro | COMPILE_ERROR | 5.9853 | 6/8 步；step-7 append 冲突 |
 
-合计约 **21.24 元**。
+历史失败合计约 **21.24 元**，加本次通过 4.5165，transfer 累计约 **25.76 元**。
 
 当前结论：
 
-- agent 能建 model/schema/migration/repository/service
-- 能到 6/8 步
-- 最后一公里卡在：已有文件 append/replace、路由注册、verify
-- **不能声称 9 文件跨模块已支持**
+- agent 能自己建 model/schema/migration/repository/service/router，并完成路由注册与 bootstrap 红-绿
+- 隐藏断言 55 passed，无回归
+- 改动面 **8 文件**（7 生产 + 1 测试），比判据字面“跨模块 ≥9”少 1
+- 不把 8 文件硬算成 9 文件；是否按结构认定跨模块层，需要人确认
 
-最近已修但尚未用 agent 复验：
+本次通过前的离线修复（已在 2026-12-01 run 中生效）：
 
 - append 到已有文件时返回 replace 建议（D91）
 - plan guard：新 `api/v1/*.py` 必须包含 `main.py` 注册（D91）
 - `maxSteps` 不再把 retry 算一步（D89）
+- checkpoint/resume（D93）——本次未触发
+- Alembic model→迁移 guard、契约写进 intent（D94）
+- 402 归为 BUDGET_EXHAUSTED（D95）
 
 ## 3. 无效实验（不计能力）
 
@@ -133,5 +137,5 @@ node src/cli.ts eval \
 ```
 257 tests pass
 tsc exit 0
-commit 5e81469
+commit c117fe8（本轮） + 文档更新
 ```
