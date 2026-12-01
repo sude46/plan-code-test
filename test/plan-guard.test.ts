@@ -106,6 +106,17 @@ test("plan_guard：verify 必须是一整条命令，不能拆成 token 数组",
   assert.deepEqual(validateStepFiles(fullCommand, INVENTORY, TESTS), { ok: true });
 });
 
+test("plan_guard：已在 inventory 的 router 不再要求 main.py", () => {
+  const inventory = ["backend/main.py", "backend/api/v1/audit_logs.py"];
+  const plan = {
+    steps: [
+      step("feature", ["backend/api/v1/audit_logs.py"]),
+      step("feature", ["backend/api/v1/audit_logs.py"]),
+    ],
+  };
+  assert.deepEqual(validatePlanFiles(plan, inventory, []), { ok: true });
+});
+
 test("plan_guard：feature 不允许父目录都不存在的新文件", () => {
   const check = validateStepFiles(step("feature", ["ghost/ghost.ts"]), INVENTORY, TESTS);
   assert.equal(check.ok, false);

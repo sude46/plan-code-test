@@ -263,6 +263,7 @@ export function buildToolCoderPrompt(input: CoderInput, observation?: string): s
     "同一 pattern 不要重复 grep；无匹配就换关键词或直接编辑，不要机械重试。",
     "现有测试全绿只证明没回归；新增/修改行为必须让覆盖该行为的测试变绿，不能只跑旧测试就宣布完成。",
     "失败可能发生在前面步骤已提交的文件（repository/service/model）；需要时用 authorize 申请修改它，不要只在当前 step 的文件里绕。",
+    "失败测试、代码定位、需要改前一步文件，都用 read_file/grep/authorize 继续解决；不要用 needMoreInfo 表示代码或测试问题，它只用于业务规则/产品契约缺失。",
     "字段可能是加密存储（随机 IV）：不要用重新加密后的值做等值比较/去重；去重优先用稳定字段（id/外键/日期/金额/type/source），或先读 repository 的 create/_encrypt 确认库里的实际形态。",
     "单次 newText 不超过 6000 字符；本次 run 新建的大文件可用 append 分段，已存在文件必须用 replace（oldText 精确匹配）或 create 新文件，不要对已存在文件用 append。",
     "新建文件必须用 op=create；replace 只能用于已存在文件，oldText 必须非空且精确匹配；不确定时用 create/append，不要输出空 oldText 的 replace。",

@@ -541,6 +541,9 @@ async function planNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
       ctx.fileList = ranked.files.map((file) => file.path);
       ctx.schemaIndex = renderSchemaIndex(ranked.schemas, 6000);
       ctx.artifactIndex = renderArtifactIndex(ranked.artifacts ?? []);
+      // 重新扫描包含本次 run 新建的文件；计划校验必须用它，否则新建 router
+      // 会被误判成“新 router 未注册 main.py”。
+      ctx.repoFiles = inventory.files.map((file) => file.path);
       plan = await ctx.input.planner.plan({
         task: ctx.input.task,
         repoPath: ctx.workspace.workPath,
