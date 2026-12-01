@@ -280,6 +280,95 @@ test("debugger：失败后定位可疑文件并自动授权", async () => {
   });
 });
 
+test("re-bootstrap：只针对本次新增的错测试，重写后重新红-绿", async () => {
+  await withFixture(async ({ repo, root }) => {
+    const wrongTest = [
+      'import test from "node:test";',
+      'import assert from "node:assert/strict";',
+      'import { add } from "../src/math.ts";',
+      "",
+      'test("wrong expectation", () => {',
+      "  assert.equal(add(2, 3), 6);",
+      "});",
+      "",
+    ].join("\n");
+
+    const plan: Plan = {
+      steps: [
+        {
+          id: "boot",
+          kind: "bootstrap",
+          title: "补测试",
+          files: ["test/extra.test.ts"],
+          intent: "覆盖 add 行为",
+          estNewLines: 10,
+        },
+        {
+          id: "fix",
+          kind: "feature",
+          title: "修 add",
+          files: ["src/math.ts"],
+          intent: "让 add 正确",
+          estNewLines: 5,
+        },
+      ],
+      constraints: [],
+      assumptions: [],
+    };
+
+    const result = await runTask({
+      task: "修复 add",
+      repoPath: repo,
+      mode: "isolated",
+      config: configFor(root, {}, "node --test test/add.test.ts test/extra.test.ts"),
+      planner: new ScriptedPlanner([plan]),
+      coder: new ScriptedCoder({
+        boot: [
+          {
+            edits: [
+              {
+                path: "test/extra.test.ts",
+                op: "create",
+                newText: wrongTest,
+                reason: "先写错断言",
+              },
+            ],
+          },
+        ],
+        fix: [
+          {
+            edits: [
+              { path: "src/math.ts", op: "replace", oldText: "a - b", newText: "a + b", reason: "修" },
+            ],
+          },
+          {
+            edits: [
+              {
+                path: "test/extra.test.ts",
+                op: "replace",
+                oldText: "add(2, 3), 6",
+                newText: "add(2, 3), 5",
+                reason: "修正自己写错的测试",
+              },
+            ],
+          },
+        ],
+      }),
+      tester: createCommandTester(),
+    });
+
+    assert.equal(result.verdict, "pass");
+    const events = await readEvents(result.runPath);
+    assert.ok(events.some((event) => event.type === "rebootstrap"));
+    assert.match(
+      await readFile(join(result.workPath, "test", "extra.test.ts"), "utf8"),
+      /add\(2, 3\), 5/u,
+    );
+    // 已有测试文件不能被改写
+    assert.equal(await readFile(join(result.workPath, "test", "add.test.ts"), "utf8"), MATH_TEST);
+  });
+});
+
 test("orchestrator：步内自检循环——第二轮带 observation 修复，attempts 不增加", async () => {
   await withFixture(async ({ repo, root }) => {
     // 只有出现 a + b 才通过；失败时向 stderr 输出原因，作为下一轮 observation。

@@ -858,3 +858,15 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - 发现 debugger 缺口：它只在 step 级失败出口触发；tool loop 里的自检失败不会触发，所以这次根本没诊断。
 - 修复：in-session 自检失败后也调用一次 diagnose，并把定位拼进 observation；新增/扩展回归测试（observation 包含“失败定位”，产生 diagnose 事件）。
 - 266 tests pass、tsc clean；debugger 仍待真实模型验证。
+
+## D113. re-bootstrap：错 bootstrap 测试允许一次受控重写（判据变更）
+
+- 人确认：允许在「失败全部来自本次 run 新增的测试、已有测试全绿」时重写一次 bootstrap 测试。
+- 触发：testNode 失败后，按“失败测试名是否出现在新增测试文件/已有测试文件”归类；只在全部落在新增测试时触发，且每个 run 只一次。
+- 放行：只允许 replace/delete 本次 run 创建（createdByRun）的测试文件；已有测试仍只读。
+- 冻结：重写期间 H1 只校验已有测试（h0）的哈希；重写通过后重新冻结 H1。
+- 红-绿：重写通过后跑 baseline red check；若新测试在 baseline 通过或未被收集，判 `INVALID_TEST`。
+- 事件：新增 `rebootstrap`（stepId / tests / reason）。
+- 测试：orchestrator 用例（错断言 → 失败 → rebootstrap → 重写 → red check → pass；已有测试未被改）。
+- 267 tests pass、tsc clean。
+- 这是对 H1 冻结语义的受控例外，已记录在案。

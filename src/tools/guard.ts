@@ -22,6 +22,8 @@ export interface GuardInput {
   op: WriteOp;
   /** 该路径是否由本次 run 新建（bootstrap 可修改/删除自己刚建的测试）。 */
   createdByRun?: boolean;
+  /** re-bootstrap：允许重写本次 run 新建的测试文件（只限 createdByRun）。 */
+  allowTestRewrite?: boolean;
 }
 
 export type GuardOutcome =
@@ -76,6 +78,7 @@ export async function guardWrite(input: GuardInput): Promise<GuardOutcome> {
     input.op,
     exists,
     input.createdByRun === true,
+    input.allowTestRewrite === true,
   );
   if (policy !== undefined) {
     return deny(policy);
@@ -91,6 +94,7 @@ function checkStagePolicy(
   op: WriteOp,
   exists: boolean,
   createdByRun: boolean,
+  allowTestRewrite = false,
 ): string | undefined {
   const segments = toSegments(relPath);
   const name = segments.at(-1) ?? "";
@@ -117,6 +121,8 @@ function checkStagePolicy(
   if (!isTestFile(relPath)) return undefined;
 
   if (stage !== "bootstrap") {
+    // re-bootstrap 例外：只允许改/删本次 run 自己新建的测试。
+    if (allowTestRewrite && createdByRun) return undefined;
     return `${stage} 阶段测试文件只读：${relPath}`;
   }
   // bootstrap：只能改/删本次 run 自己新建的测试，其他已有测试仍只读

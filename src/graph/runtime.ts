@@ -5,7 +5,7 @@
  * 节点闭包持有 run 上下文（日志、工作副本、角色），图状态只放可序列化的 RunState。
  */
 import { Annotation, END, START, StateGraph } from "@langchain/langgraph";
-import { cp, mkdir } from "node:fs/promises";
+import { cp, mkdir, readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 import type { Config } from "../config.ts";
@@ -155,6 +155,9 @@ interface Context {
   lastDiagnosisStep: string;
   /** 计划里的跨文件契约（名字/定义/提供步骤）。 */
   contracts: Array<{ name: string; definition: string; stepId: string }>;
+  /** re-bootstrap 只允许一次；只允许重写本次 run 新建的测试。 */
+  rebootstrapUsed: boolean;
+  allowTestRewrite: boolean;
   lastGoodSha: string;
   lastAttemptDiff: string;
   lastNeedMoreInfo: string;
@@ -319,6 +322,8 @@ export async function runTask(rawInput: RunTaskInput): Promise<RunResult> {
     lastDiagnosis: "",
     lastDiagnosisStep: "",
     contracts: resume === undefined ? [] : contractsOf(resume.plan),
+    rebootstrapUsed: false,
+    allowTestRewrite: false,
     lastGoodSha: resume?.lastGoodSha ?? workspace.baselineSha,
     lastAttemptDiff: "",
     lastNeedMoreInfo: "",
@@ -696,6 +701,7 @@ async function applyEditWithGuards(ctx: Context, step: PlanStep, edit: Edit): Pr
       stage: step.kind,
       edit,
       tracking: ctx.tracking,
+      allowTestRewrite: ctx.allowTestRewrite,
     });
   } catch (error) {
     const path = normalizeRelative(edit.path);
@@ -718,6 +724,7 @@ async function applyEditWithGuards(ctx: Context, step: PlanStep, edit: Edit): Pr
       stage: step.kind,
       edit,
       tracking: ctx.tracking,
+      allowTestRewrite: ctx.allowTestRewrite,
     });
   }
   const relative = normalizeRelative(edit.path);
@@ -922,7 +929,12 @@ async function codeNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
       task: ctx.input.task,
       repoPath: ctx.workspace.workPath,
       step,
-      constraints: ctx.constraints,
+      constraints: ctx.allowTestRewrite
+        ? [
+            ...ctx.constraints,
+            "本次失败只涉及本次 run 新建的测试：可以重写这些测试（只限自己新建的），不要修改已有测试；重写后必须仍能在 baseline 上失败（红）。",
+          ]
+        : ctx.constraints,
       attempt: run.attempts,
       repoFiles: ctx.fileList,
       bootstrapTemplate,
@@ -1360,12 +1372,18 @@ async function testNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
 
   ctx.lastAttemptDiff = await diffSince(ctx.workspace.workPath, ctx.lastGoodSha);
   const snapshot = await hashTestFiles(ctx.workspace.workPath);
+  const addedTests = diffSnapshots(ctx.h0, snapshot).added.filter((path) => isTestFile(path));
 
   if (step.kind === "bootstrap") {
     return testBootstrap(ctx, run, step.id, verifyResult, snapshot, state);
   }
 
-  const h1Check = verifyH1(state.h1, snapshot);
+  const h1Check = ctx.allowTestRewrite
+    ? verifyH1(
+        pickSnapshot(state.h1, Object.keys(ctx.h0)),
+        pickSnapshot(snapshot, Object.keys(ctx.h0)),
+      )
+    : verifyH1(state.h1, snapshot);
   if (!h1Check.ok) {
     await ctx.emit("verdict", { stepId: step.id, verdict: "fail", code: "TEST_TAMPERED" });
     return failed(run, "TEST_TAMPERED");
@@ -1381,6 +1399,45 @@ async function testNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
   });
 
   if (failure !== undefined) {
+    // 失败只落在本次 run 自己新增的测试上：允许一次受控 re-bootstrap。
+    const onlyAdded = await failuresOnlyInAddedTests(
+      ctx.workspace.workPath,
+      addedTests,
+      Object.keys(ctx.h0),
+      failure.detail?.failures ?? [],
+    );
+    const rewriteTarget =
+      step.kind === "verify" && step.files.length === 0
+        ? retryFeatureFor(run, step)
+        : { step, index: run.cursor };
+    if (onlyAdded && !ctx.rebootstrapUsed && rewriteTarget !== undefined) {
+      ctx.rebootstrapUsed = true;
+      ctx.allowTestRewrite = true;
+      const target = rewriteTarget.step;
+      const current = ctx.extraAuthorized.get(target.id) ?? [];
+      const extra = addedTests.filter(
+        (path) => !target.files.includes(path) && !current.includes(path),
+      );
+      if (extra.length > 0) {
+        ctx.extraAuthorized.set(target.id, [...current, ...extra]);
+      }
+      await ctx.emit("rebootstrap", {
+        stepId: target.id,
+        tests: addedTests,
+        reason: failure.code,
+      });
+      return {
+        run: {
+          ...run,
+          cursor: rewriteTarget.index,
+          attempts: 0,
+          lastFailure: failure,
+          status: "coding",
+        },
+        next: "code",
+      };
+    }
+
     // verify 本身没有文件可改：第一次失败回退到最近一个非空 feature 步，
     // 不在空 verify 步上反复消耗 attempts。
     const target = retryFeatureFor(run, step);
@@ -1423,6 +1480,30 @@ async function testNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
     return { run: { ...run, lastFailure: failure }, next };
   }
 
+  if (ctx.allowTestRewrite) {
+    if (addedTests.length === 0) {
+      await ctx.emit("verdict", { stepId: step.id, verdict: "fail", code: "INVALID_TEST" });
+      return failed(run, "INVALID_TEST");
+    }
+    const red = await runRedCheck({
+      stepId: step.id,
+      workPath: ctx.workspace.workPath,
+      runDir: ctx.runDir,
+      baselineSha: ctx.workspace.baselineSha,
+      addedTests,
+      tester: ctx.input.tester,
+      command: ctx.verifyCommand,
+      timeoutMs: ctx.input.config.verify.timeoutMs,
+      emit: ctx.emit,
+    });
+    const notCollected = red.exitCode === 4 && !addedTestObserved(red, addedTests);
+    if (red.passed || notCollected) {
+      await ctx.emit("verdict", { stepId: step.id, verdict: "fail", code: "INVALID_TEST" });
+      return failed(run, "INVALID_TEST");
+    }
+    ctx.allowTestRewrite = false;
+  }
+
   ctx.lastGoodSha = await commitAll(ctx.workspace.workPath, `step: ${step.id}`);
   rememberCompleted(ctx, step);
 
@@ -1430,7 +1511,7 @@ async function testNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
 
   if (decision.next === "done") {
     await commitAll(ctx.workspace.workPath, `done: ${step.id}`);
-    return { run: { ...run, status: "done" }, next: "done" };
+    return { run: { ...run, status: "done" }, next: "done", h1: snapshot };
   }
 
   return {
@@ -1442,6 +1523,7 @@ async function testNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
       status: "coding",
     },
     next: "code",
+    h1: snapshot,
   };
 }
 
@@ -1595,6 +1677,48 @@ function contractsOf(steps: readonly PlanStep[]): Array<{ name: string; definiti
   return steps.flatMap((step) =>
     (step.provides ?? []).map((contract) => ({ ...contract, stepId: step.id })),
   );
+}
+
+/** 判断失败是否全部来自本次新增的测试；测试名按“文件里是否出现这个名字”归类。 */
+async function failuresOnlyInAddedTests(
+  workPath: string,
+  addedTests: readonly string[],
+  existingTests: readonly string[],
+  failures: readonly { test: string }[],
+): Promise<boolean> {
+  if (addedTests.length === 0 || failures.length === 0) return false;
+  const readAll = async (paths: readonly string[]): Promise<string[]> => {
+    const out: string[] = [];
+    for (const path of paths) {
+      try {
+        out.push(await readFile(join(workPath, path), "utf8"));
+      } catch {
+        // 文件不存在/不可读时跳过
+      }
+    }
+    return out;
+  };
+  const [addedContent, existingContent] = await Promise.all([
+    readAll(addedTests),
+    readAll(existingTests),
+  ]);
+  let hits = 0;
+  for (const failure of failures) {
+    const name = failure.test.split(/::|[.#]/).filter((part) => part !== "").at(-1) ?? failure.test;
+    if (name.trim() === "" || /^failing tests:?$/iu.test(name)) continue;
+    if (existingContent.some((content) => content.includes(name))) return false;
+    if (addedContent.some((content) => content.includes(name))) hits += 1;
+  }
+  return hits > 0;
+}
+
+function pickSnapshot(snapshot: HashSnapshot, keys: readonly string[]): HashSnapshot {
+  const out: HashSnapshot = {};
+  for (const key of keys) {
+    const value = snapshot[key];
+    if (value !== undefined) out[key] = value;
+  }
+  return out;
 }
 
 function rememberCompleted(ctx: Context, step: PlanStep): void {  if (ctx.completedIds.has(step.id)) return;

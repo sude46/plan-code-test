@@ -180,6 +180,8 @@ export interface WriteFileInput {
   stage: StepKind;
   edit: Edit;
   tracking?: CreatedFiles;
+  /** re-bootstrap：允许重写本次 run 新建的测试。 */
+  allowTestRewrite?: boolean;
 }
 
 /** 写入后立刻语法检查；失败则回滚（SWE-agent 的 lint guardrail）。 */
@@ -228,6 +230,7 @@ export async function writeFileTool(input: WriteFileInput): Promise<void> {
     path: edit.path,
     op: edit.op,
     createdByRun: input.tracking?.created.has(normalizeRelative(edit.path) ?? ""),
+    ...(input.allowTestRewrite === undefined ? {} : { allowTestRewrite: input.allowTestRewrite }),
   });
   if (!outcome.ok) {
     throw new ToolError(outcome.code, outcome.reason, { path: edit.path, op: edit.op });

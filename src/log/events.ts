@@ -22,6 +22,7 @@ export const EVENT_TYPES = [
   "replan",
   "schema_violation",
   "diagnose",
+  "rebootstrap",
   "warning",
   "script_run",
   "self_check",
