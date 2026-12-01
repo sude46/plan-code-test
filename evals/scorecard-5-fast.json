@@ -1,0 +1,87 @@
+{
+  "tasks": [
+    {
+      "id": "coinwise-account-balance-update",
+      "repo": "${HOME}/coinwise-ai",
+      "task": "编辑一笔关联账户的交易金额后，账户余额不对。期望：修改支出或收入金额时，关联账户余额只按新旧金额的差额调整；未关联账户的交易不受影响；现有测试不能回归。",
+      "verify": "cd backend && JWT_SECRET=test-jwt-secret-0123456789abcdef0123456789abcdef ENCRYPTION_KEY=test-encryption-key-0123456789abcdef DATA_ENCRYPTION_KEY=test-data-encryption-key-0123456789abcdef ${HOME}/coinwise-ai/backend/.venv/bin/python -m pytest -q tests/integration -k \"not dashboard\"",
+      "difficulty": "medium",
+      "exclude": [
+        ".git",
+        ".venv",
+        "__pycache__",
+        ".pytest_cache"
+      ],
+      "hidden": [
+        {
+          "from": "evals/coinwise/test_account_balance_update_hidden.py",
+          "to": "backend/tests/integration/test_account_balance_update_hidden.py"
+        }
+      ]
+    },
+    {
+      "id": "coinwise-report-freshness",
+      "repo": "${HOME}/coinwise-ai",
+      "task": "生成月度报告后，新增、修改或删除交易，再次查看报告仍然显示旧数字。期望：月报反映当前用户该月最新的收入、支出和结余；已删除交易不统计；现有测试不能回归。",
+      "verify": "cd backend && JWT_SECRET=test-jwt-secret-0123456789abcdef0123456789abcdef ENCRYPTION_KEY=test-encryption-key-0123456789abcdef DATA_ENCRYPTION_KEY=test-data-encryption-key-0123456789abcdef ${HOME}/coinwise-ai/backend/.venv/bin/python -m pytest -q tests/integration -k \"not dashboard\"",
+      "difficulty": "medium",
+      "exclude": [
+        ".git",
+        ".venv",
+        "__pycache__",
+        ".pytest_cache"
+      ],
+      "hidden": [
+        {
+          "from": "evals/coinwise/test_report_freshness_hidden.py",
+          "to": "backend/tests/integration/test_report_freshness_hidden.py"
+        }
+      ]
+    },
+    {
+      "id": "coinwise-import-consistency",
+      "repo": "${HOME}/coinwise-ai",
+      "task": "从 CSV 导入交易后，账户余额和月度报告没有变化；同一个文件导入两次还会重复记账。现有导入接口是 POST /api/v1/import-export/import?account_id=...（不要新建别名）。期望：导入的支出/收入要更新目标账户余额；导入后月报反映最新数据；重复导入同一文件不能重复记账；现有测试不能回归。",
+      "verify": "cd backend && JWT_SECRET=test-jwt-secret-0123456789abcdef0123456789abcdef ENCRYPTION_KEY=test-encryption-key-0123456789abcdef DATA_ENCRYPTION_KEY=test-data-encryption-key-0123456789abcdef ${HOME}/coinwise-ai/backend/.venv/bin/python -m pytest -q tests/integration -k \"not dashboard\"",
+      "difficulty": "hard",
+      "exclude": [
+        ".git",
+        ".venv",
+        "__pycache__",
+        ".pytest_cache"
+      ],
+      "hidden": [
+        {
+          "from": "evals/coinwise/test_import_consistency_hidden.py",
+          "to": "backend/tests/integration/test_import_consistency_hidden.py"
+        }
+      ]
+    },
+    {
+      "id": "humanize-naturalsize-rollover",
+      "repo": "../humanize-foreign",
+      "task": "文件大小格式化在单位边界上会给错单位：999999 字节显示成 1000.0 kB（应为 1.0 MB）；1024^2-1 在二进制模式显示成 1024.0 KiB（应为 1.0 MiB）；GNU 无空格模式同理（1024.0K 应为 1.0M）。期望：四舍五入把尾数推到进制上限（1000 或 1024）且还有更大单位可用时，自动进位到下一个单位并显示为 1.0；没有更大单位时保持现状。现有测试不能回归，不要改测试文件。",
+      "verify": "PYTHONPATH=src /home/ubuntu/humanize-foreign/.venv/bin/python -m pytest -q tests --ignore=tests/test_benchmarks.py",
+      "difficulty": "medium",
+      "exclude": [
+        ".git",
+        ".venv",
+        "__pycache__",
+        ".pytest_cache",
+        ".ruff_cache"
+      ],
+      "setup": [
+        {
+          "from": "evals/humanize/_version.py",
+          "to": "src/humanize/_version.py"
+        }
+      ],
+      "hidden": [
+        {
+          "from": "evals/humanize/test_naturalsize_hidden.py",
+          "to": "tests/test_naturalsize_hidden.py"
+        }
+      ]
+    }
+  ]
+}

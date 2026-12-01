@@ -1,0 +1,107 @@
+# 5 任务评分卡（执行定义）
+
+> 目的：固定 5 类任务，任何 agent 改动后能用同一套题复跑，回答一个问题——
+> **这版 agent 还能在无人介入下自己做对、且不破坏现有测试吗？**
+
+## 1. 任务集
+
+可执行定义：`evals/scorecard-5.json`（5 个 task 合并，一次 eval 可跑完）。
+
+| # | id | 类型 | 仓库 | 主要难点 | 隐藏断言 |
+| ---: | :--- | :--- | :--- | :--- | :--- |
+| 1 | `coinwise-account-balance-update` | 缺陷/遗漏 | coinwise | 编辑金额时按差额调整关联账户余额 | `evals/coinwise/test_account_balance_update_hidden.py` |
+| 2 | `coinwise-report-freshness` | 中等 | coinwise | 月报不能读旧缓存，删除交易不统计 | `evals/coinwise/test_report_freshness_hidden.py` |
+| 3 | `coinwise-import-consistency` | 跨层 | coinwise | CSV 导入 → 余额/月报；重复导入不重复记账 | `evals/coinwise/test_import_consistency_hidden.py` |
+| 4 | `coinwise-transfer-integrity` | 跨模块 | coinwise | 6 层链路 + 幂等键 + 审计 + 迁移 | `evals/coinwise/test_transfer_hidden.py` |
+| 5 | `humanize-naturalsize-rollover` | 陌生仓库/缺陷 | humanize | 单位边界四舍五入进位（无 web/DB） | `evals/humanize/test_naturalsize_hidden.py` |
+
+选型满足 `docs/01-criteria.md` §5：全部有可执行验收命令、基线为绿、至少 3 道来自真实项目、至少 1 道缺陷类。
+
+## 2. 判定口径
+
+每个任务独立判定，全部满足才算该任务通过：
+
+1. agent run 自身 `verdict=pass`（验收命令退出码 0、失败用例 0）
+2. eval 复制隐藏断言后再跑验收，仍通过
+3. 已有测试文件哈希全程不变（H0 / H1；由 harness 强制）
+4. 全程无人工编辑
+5. 记录 attempts / replans / costCNY / elapsed；`attempts>1` 允许，但报告必须标注
+
+评分：**通过任务数 / 5**。任何一项失败，写清失败码（枚举）与阶段。
+
+## 3. 怎么跑
+
+### 全量（推荐；transfer 必须 pro）
+
+```bash
+PCT_MODEL_CODER=deepseek-v4-pro \
+PCT_MAX_MODEL_CALLS=180 \
+PCT_TIMEOUT_MS=1800000 \
+PCT_MAX_COST_PER_RUN=8 \
+PCT_API_KEY_FILE_PLANNER=/home/ubuntu/.config/pct/deepseek.key \
+PCT_API_KEY_FILE_CODER=/home/ubuntu/.config/pct/deepseek.key \
+node src/cli.ts eval --tasks evals/scorecard-5.json
+```
+
+- 历史成本约 **6.6 元**，时间主要花在 transfer（15–30 分钟）
+- 全量 run 必须同 commit、同配置，才叫“一次 5/5”
+
+### 省钱分档（4 个便宜任务）
+
+```bash
+PCT_MODEL_CODER=deepseek-flash PCT_MAX_MODEL_CALLS=120 PCT_TIMEOUT_MS=900000 PCT_MAX_COST_PER_RUN=3 \
+node src/cli.ts eval --tasks evals/scorecard-5.json --task coinwise-account-balance-update
+```
+
+`--task <id>` 逐个跑；或把 4 个便宜任务单独组成一个临时 tasks 文件。
+
+> 混用模型/预算时，结果不是“同一配置的 5/5”，报告里必须写明每档配置。
+
+## 4. 最新证据
+
+历史最好结果（**不是同 commit、同配置的一次性 suite run**）：
+
+| # | 任务 | 最近 run | 结果 | costCNY | 备注 |
+| ---: | :--- | :--- | :--- | ---: | :--- |
+| 1 | defect | `20261130-181912-e2f169` | pass | 0.3777 | 50 passed |
+| 2 | medium | `20261130-190512-c3c6c9` | pass | 0.2359 | 51 passed |
+| 3 | 跨层 | `20261130-205128-5ed335` | pass | 0.9183 | 2 生产文件 + 1 测试 |
+| 4 | 跨模块 | `20261201-083510-9b1ab6` | pass | 4.5165 | 8/8 步、隐藏 55 passed |
+| 5 | 陌生仓库 | `20261201-091155-f1eae9` | pass | 0.5819 | 16 calls、bootstrap 红-绿、709 passed |
+
+历史合计约 **6.63 元**。
+
+注意：这些 run 跨越了不同 agent commit（D93–D99 之前/之后），只能说明“每一类都各自通过过”，**不能冒充一次正式评分卡 run**。
+
+### 4.1 首次 suite run：1/4（2026-12-01，fast 子集）
+
+命令 `evals/scorecard-5-fast.json`（defect / medium / 跨层 / 陌生仓库），flash coder。
+
+| 任务 | run | 结果 | cost |
+| :--- | :--- | :--- | ---: |
+| defect | `20261201-091754-d4a96d` | fail `COMPILE_ERROR` | 1.9301 |
+| medium | `20261201-093400-7b025c` | fail `COMPILE_ERROR` | 0.7463 |
+| 跨层 | `20261201-093655-3212bd` | fail `COMPILE_ERROR` | 2.0695 |
+| 陌生仓库 | `20261201-095310-3cbfae` | pass | 0.7065 |
+
+合计 **5.4524 元**。原因：
+
+- medium：`verify` 被 planner 拆成 token 数组，自检只跑了 `env`（已修，D100）
+- defect / 跨层：coder 自写 bootstrap 测试过度约束，反复编辑不收敛（已加 prompt 规则，D100）
+
+结论：**历史 5/5 不能在同一配置下一次复现**；评分卡稳定性未达标，修复后需要复跑。transfer 仍是历史证据（3.22），未参与这次 fast run。
+
+## 5. 覆盖与缺口
+
+- 5 类覆盖：缺陷、中等、跨层、跨模块、陌生仓库
+- 仓库多样性不足：4/5 在 coinwise；陌生仓库只有 1 个小型纯 Python 库
+- 未覆盖：大仓库（>50 文件）、模糊需求（无显式契约）、长任务/真实续跑、Go/Rust/前端
+- 隐藏断言由本仓库维护，不是公开 benchmark；存在“按我们的口味写题”的风险
+- T1 前端任务仍不可自动化
+
+## 6. 何时重跑
+
+- 改 harness / prompt / 状态机后：至少跑 4 个便宜任务
+- 改上下文、规划、跨文件能力后：跑全量（含 transfer）
+- 单个任务失败：先判断是题错、harness 错、还是能力边界；不要连续重跑同一道题
+- 正式发布前：必须有一次同 commit、同配置的全量 5/5

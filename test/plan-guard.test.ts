@@ -90,6 +90,22 @@ test("plan_guard：alembic 仓库新增 models/*.py 必须包含迁移", () => {
   );
 });
 
+test("plan_guard：verify 必须是一整条命令，不能拆成 token 数组", () => {
+  const malformed = step("feature", ["src/math.ts"]);
+  malformed.verify = ["env", "JWT_SECRET=x", "-m", "pytest", "-q"];
+  const check = validateStepFiles(malformed, INVENTORY, TESTS);
+  assert.equal(check.ok, false);
+  assert.match(check.ok ? "" : check.reason, /完整命令/u);
+
+  const singleToken = step("feature", ["src/math.ts"]);
+  singleToken.verify = ["-q"];
+  assert.equal(validateStepFiles(singleToken, INVENTORY, TESTS).ok, false);
+
+  const fullCommand = step("feature", ["src/math.ts"]);
+  fullCommand.verify = ["JWT_SECRET=x python3 -m pytest -q tests"];
+  assert.deepEqual(validateStepFiles(fullCommand, INVENTORY, TESTS), { ok: true });
+});
+
 test("plan_guard：feature 不允许父目录都不存在的新文件", () => {
   const check = validateStepFiles(step("feature", ["ghost/ghost.ts"]), INVENTORY, TESTS);
   assert.equal(check.ok, false);

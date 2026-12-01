@@ -732,3 +732,11 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - 修复：不改 `git add -f`（会把 `.env`/`.venv` 等带进来），用 eval 已有的 `setup` 把生成文件显式复制进工作副本（`evals/humanize/_version.py` → `src/humanize/_version.py`）。干净复跑后只改 `filesize.py` + 自写 bootstrap 测试。
 - 结论：陌生仓库（humanize，纯 Python，src layout，无 web/DB）可自解；仍是“明确契约 + 小改动面”，不外推到大仓库/模糊需求。
 - 预检清单补两条：基线必须在干净副本上验证；gitignore 的生成文件必须放进 setup。
+
+## D100. 评分卡首次复跑 1/4；修 verify token 化与 bootstrap 过度约束
+
+- fast 子集（defect/medium/跨层/陌生仓库，flash coder）run 结果 1/4，合计 5.4524 元；只有 humanize 通过（`20261201-095310-3cbfae`）。
+- medium 失败是协议歧义：planner 把 `verify` 写成一条命令的 token 数组，runtime 只取 `[0]`（`env`）自检，等于用恒真命令冒充验收。修复：`validateStepVerify` 拒绝纯 `KEY=VALUE`、`-flag`、`env` 条目，计划阶段免费 replan。
+- defect/跨层失败是 coder 自写 bootstrap 测试过度约束（新增任务没要求的账户切换场景），24 次编辑仍不收敛，最终 `COMPILE_ERROR`。修复：planner prompt 要求 bootstrap 只断言任务明确行为；`verify` 每项必须是完整命令。
+- 258 tests pass、tsc clean。
+- 结论：历史 5/5 不能在同一配置下一次复现；评分卡稳定性未达标，修复后需复跑，当前不再连续重跑。

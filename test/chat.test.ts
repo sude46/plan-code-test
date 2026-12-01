@@ -91,6 +91,8 @@ test("planner 系统提示：基线绿时要求 bootstrap 覆盖新行为", asyn
   assert.match(text, /include_router prefix \+ router path/u);
   assert.match(text, /main\.py \/ api\/v1\/__init__\.py 必须出现/u);
   assert.match(text, /跨文件契约（路由路径/u);
+  assert.match(text, /每一项都是一条完整命令/u);
+  assert.match(text, /只断言任务描述里明确的行为/u);
 });
 
 test("planner 提示：工件画像进入最终计划提示", async () => {

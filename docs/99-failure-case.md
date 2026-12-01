@@ -444,3 +444,12 @@ cost 0.9183
 - run `20261201-083510-9b1ab6`：pass，8/8 步、113 calls、15.8 分钟、cost 4.5165，隐藏断言 55 passed。
 - 之前 6 次失败不是白跑：它们分别暴露并修掉了 hidden 路由推导、self-check 断言段、空 oldText、maxSteps 计 retry、append 语义、402 误分类。
 - 本次仍未达到判据字面的“跨模块 ≥9 文件”（实际 8 文件：7 生产 + 1 测试），见 03-eval §3.22 的说明。
+
+## 5 任务评分卡首次复跑：1/4（2026-12-01）
+
+- 命令：`evals/scorecard-5-fast.json`（defect / medium / 跨层 / humanize），flash coder。
+- 结果：1/4，合计 5.4524 元；只有 humanize pass。
+- `20261201-093400-7b025c`（medium）：计划的 `verify` 是 token 数组 `[env, JWT_SECRET=..., -m, pytest, ...]`，runtime 只取 `env` 自检 → 用恒真命令冒充验收。属于计划协议歧义/harness 漏洞（D100）。
+- `20261201-091754-d4a96d`（defect）、`20261201-093655-3212bd`（跨层）：coder 自写 bootstrap 测试过度约束，反复编辑同一文件 24 次仍未收敛，`COMPILE_ERROR`。属于测试设计能力边界，不是测试文件篡改。
+- 两个 run 的失败都在 feature 步；bootstrap 步均通过，说明红-绿机制本身正常。
+- 修复：plan guard 拒绝 token 化 verify；planner 要求 bootstrap 只断言任务明确行为（D100）。

@@ -700,3 +700,24 @@ step-1..6 pass；step-7（注册 audit/transfers 路由）对已有 `backend/api
 第一次 run 暴露了一个通用问题（D99）：eval 的 `source` 用 `git init + git add -A`，被 `.gitignore` 忽略的 `_version.py` 不会进入 clone；agent 只好给 `__init__.py` 加 fallback。改用 `setup` 显式复制后，第二次 run 干净通过。
 
 **结论**：陌生仓库 + 不同领域（文件大小格式化）可以由 agent 自己完成。但仍是“明确契约 + 小改动面 + 完整测试”的题，不能外推到大仓库、模糊需求或复杂依赖。
+
+### 3.24 5 任务评分卡首次复跑（fast 子集）：1/4（2026-12-01）
+
+命令：`evals/scorecard-5-fast.json`（defect / medium / 跨层 / 陌生仓库；transfer 未跑，保留 3.22 历史证据）。
+配置：`PCT_MODEL_CODER=deepseek-flash`、120 calls、15 分钟、cap 3。
+
+| 任务 | run | 结果 | cost | 失败点 |
+| :--- | :--- | :--- | ---: | :--- |
+| coinwise-account-balance-update | `20261201-091754-d4a96d` | fail `COMPILE_ERROR` | 1.9301 | 自写 bootstrap 测试过度约束，24 次编辑未收敛 |
+| coinwise-report-freshness | `20261201-093400-7b025c` | fail `COMPILE_ERROR` | 0.7463 | 计划把 `verify` 拆成 token 数组，自检只跑了 `env` |
+| coinwise-import-consistency | `20261201-093655-3212bd` | fail `COMPILE_ERROR` | 2.0695 | 同类：自写 bootstrap 测试未收敛 |
+| humanize-naturalsize-rollover | `20261201-095310-3cbfae` | pass | 0.7065 | 16 calls |
+
+合计 **5.4524 元**。历史 5/5（各自通过）无法在同一配置下一次复现。
+
+两个通用缺口：
+
+1. **verify token 化**：planner 输出 `["env", "JWT_SECRET=...", "-m", "pytest", ...]`；runtime 只取 `[0]` 当自检，`env` 恒真。已修：plan guard 拒绝纯 `KEY=VALUE`、`-flag`、`env` 条目（D100）。
+2. **bootstrap 过度约束**：defect/跨层的 bootstrap 测试自己加了「切换账户」等任务没要求的场景，coder 一直追错测试。已加 planner 规则：bootstrap 只断言任务明确行为（D100）。
+
+这不是已证明的 harness 回归（defect/跨层的自检跑的是真实套件），但暴露稳定性问题：评分卡当前不能宣称 5/5。

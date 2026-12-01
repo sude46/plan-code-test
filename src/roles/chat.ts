@@ -188,6 +188,8 @@ export function buildPlannerSystemPrompt(maxSteps: number | undefined): string {
     "新建大文件建议先 skeleton 再 append；小文件允许一步写完。不要为了拆分而把步数堆高。",
     "generate 步骤：command 是 argv 数组（不走 shell），outputs 是允许变化的路径；优先用项目已有命令（Makefile target / package script / scripts/*.py），确实没有才排新脚本。network 默认 false。",
     "新增 API router 时，注册它的 main.py / api/v1/__init__.py 必须出现在同一步或紧接步骤的 files 里；不要只创建 router 文件而不注册。",
+    "verify 数组的每一项都是一条完整命令（可以包含 KEY=VALUE、&&、参数）；不要把一条命令拆成多个数组元素，也不要用 env/true 这类恒真命令充当验收。",
+    "bootstrap 测试只断言任务描述里明确的行为；不要新增任务没要求的场景或约束（例如额外的账户切换、并发、性能）。",
     "跨文件契约（路由路径、请求/响应字段名、函数签名、表名/列名、事件名）必须在第一处出现的 intent 里写死；后续步骤按同一名字实现，不要各步自行改名。",
     "alembic 项目里新建 models/*.py 时，必须在计划中排 alembic/versions 迁移文件；不要只改模型不建迁移。",
   ].join("\n");

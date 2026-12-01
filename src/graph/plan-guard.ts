@@ -45,6 +45,8 @@ const MAIN_FILE = /(?:^|\/)main\.py$/u;
 const ALEMBIC_PROJECT = /(?:^|\/)alembic\.ini$|(?:^|\/)alembic\/versions\//u;
 const ALEMBIC_MIGRATION = /(?:^|\/)alembic\/versions\/[^/]+\.py$/u;
 const NEW_SQL_MODEL = /(?:^|\/)models\/[^/]+\.py$/u;
+/** 纯 KEY=VALUE（没有空格），是“命令被拆成 token”的特征。 */
+const PURE_ENV_ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=\S*$/u;
 
 /**
  * FastAPI 常见缺口：新建了 api/v1/xxx.py router，却没有把 main.py 放进计划。
@@ -114,6 +116,9 @@ export function validateStepFiles(
   inventory: readonly string[],
   testFiles: readonly string[],
 ): PlanFileCheck {
+  const verifyCheck = validateStepVerify(step);
+  if (!verifyCheck.ok) return verifyCheck;
+
   const available = new Set(inventory);
 
   if (step.kind === "feature" || step.kind === "verify") {
@@ -145,6 +150,20 @@ export function validateStepFiles(
     return { ok: true };
   }
 
+  return { ok: true };
+}
+
+/**
+ * verify 的每一项必须是一条完整命令。planner 偶尔会把一条命令拆成 token 数组
+ * （["env", "JWT_SECRET=...", "-m", "pytest", ...]），runtime 只取第一项自检，
+ * 等于用一个恒真命令冒充验收。这类计划在执行前直接拒绝。
+ */
+function validateStepVerify(step: PlanStep): PlanFileCheck {
+  for (const entry of step.verify ?? []) {
+    if (entry === "env" || PURE_ENV_ASSIGNMENT.test(entry) || entry.startsWith("-")) {
+      return deny(`verify 必须是完整命令，检测到被拆成 token：${entry}`);
+    }
+  }
   return { ok: true };
 }
 

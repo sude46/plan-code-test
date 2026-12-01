@@ -13,6 +13,7 @@ node src/cli.ts replay <runId>
 node src/cli.ts report <runId>
 node src/cli.ts list
 node src/cli.ts eval [--task <id>] [--resume <runId>]
+node src/cli.ts eval --tasks evals/scorecard-5.json   # 5 任务评分卡
 ```
 
 ## 设计文档
@@ -22,6 +23,7 @@ node src/cli.ts eval [--task <id>] [--resume <runId>]
 - `docs/03-decisions.md` 实现决策
 - `docs/03-eval.md` 评测与结果
 - `docs/05-scorecard.md` 当前成绩单与下一步
+- `docs/06-scorecard-5.md` 5 任务评分卡（执行定义）
 - `docs/99-failure-case.md` 真实失败案例
 
 ## 环境
@@ -33,5 +35,6 @@ Node 24（本机在 `~/.local/node/24`），密钥走 `DEEPSEEK_API_KEY` 或 `ap
 已通过：T2、creator-dm、coinwise summary、T3（contract/stranger/B0）、coinwise defect/medium/cross-layer、coinwise transfer、humanize 陌生仓库、T4/T5。
 transfer run `20261201-083510-9b1ab6`：8/8 步、隐藏断言 55 passed；按结构认定跨模块（D97），不凑 9 文件。
 陌生仓库：humanize run `20261201-091155-f1eae9` pass，709 passed（小型纯 Python 库，不外推大仓库/模糊需求）。
+5 任务评分卡：2026-12-01 fast 子集复跑 **1/4**，稳定性未达标（历史 5/5 无法同配置复现）。
 
-代码：`257 tests pass`，`tsc exit 0`。
+代码：`258 tests pass`，`tsc exit 0`。

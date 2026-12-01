@@ -66,3 +66,5 @@ cp evals/<task>/hidden.py <repo>/tests/...
 - self-check 只截 pytest tail 会漏掉 `assert`，应抽取 `FAILURES` 段（D79）。
 - pytest exit 4 / setup 错误不能当成有效红（D68/D70）。
 - `_version.py` 这类被 gitignore 的生成文件不会进入 clone；用 `setup` 补（D99），否则 agent 会为环境缺口多改无关文件。
+- `verify` 数组的每一项必须是完整命令；`[env, KEY=VALUE, -m, pytest]` 这种 token 数组会让自检只跑 `env`（D100）。
+- bootstrap 测试只能断言任务明确行为；过度约束（额外场景/并发/性能）会让 coder 追一个错测试（D100）。

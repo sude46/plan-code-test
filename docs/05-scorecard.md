@@ -1,6 +1,7 @@
 # 成绩单（2026-12-01）
 
 > 只记录真实 run。`pass` 以隐藏测试/验收命令为准；失败与无效实验分开写。
+> 5 任务评分卡的可执行定义见 `docs/06-scorecard-5.md`（`evals/scorecard-5.json`）。
 
 ## 1. 已通过
 
@@ -80,6 +81,7 @@
 
 ## 5. 已知局限
 
+- **评分卡稳定性未达标**：2026-12-01 fast 子集复跑 1/4，历史 5/5 无法同配置复现（详见 `docs/06-scorecard-5.md` §4.1）
 - 陌生仓库只验证了 1 个小型纯 Python 库（humanize）；未覆盖大仓库、复杂依赖、Go/Rust/前端
 - 长任务：resume 已实现，但还没有一次真实的“预算中断 → 续跑成功”run
 - 401/403 等认证错误仍无独立失败码
@@ -136,7 +138,7 @@ node src/cli.ts eval \
 ## 8. 当前代码
 
 ```
-257 tests pass
+258 tests pass
 tsc exit 0
-commit 8e9cf5a + 文档更新
+commit b38a432 + 本批评分卡与修复
 ```
