@@ -150,3 +150,16 @@ node src/cli.ts eval --tasks evals/scorecard-5.json --task coinwise-account-bala
 | transfer | `20261201-120627-404036` | fail（6/8；fresh+resume 累计 10.3923） | 10.3923 |
 
 transfer 历史 pass `20261201-083510-9b1ab6`（4.5165）在更早的 commit 上；当前 commit 未复现。真实阻塞是 repository 使用 `session.query`（async session 无此方法）→ 500，coder 只改 service。停止重跑。
+
+### 4.5 正式 fast suite：4/4（2026-12-01，当前 commit）
+
+| 任务 | run | 结果 | cost |
+| :--- | :--- | :--- | ---: |
+| defect | `20261201-125831-b6f1c5` | pass | 0.3158 |
+| medium | `20261201-130351-a11f61` | pass | 0.5512 |
+| 跨层 | `20261201-131028-5df00c` | pass | 0.4552 |
+| 陌生仓库 | `20261201-131451-5ee22b` | pass | 0.3487 |
+
+- 合计 **1.6709 元**；全部 attempts=1、replans=0、无 retry
+- 这是同 commit、同配置的正式 4/4；4.3 的单次结果已被这次取代
+- 5 任务仍为 4/5：transfer 当前 commit fail（6/8，async ORM 误用）；历史 pass 见 3.22

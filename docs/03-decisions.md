@@ -797,3 +797,10 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - 修复：plan 校验用当前 inventory（d464f1f）；禁止用 needMoreInfo 表达代码/测试失败；self-check observation 抽取异常行；提示 async SQLAlchemy 用 select/execute。
 - 5 任务当前 4/5；transfer 保留历史 pass（3.22），不再重跑。
 - 261 tests pass、tsc clean。
+
+## D107. 正式 fast 评分卡 4/4（当前 commit）
+
+- `scorecard-5-fast.json` 一次性 run：defect / medium / 跨层 / 陌生仓库全部 pass，合计 1.6709 元。
+- 全部 attempts=1、replans=0、无 retry；说明 D101–D106 的通用修复没有引入回归。
+- 5 任务仍是 4/5：transfer 在当前 commit 未通过（6/8，async ORM 误用），历史 pass 保留在 3.22。
+- 261 tests pass、tsc clean。

@@ -814,3 +814,19 @@ resume: +99 calls, +4.5242 元, 仍 COMPILE_ERROR
 - self-check observation 先抽取异常行（如 `AttributeError/Unhandled exception`），再放 FAILURES 段
 
 5 任务当前状态：**4/5**（defect / medium / 跨层 / 陌生仓库 pass，transfer 当前 fail；transfer 历史 pass 见 3.22）。停止重跑。
+
+### 3.30 正式 fast 评分卡：4/4（2026-12-01，当前 commit）
+
+命令：`node src/cli.ts eval --tasks evals/scorecard-5-fast.json`（flash coder，120 calls，15 分钟，cap 3）。
+
+| 任务 | run | 结果 | calls | 时间 | cost |
+| :--- | :--- | :--- | ---: | ---: | ---: |
+| defect | `20261201-125831-b6f1c5` | pass | 21 | 4.0 分钟 | 0.3158 |
+| medium | `20261201-130351-a11f61` | pass | 35 | 5.3 分钟 | 0.5512 |
+| 跨层 | `20261201-131028-5df00c` | pass | 37 | 3.8 分钟 | 0.4552 |
+| 陌生仓库 | `20261201-131451-5ee22b` | pass | 17 | 1.6 分钟 | 0.3487 |
+
+- **4/4，合计 1.6709 元**
+- 全部 `attempts=1`、`replans=0`、无 retry
+- 同一 commit、同一配置的一次性 suite run；这是目前最干净的 4 项结果
+- transfer 仍未在当前 commit 通过：5 任务 **4/5**（历史 pass 见 3.22）

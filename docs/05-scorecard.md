@@ -81,7 +81,8 @@
 
 ## 5. 已知局限
 
-- **5 任务 4/5**：defect / medium / 跨层 / 陌生仓库 pass；transfer 当前 commit fail（6/8，async ORM 误用）。详见 `docs/06-scorecard-5.md` §4.3–4.4
+- **fast 评分卡 4/4（正式 suite）**：defect / medium / 跨层 / 陌生仓库全部 pass，合计 1.6709 元（§4.5）
+- **5 任务 4/5**：transfer 当前 commit fail（6/8，async ORM 误用）；历史 pass 保留在 3.22
 - 跨层关键修复是加密字段不能用重新加密的值做等值比较；resume 机制已验证
 - 陌生仓库只验证了 1 个小型纯 Python 库（humanize）；未覆盖大仓库、复杂依赖、Go/Rust/前端
 - 长任务：resume 机制已验证（复用前 4 步、累计成本正确），但还没有一次“中断后续跑最终通过”的 run
@@ -141,5 +142,5 @@ node src/cli.ts eval \
 ```
 261 tests pass
 tsc exit 0
-commit d464f1f + 本批评分卡与修复
+commit 90c885e + 正式 fast suite 4/4
 ```
