@@ -506,3 +506,10 @@ cost 0.9183
 - 9 文件、422 行；总 13.567 元、167 calls、34 分钟。
 - 关键：checkpoint/resume 保住了前 7 步；step-8 一次改对。
 - 这不是“轻松通过”：需要 resume、成本 13.57；fast 4 项仍未在同一 commit 复跑。
+
+## fast suite 3/4：reviewer 误报导致 medium 超调用（2026-12-01）
+
+- run `20261201-161852-88969d`：120/120 calls、2.1967 元、13.9 分钟。
+- reviewer 对 bootstrap 测试报 3 条 issues：状态码 201/200、字段名 total_income/total_expense、PUT 部分更新。
+- 这些是项目现有 API/测试惯例，不是额外行为；强制重写 bootstrap 后 feature 步反复 COMPILE_ERROR，撞调用上限。
+- 修复：reviewer 只报行为/场景层面的过度约束；实现惯例不报；不确定不报。

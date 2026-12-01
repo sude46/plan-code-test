@@ -189,3 +189,9 @@ transfer 历史 pass `20261201-083510-9b1ab6`（4.5165）在更早的 commit 上
 - run `20261201-153019-17951c`：fresh 7/8（10.22 元）→ resume step-8（+3.35）→ 8/8、隐藏断言通过。
 - 9 文件、422 行；总 13.567 元、167 calls、34 分钟。
 - fast 4 项上次跑在 `920c8d2`；严格同 commit 的 5/5 仍需一次 fast suite 复跑。
+
+### 4.10 fast suite 复跑：3/4（reviewer 误报）
+
+- 2026-12-01 16:12–16:42（高峰）：defect/cross/humanize pass，medium fail；合计 5.4617 元。
+- medium `20261201-161852-88969d`：120/120 calls；reviewer 误报状态码/字段名/PUT，强制重写 bootstrap。
+- 已修 reviewer 策略；medium 待复跑。transfer 已通过。

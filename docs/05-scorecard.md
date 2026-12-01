@@ -82,7 +82,7 @@
 
 ## 5. 已知局限
 
-- **fast 评分卡 4/4（正式 suite）**：defect / medium / 跨层 / 陌生仓库全部 pass，合计 1.6709 元（§4.5）
+- **fast 评分卡**：最好 4/4（1.6709 元）；最近一次 3/4（medium 因 reviewer 误报超调用，已修策略）
 - **5 任务 4/5**：transfer 当前 commit fail（6/8，async ORM 误用）；历史 pass 保留在 3.22
 - 跨层关键修复是加密字段不能用重新加密的值做等值比较；resume 机制已验证
 - 陌生仓库只验证了 1 个小型纯 Python 库（humanize）；未覆盖大仓库、复杂依赖、Go/Rust/前端

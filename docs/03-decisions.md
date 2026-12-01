@@ -916,3 +916,11 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - 结论：transfer 在当前代码上可以通过，但需要 resume，且成本高（13.57）。
 - fast 4 项上次跑在 `920c8d2`；严格同 commit 的 5/5 还需一次 fast suite。
 - 269 tests pass、tsc clean。
+
+## D119. fast suite 3/4；reviewer 误报修复
+
+- 高峰价 fast suite `2026-12-01 16:12–16:42`：defect/cross/humanize pass，medium fail；合计 5.4617 元。
+- medium `20261201-161852-88969d`：120/120 calls、2.1967 元；根因是 reviewer 把状态码/字段名/PUT 部分更新判成过度约束，强制重写 bootstrap，feature 步随后连续 COMPILE_ERROR。
+- 修复 reviewer prompt：只报行为/场景层面的额外约束；不报状态码、字段名、HTTP 方法、响应格式等实现惯例；不确定不报。
+- 269 tests pass、tsc clean。
+- 当前 5 任务：transfer 已通过（fresh+resume）；fast 3/4（medium 待复跑）。

@@ -895,3 +895,24 @@ pass, 8/8 步, 167 calls, 34.0 分钟, 13.567 元（fresh 10.22 + resume 3.35）
 - 这是当前代码上 transfer 第一次通过
 
 注意：fast 的 4 项（defect/medium/跨层/humanize）是在 `920c8d2` 上跑的；严格同 commit 的 5/5 还需一次 fast suite 复跑。
+
+### 3.35 fast suite 复跑：3/4，reviewer 误报导致 medium 超调用（2026-12-01）
+
+时间：16:12–16:42（高峰价）。
+
+| 任务 | run | 结果 | calls | cost |
+| :--- | :--- | :--- | ---: | ---: |
+| defect | `20261201-161213-10c8ea` | pass | 20 | 0.7456 |
+| medium | `20261201-161852-88969d` | fail `BUDGET_EXHAUSTED` | 120/120 | 2.1967 |
+| 跨层 | `20261201-163321-6e9b05` | pass | 64 | 1.6429 |
+| 陌生仓库 | `20261201-164226-e2fd1f` | pass | 24 | 0.8765 |
+
+合计 **5.4617 元**，3/4。
+
+medium 失败原因：
+
+- `test_review` 把 bootstrap 测试的 `201/200`、`total_income/total_expense`、`PUT 部分更新` 判成“任务没要求”，返回 3 条 issues。
+- 触发 bootstrap 重写后，feature 步连续 `COMPILE_ERROR`，最终撞 120 次模型调用上限；钱只花了 2.20。
+- 这些是项目现有 API/测试惯例，不是额外行为 → reviewer 误报。
+
+修复：reviewer 只报**行为/场景层面**的过度约束；状态码、字段名、HTTP 方法、响应格式等实现惯例不报；不确定不报。
