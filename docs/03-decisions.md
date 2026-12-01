@@ -778,3 +778,12 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - 结论：跨层 dedup 在当前 flash coder + 这个 6 步计划下是能力边界；按约定停止重跑，不再为它单独烧钱。
 - 未验证项：D103 的 planner 规则（repository/api 同步）在 fresh run 上是否有效——resume 不经过 planner，所以这次没测到。
 - 259 tests pass、tsc clean。
+
+## D105. 跨层 fresh run 通过；加密字段规则是关键
+
+- fresh run `20261201-115651-7b9a98`：pass，47 calls、5.8 分钟、0.5459 元；0 retry。
+- 计划 5 步：bootstrap → repository → service → API → verify；planner 仍然拆成 3 个 feature 步，但每步的文件都实现了对应层。
+- 关键修复是 D104 之后加的通用规则：加密字段（随机 IV）不能重新加密后做等值比较；正确做法是按稳定字段缩小范围，再解密比较明文。agent 的 `find_by_import_fingerprint` 正是这么做的。
+- 跨层不再是能力边界：新 prompt 下 fresh run 可以完成；但只验证了一次，仍有方差。
+- fast 子集（defect/medium/跨层/陌生仓库）现在 4/4；transfer 仍是历史证据。
+- 259 tests pass、tsc clean。

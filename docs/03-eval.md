@@ -775,3 +775,19 @@ run 20261201-103441-1c15af  pass  17 calls  2.2 分钟  0.6545 元
 - 新规则生效：coder 在 seq 477 调用了 authorize，接受 `services/import_export.py`、`repositories/transaction.py`、`services/transaction.py`。
 - 但之后 32 次编辑仍然全部落在 `api/v1/import_export.py`，没有真正修改 repository；最后 3 个 bootstrap 测试全部失败。
 - 结论：授权提示解决了“敢不敢改前一步文件”，但没有解决“能不能定位并改对”；跨层 dedup 在 flash + 当前计划下记为能力边界，停止重跑。
+
+### 3.28 跨层 fresh run 通过：加密字段规则生效（2026-12-01）
+
+```
+run 20261201-115651-7b9a98  pass  47 calls  5.8 分钟  0.5459 元
+```
+
+- 5 步：bootstrap（redGreen=1）→ repository → service → API → verify
+- 0 retry / 0 replan / 0 schema_violation
+- 改动 4 个文件（3 生产 + 1 测试）：`repositories/transaction.py`、`services/import_export.py`、`api/v1/import_export.py`、自写 bootstrap 测试
+- 去重实现：`find_by_import_fingerprint` 先按 `user/account/type/amount/date` 缩小范围，再**解密后在内存中比较明文 remark**；注释明确写了“随机 IV 加密无法直接等值比较”
+- 隐藏断言通过
+
+**fast 子集现在 4/4**（defect / medium / 跨层 / 陌生仓库，均在同一 commit 的修复后复跑）。
+
+跨层累计成本（含两次失败 + 两次 resume + 本次 fresh）：约 5.1539 元；本次通过只用 0.5459。

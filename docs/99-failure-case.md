@@ -470,3 +470,10 @@ cost 0.9183
 - coder 接受 D103 提示，authorize 了 `services/import_export.py`、`repositories/transaction.py`、`services/transaction.py`。
 - 但后续 32 次编辑全部落在 `api/v1/import_export.py`，repository 始终没改；最后 3 个 bootstrap 测试全部失败。
 - 说明“允许改前一步文件”不等于“能定位前一步的错误”。跨层 dedup 在当前 flash + 6 步计划下记为能力边界，停止重跑。
+
+## 跨层 fresh run 通过（2026-12-01）
+
+- run `20261201-115651-7b9a98`：pass，47 calls、5.8 分钟、0.5459 元；0 retry。
+- 前几次失败的关键根因是去重查询拿“重新加密后的密文”和库里的密文比较；项目加密是随机 IV，永远不相等。
+- 加入通用规则后，agent 实现为 `find_by_import_fingerprint`：稳定字段缩小 + 解密后比较明文，fresh run 一次通过。
+- 结论更新：跨层 dedup 不是能力边界；之前判为边界的两次 resume 是旧 prompt / 旧实现的产物。

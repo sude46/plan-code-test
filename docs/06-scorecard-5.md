@@ -122,4 +122,18 @@ node src/cli.ts eval --tasks evals/scorecard-5.json --task coinwise-account-bala
 - 跨层不是测试错：历史正确修复能过 agent 的 3 个 bootstrap 测试；是实现错，且错误在 step-4 的 repository，step-5 的 coder 没有 authorize 去改。
 - **resume 首次真实验证成功**：同一 runId、从 step-5 继续、不重做前 4 步、累计成本正确。
 - 已加规划/授权提示（D103）。第二次 resume 中 authorize 生效（获准改 repository/services），但 32 次编辑仍只改 `import_export.py`，3 个 bootstrap 测试全失败；跨层记为当前能力边界，停止重跑。
-- **3/4 是当前同 commit 的最好结果**；transfer 仍是历史证据。
+- 跨层已在 fresh run（`20261201-115651-7b9a98`，0.5459）中通过，原因是加密字段规则生效；**fast 子集现在 4/4**。
+- transfer 仍是历史证据，未参与这轮 fast 复跑。
+
+### 4.3 fast 子集 4/4（2026-12-01，修复后）
+
+| 任务 | run | 结果 | cost |
+| :--- | :--- | :--- | ---: |
+| defect | `20261201-103845-7b7cfc` | pass | 0.6728 |
+| medium | `20261201-104454-5df8e0` | pass | 0.5281 |
+| 跨层 | `20261201-115651-7b9a98` | pass | 0.5459 |
+| 陌生仓库 | `20261201-103441-1c15af` | pass | 0.6545 |
+
+四道通过合计约 **2.4013 元**（不含之前的失败尝试）。跨层含失败/resume 的累计成本约 5.1539 元。
+
+这是当前同 commit、同配置（flash coder / 120–150 calls）下的最好结果。它只证明这 4 道题能通过，不等于任意跨层任务都稳。transfer 仍是历史证据（3.22），未参与这轮 fast 复跑。
