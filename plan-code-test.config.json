@@ -27,10 +27,10 @@
     "maxSteps": 8,
     "timeoutMs": 600000
   },
+  "runsDir": "runs",
+  "selfCheck": true,
   "verify": {
     "command": "npm test",
     "timeoutMs": 120000
-  },
-  "runsDir": "runs",
-  "selfCheck": true
+  }
 }
