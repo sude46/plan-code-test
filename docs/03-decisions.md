@@ -933,3 +933,13 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - 修复：`clipOutput` 保留头 1500 + 尾 1500；`selectFailureSection` 支持 `= ERRORS =` / `ERROR collecting`。
 - 271 tests pass、tsc clean。
 - 当前 5 任务：transfer pass；fast 3/4（medium 待复跑）。
+
+## D121. fast suite 3/4：medium 修复生效；跨层缺隐藏语义
+
+- 第三次 fast suite `2026-12-01 18:26–19:00`：defect/medium/humanize pass，跨层 hidden fail；合计 2.1309 元。
+- medium 通过，验证了 D120 的输出头尾修复：coder 能看到 import/collection 错误。
+- 跨层 `20261201-184052-e8e8a0`：agent 自测 pass，隐藏 `test_repeated_import_is_idempotent` 失败（重复导入后 total 4，期望 2）。
+- 根因：bootstrap 测试没有覆盖任务明确要求的“重复导入不重复记账”；reviewer 只查过度约束，不查需求覆盖。
+- 当前 5 任务：transfer pass；fast 3/4。strict 同 commit 5/5 仍未达成。
+- 下一步（离线）：reviewer 增加“任务显式要求 → 测试覆盖”检查。
+- 271 tests pass、tsc clean。

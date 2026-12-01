@@ -935,3 +935,21 @@ medium 失败原因：
 - 根因：`runCommandTool` 的 output 只保留**最后 2000 字符**，collection/import 错误在头部，被 warnings 挤掉；coder 与 debugger 都看不到真正的错误
 - 修复：output 改为**头 1500 + 尾 1500**；`selectFailureSection` 增加 `= ERRORS =` / `ERROR collecting` 标记
 - 271 tests pass、tsc clean
+
+### 3.37 fast suite 第三次：3/4，跨层隐藏断言失败（2026-12-01）
+
+时间：18:26–19:00（空闲价）。
+
+| 任务 | run | 结果 | calls | cost |
+| :--- | :--- | :--- | ---: | ---: |
+| defect | `20261201-182606-adaac8` | pass | 28 | 0.5901 |
+| medium | `20261201-183439-8b0677` | **pass** | 17 | 0.2989 |
+| 跨层 | `20261201-184052-e8e8a0` | agent pass，**hidden fail** | 65 | 0.7760 |
+| 陌生仓库 | `20261201-185143-64496f` | pass | 22 | 0.4659 |
+
+合计 **2.1309 元**，3/4。
+
+- medium 通过：输出头尾保留修复生效（之前看不到 import/collection 错误）
+- 跨层：agent 自测通过，但隐藏断言 `test_repeated_import_is_idempotent` 失败：重复导入后交易总数 4，期望 2
+- agent 自己写的 bootstrap 测试没有覆盖“重复导入同一文件不重复记账”这一条；test_review 只查过度约束，不查需求覆盖
+- 不是 harness 问题：隐藏断言正确，agent 实现缺 dedup

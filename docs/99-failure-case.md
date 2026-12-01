@@ -520,3 +520,9 @@ cost 0.9183
 - 自检 `failures` 为空，`output` 尾部全是 pytest warnings；真正的 import/collection 错误在头部，被 `tail(2000)` 截掉。
 - coder 与 debugger 都只能看到警告，无法定位；连续两次 attempt 失败。
 - 修复：输出改为头尾各保留 1500；增加 ERRORS 段解析。
+
+## 跨层隐藏断言失败：重复导入未去重（2026-12-01）
+
+- run `20261201-184052-e8e8a0`：agent 自测 pass，hidden fail；`test_repeated_import_is_idempotent` 断言 total=2，实际 4。
+- agent 的 bootstrap 测试没有覆盖“重复导入同一文件不重复记账”；它测了单次导入余额/月报。
+- test_review 只查过度约束，不查需求覆盖；这是当前审查的盲区。

@@ -201,3 +201,9 @@ transfer 历史 pass `20261201-083510-9b1ab6`（4.5165）在更早的 commit 上
 - 2026-12-01 17:39–18:08：defect/cross/humanize pass，medium fail COMPILE_ERROR；合计 3.5839 元。
 - reviewer 误报已修；真正原因是 `runCommandTool` 只保留输出尾部，pytest warnings 挤掉了 import/collection 错误。
 - 已修：头尾各 1500 + ERRORS 段解析；medium 待复跑。
+
+### 4.12 fast suite 第三次：3/4（跨层 hidden fail）
+
+- 2026-12-01 18:26–19:00：defect/medium/humanize pass，跨层 agent pass 但 hidden fail；合计 2.1309 元。
+- medium 通过，验证输出头尾修复；跨层缺“重复导入去重”的隐藏语义，bootstrap 测试未覆盖。
+- transfer 已通过；strict 同 commit 5/5 仍未达成。
