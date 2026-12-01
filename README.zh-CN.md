@@ -208,4 +208,4 @@ runs/          gitignore 的运行产物
 
 ## License
 
-还没有选定 License。在加入 `LICENSE` 文件之前，请勿复用代码；如需 MIT / Apache-2.0，请开 issue 确认。
+MIT © sude46，见 [LICENSE](LICENSE)。

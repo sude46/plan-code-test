@@ -209,4 +209,4 @@ runs/          gitignored run artifacts
 
 ## License
 
-No license has been chosen yet. Until a `LICENSE` file is added, do not reuse the code. Open an issue if you need a specific license (MIT / Apache-2.0).
+MIT © sude46. See [LICENSE](LICENSE).

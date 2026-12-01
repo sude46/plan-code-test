@@ -1008,3 +1008,10 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - 配置优先级修正：默认值 < 项目配置 < 仓库配置 < local < 环境变量 < CLI。目标仓库的 `.pct.json` 不再被工具自带项目配置覆盖；仓库配置仍不能设置模型/密钥。
 - 清理临时文件；280 tests pass、tsc clean。
 - 开源还差 LICENSE：未擅自选择，等确认 MIT / Apache-2.0。
+
+## D129. 开源许可与 CI
+
+- 人确认使用 **MIT**；新增 `LICENSE`（Copyright 2026 sude46），`package.json` 增加 `"license": "MIT"`。
+- README 英/中的 License 段改为 MIT + LICENSE 链接。
+- 新增 `.github/workflows/ci.yml`：Node 24 + `npm ci` + `npm test` + `npx tsc --noEmit`。
+- 280 tests pass、tsc clean；tag `v0.1.0`。
