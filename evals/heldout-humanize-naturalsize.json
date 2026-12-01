@@ -13,6 +13,12 @@
         ".pytest_cache",
         ".ruff_cache"
       ],
+      "setup": [
+        {
+          "from": "evals/humanize/_version.py",
+          "to": "src/humanize/_version.py"
+        }
+      ],
       "hidden": [
         {
           "from": "evals/humanize/test_naturalsize_hidden.py",
