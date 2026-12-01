@@ -57,6 +57,39 @@ test("plan_guard：新增 api/v1 router 必须包含 main.py 注册步骤", () =
   assert.deepEqual(validatePlanFiles(registered, inventory, []), { ok: true });
 });
 
+test("plan_guard：alembic 仓库新增 models/*.py 必须包含迁移", () => {
+  const inventory = [
+    "backend/alembic.ini",
+    "backend/alembic/versions/0001_init.py",
+    "backend/models/user.py",
+  ];
+  const noMigration = {
+    steps: [step("feature", ["backend/models/transfer.py"])],
+  };
+  const missing = validatePlanFiles(noMigration, inventory, []);
+  assert.equal(missing.ok, false);
+  assert.match(missing.ok ? "" : missing.reason, /迁移|alembic/u);
+
+  const withMigration = {
+    steps: [
+      step("feature", ["backend/models/transfer.py"]),
+      step("feature", ["backend/alembic/versions/0002_transfer.py"]),
+    ],
+  };
+  assert.deepEqual(validatePlanFiles(withMigration, inventory, []), { ok: true });
+
+  // 没有 alembic 的仓库不触发这条规则。
+  const noAlembicInventory = ["backend/models/user.py", "backend/app.py"];
+  assert.deepEqual(
+    validatePlanFiles(
+      { steps: [step("feature", ["backend/models/transfer.py"])] },
+      noAlembicInventory,
+      [],
+    ),
+    { ok: true },
+  );
+});
+
 test("plan_guard：feature 不允许父目录都不存在的新文件", () => {
   const check = validateStepFiles(step("feature", ["ghost/ghost.ts"]), INVENTORY, TESTS);
   assert.equal(check.ok, false);

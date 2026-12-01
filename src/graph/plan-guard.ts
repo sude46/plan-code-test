@@ -27,6 +27,9 @@ export function validatePlanFiles(
   const routerCheck = validateRouterRegistration(plan, inventory);
   if (!routerCheck.ok) return routerCheck;
 
+  const migrationCheck = validateModelMigration(plan, inventory);
+  if (!migrationCheck.ok) return migrationCheck;
+
   for (const step of plan.steps) {
     const check = validateStepFiles(step, inventory, testFiles);
     if (!check.ok) {
@@ -39,6 +42,9 @@ export function validatePlanFiles(
 const API_V1_ROUTER = /(?:^|\/)api\/v1\/[^/]+\.py$/u;
 const API_V1_INIT = /(?:^|\/)api\/v1\/__init__\.py$/u;
 const MAIN_FILE = /(?:^|\/)main\.py$/u;
+const ALEMBIC_PROJECT = /(?:^|\/)alembic\.ini$|(?:^|\/)alembic\/versions\//u;
+const ALEMBIC_MIGRATION = /(?:^|\/)alembic\/versions\/[^/]+\.py$/u;
+const NEW_SQL_MODEL = /(?:^|\/)models\/[^/]+\.py$/u;
 
 /**
  * FastAPI 常见缺口：新建了 api/v1/xxx.py router，却没有把 main.py 放进计划。
@@ -67,6 +73,39 @@ function validateRouterRegistration(
     stepId: owner?.id ?? "plan",
     files: newRouters,
     reason: `新增 API router 必须在计划中包含 main.py 注册步骤：${newRouters.join(", ")}`,
+  };
+}
+
+/**
+ * Alembic 项目里新建 SQLAlchemy model 却没排迁移：模型与库表会长期不一致。
+ * 只对 `models/*.py` 的新文件生效；没有 alembic 的仓库不判断。
+ */
+function validateModelMigration(
+  plan: { steps: readonly PlanStep[] },
+  inventory: readonly string[],
+): PlanCheck {
+  if (!inventory.some((path) => ALEMBIC_PROJECT.test(path))) return { ok: true };
+  const newModels = plan.steps
+    .flatMap((step) => step.files)
+    .filter(
+      (path) =>
+        NEW_SQL_MODEL.test(path) &&
+        !path.endsWith("/__init__.py") &&
+        !inventory.includes(path),
+    );
+  if (newModels.length === 0) return { ok: true };
+  const hasMigration = plan.steps.some((step) =>
+    step.files.some((path) => ALEMBIC_MIGRATION.test(path)),
+  );
+  if (hasMigration) return { ok: true };
+  const owner = plan.steps.find((step) =>
+    step.files.some((path) => newModels.includes(path)),
+  );
+  return {
+    ok: false,
+    stepId: owner?.id ?? "plan",
+    files: newModels,
+    reason: `新增 model 必须在计划中包含 alembic 迁移：${newModels.join(", ")}`,
   };
 }
 
