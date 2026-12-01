@@ -824,9 +824,11 @@ async function codeNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
 
     // 只有最后一个 feature 才用目标测试做步内自检；中间 feature 依赖后续步骤，
     // 提前跑会必然失败。中间步骤退回 compile 等全局自检。
+    // 最终 feature 的自检必须用 harness 的验收命令：planner 可能写相对路径或
+    // 当前 PATH 里不存在的命令（例如 go test），不能让它覆盖真实验收。
     const hasSession = ctx.input.coder.session !== undefined;
     const stepCheck = step.kind === "feature" && !hasLaterFeature && hasSession
-      ? (step.verify?.[0] ?? ctx.verifyCommand)
+      ? ctx.verifyCommand
       : undefined;
     const baseCheck = stepCheck ?? ctx.input.config.limits.selfCheckCommand;
     const selfCheckCommand = baseCheck === undefined
