@@ -9,8 +9,10 @@ import { promisify } from "node:util";
 import {
   WorkspaceError,
   commitAll,
+  diffNameOnly,
   diffRange,
   diffSince,
+  diffStat,
   prepareWorkspace,
   resetHard,
   rootCommit,
@@ -50,7 +52,7 @@ async function withRepo(fn: (repo: string, root: string) => Promise<void>): Prom
   }
 }
 
-test("diffRange / rootCommit：导出基线与变化", async () => {
+test("diffRange / diffNameOnly / diffStat：导出基线与变化", async () => {
   await withRepo(async (repo) => {
     const baseline = await rootCommit(repo);
     await writeFile(join(repo, "src", "a.ts"), "export const a = 2;\n");
@@ -58,6 +60,8 @@ test("diffRange / rootCommit：导出基线与变化", async () => {
     const patch = await diffRange(repo, baseline);
     assert.match(patch, /export const a = 1/u);
     assert.match(patch, /export const a = 2/u);
+    assert.deepEqual(await diffNameOnly(repo, baseline), ["src/a.ts"]);
+    assert.match(await diffStat(repo, baseline), /src\/a\.ts/u);
   });
 });
 

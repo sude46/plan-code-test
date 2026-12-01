@@ -980,3 +980,11 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - `run` 使用仓库配置；`eval` 仍以任务定义里的 verify 为准（避免任务集被仓库配置悄悄改写）。
 - 测试：读取/非法字段/无文件/合并/项目配置覆盖仓库配置。
 - 272 tests pass、tsc clean。
+
+## D126. 产品壳：pct pr / task-file / PR 密钥脱敏
+
+- `pct pr <runId>`：输出 Markdown PR 文案：结果、成本、变更统计、验证命令、备注；resume 的 run 取最后一个 run_finished。
+- `pct run --task-file <path>`：从文件读任务，和 `--task` 二选一。
+- PR 文案中的验证命令做密钥脱敏（`*_SECRET/KEY/TOKEN/PASSWORD=...` → `***`），避免分享时带出凭证。
+- 新增 `src/log/redact.ts` + 单测；workspace 增加 diffNameOnly/diffStat。
+- 278 tests pass、tsc clean。

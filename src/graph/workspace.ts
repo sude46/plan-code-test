@@ -131,6 +131,21 @@ export async function diffRange(workPath: string, from: string, to = "HEAD"): Pr
   return result.stdout;
 }
 
+/** 变更文件名列表，用于 PR 文案。 */
+export async function diffNameOnly(workPath: string, from: string, to = "HEAD"): Promise<string[]> {
+  const result = await git(workPath, ["diff", "--name-only", `${from}..${to}`]);
+  return result.stdout
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line !== "");
+}
+
+/** 变更统计（git diff --stat），用于 PR 文案。 */
+export async function diffStat(workPath: string, from: string, to = "HEAD"): Promise<string> {
+  const result = await git(workPath, ["diff", "--stat", `${from}..${to}`]);
+  return result.stdout;
+}
+
 /** 工作副本的根提交；没有 checkpoint 的旧 run 用它当基线。 */
 export async function rootCommit(workPath: string): Promise<string> {
   const result = await git(workPath, ["rev-list", "--max-parents=0", "HEAD"]);

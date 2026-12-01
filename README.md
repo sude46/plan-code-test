@@ -7,11 +7,12 @@
 ```bash
 npm test                 # 单测（不需要 API key）
 npx tsc --noEmit         # 类型检查
-node src/cli.ts run --repo <path> --task "<描述>" [--mode isolated|branch] [--allow-unisolated]
+node src/cli.ts run --repo <path> --task "<描述>" [--task-file <path>] [--mode isolated|branch] [--allow-unisolated]
 node src/cli.ts resume <runId>           # 从 checkpoint 续跑失败的 run
 node src/cli.ts replay <runId>
 node src/cli.ts report <runId>
 node src/cli.ts patch <runId>            # 输出基线到当前的 unified diff
+node src/cli.ts pr <runId>               # 输出 PR 文案（含密钥脱敏）
 node src/cli.ts list
 node src/cli.ts eval [--task <id>] [--resume <runId>]
 node src/cli.ts eval --tasks evals/scorecard-5.json   # 5 任务评分卡
@@ -57,5 +58,5 @@ fast 评分卡（当前代码）：**4/4**，2.1393 元。
 陌生仓库：humanize（Python）、pflag（Go）均通过。
 严格“同一 commit 的 5/5”未重跑 transfer；详见 `docs/07-final-report.md`。
 
-代码：`277 tests pass`，`tsc exit 0`。
+代码：`278 tests pass`，`tsc exit 0`。
 新增 debugger（失败定位）、契约账本（provides/consumes）、re-bootstrap（错测试受控重写）、测试审查（含需求覆盖）、no-progress 早停；均已单测。

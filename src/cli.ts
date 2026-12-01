@@ -7,7 +7,7 @@
  *   report <runId>
  *   list
  */
-import { readdir } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { isAbsolute, join, resolve } from "node:path";
 
 import {
@@ -21,10 +21,11 @@ import { buildInventory } from "./context/inventory.ts";
 import { loadRepoConfig, repoConfigLayer } from "./context/repo-config.ts";
 import { detectVerifyCommand } from "./context/verify.ts";
 import { CheckpointError, readCheckpoint } from "./graph/checkpoint.ts";
-import { diffRange, rootCommit } from "./graph/workspace.ts";
+import { diffNameOnly, diffRange, diffStat, rootCommit } from "./graph/workspace.ts";
 import { runTask, type RunResult } from "./graph/orchestrator.ts";
 import { formatEvalTable, runEval } from "./graph/eval.ts";
 import { formatEvent, readEvents, type Event } from "./log/events.ts";
+import { redactSecrets } from "./log/redact.ts";
 import { createChatRoles } from "./roles/chat.ts";
 import { runSelfCheck } from "./roles/selfcheck.ts";
 import { createCommandTester } from "./roles/tester.ts";
@@ -80,6 +81,8 @@ async function main(argv: readonly string[]): Promise<number> {
       return commandReport(flags);
     case "patch":
       return commandPatch(flags);
+    case "pr":
+      return commandPr(flags);
     case "list":
       return commandList(flags);
     case "eval":
@@ -98,9 +101,24 @@ async function main(argv: readonly string[]): Promise<number> {
 
 async function commandRun(flags: Flags): Promise<number> {
   const repo = flags.values.get("repo");
-  const task = flags.values.get("task");
-  if (repo === undefined || task === undefined) {
-    console.error("run 需要 --repo <path> 与 --task \"<描述>\"");
+  const taskFile = flags.values.get("task-file");
+  let task = flags.values.get("task");
+  if (task !== undefined && taskFile !== undefined) {
+    console.error("--task 与 --task-file 只能给一个");
+    return 2;
+  }
+  if (task === undefined && taskFile !== undefined) {
+    try {
+      task = (await readFile(taskFile, "utf8")).trim();
+    } catch (error) {
+      console.error(
+        `读不到 task 文件：${taskFile}（${error instanceof Error ? error.message : String(error)}）`,
+      );
+      return 2;
+    }
+  }
+  if (repo === undefined || task === undefined || task === "") {
+    console.error('run 需要 --repo <path> 与 --task "<描述>"（或 --task-file <path>）');
     return 2;
   }
 
@@ -265,6 +283,87 @@ async function commandPatch(flags: Flags): Promise<number> {
     );
     return 2;
   }
+}
+
+async function commandPr(flags: Flags): Promise<number> {
+  const runId = flags.positionals[0];
+  if (runId === undefined) {
+    console.error("pr 需要 <runId>");
+    return 2;
+  }
+  const runsDir = flags.values.get("runs-dir") ?? "runs";
+  const runDir = join(runsDir, runId);
+  let events: Event[];
+  try {
+    events = await readEvents(join(runDir, "run.jsonl"));
+  } catch (error) {
+    console.error(
+      `读不到 run 日志：${join(runDir, "run.jsonl")}（${error instanceof Error ? error.message : String(error)}）`,
+    );
+    return 2;
+  }
+  const started = events.find((event) => event.type === "run_started");
+  const finished = events.filter((event) => event.type === "run_finished").at(-1);
+  let workPath = join(runDir, "work");
+  let baseline: string | undefined;
+  try {
+    const checkpoint = await readCheckpoint(runDir);
+    workPath = checkpoint.workPath;
+    baseline = checkpoint.baselineSha;
+  } catch {
+    // 旧 run 没有 checkpoint
+  }
+  let stat = "";
+  let files: string[] = [];
+  try {
+    const from = baseline ?? (await rootCommit(workPath));
+    stat = await diffStat(workPath, from);
+    files = await diffNameOnly(workPath, from);
+  } catch {
+    // 工作副本不存在时仍输出结果段
+  }
+
+  const task = String(started?.data.task ?? "").trim();
+  const firstLine = task.split("\n")[0] ?? "";
+  const title =
+    (firstLine.length > 72 ? `${firstLine.slice(0, 72)}…` : firstLine) || `run ${runId}`;
+  const usage = finished?.data.usage as
+    | { calls?: unknown; totalTokens?: unknown }
+    | undefined;
+  const cost = typeof finished?.data.costCNY === "number" ? finished.data.costCNY : undefined;
+  const tests = [...new Set(
+    events
+      .filter((event) => event.type === "test_run")
+      .map((event) => String(event.data.command ?? ""))
+      .filter((command) => command !== ""),
+  )];
+  const lines = [
+    `# ${title}`,
+    "",
+    "## 结果",
+    `- verdict: **${String(finished?.data.verdict ?? "?")}**`,
+    `- attempts: ${String(finished?.data.attempts ?? "?")} / replans: ${String(finished?.data.replans ?? "?")}`,
+    `- cost: ${cost === undefined ? "?" : cost.toFixed(4)} 元, calls: ${String(usage?.calls ?? "?")}`,
+    `- run: \`${runId}\``,
+    "",
+    "## 改动",
+    "",
+    files.length > 0 ? `变更 ${files.length} 个文件：` : "（没有已提交改动）",
+    stat.trim() === "" ? "" : "```\n" + stat.trim() + "\n```",
+    "",
+    "## 验证",
+    "",
+    ...(tests.length > 0
+      ? tests.map((command) => `- \`${redactSecrets(command)}\``)
+      : ["（没有测试记录）"]),
+    "",
+    "## 备注",
+    "",
+    `- terminated_reason: ${String(finished?.data.reason ?? "-")}`,
+    `- 导出补丁：\`pct patch ${runId}\``,
+  ];
+  console.log(lines.filter((line) => line !== undefined).join("\n"));
+  return 0;
 }
 
 async function commandReplay(flags: Flags): Promise<number> {
@@ -494,12 +593,13 @@ function printHelp(): void {
   console.log(
     [
       "用法：",
-      '  run    --repo <path> --task "<描述>" [--mode branch|isolated] [--dry-run] [--config <file>] [--model coder=<id>]',
+      '  run    --repo <path> --task "<描述>" [--task-file <path>] [--mode branch|isolated] [--dry-run] [--config <file>] [--model coder=<id>]',
       '         [--verify "<命令>"] [--api-key-file <path>] [--api-key-env <NAME>]',
       '  resume <runId>  [--config <file>] [--model coder=<id>] [--api-key-file <path>]',
       "  replay <runId>",
       "  report <runId>",
       "  patch  <runId>        # 输出基线到当前的 unified diff",
+      "  pr     <runId>        # 输出 PR 文案（Markdown）",
       "  list   [--runs-dir runs]",
       "  eval   [--tasks evals/tasks.json] [--config <file>] [--resume <runId>]",
     ].join("\n"),
