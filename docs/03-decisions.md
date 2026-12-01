@@ -769,3 +769,12 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - 修复：planner 要求同一原子功能的 repository/service/api 尽量同一步；coder 提示失败可能在前一步已提交文件，需要时用 authorize 修改。
 - 未重跑跨层；当前 fast 子集状态 3/4（defect/medium/humanize pass，跨层 fail）。
 - 259 tests pass、tsc clean。
+
+## D104. 跨层停止重跑：授权提示生效，但实现仍未收敛
+
+- 第二次 resume `20261201-105108-5c405d`：累计 4.6080 元、320 calls（本次 +1.3671、111 calls）。
+- D103 的 authorize 提示生效：coder 申请并获准修改 `services/import_export.py`、`repositories/transaction.py`、`services/transaction.py`。
+- 但 32 次编辑仍全部落在 `api/v1/import_export.py`；repository 从未被修改，最后 3 个 bootstrap 测试全失败。
+- 结论：跨层 dedup 在当前 flash coder + 这个 6 步计划下是能力边界；按约定停止重跑，不再为它单独烧钱。
+- 未验证项：D103 的 planner 规则（repository/api 同步）在 fresh run 上是否有效——resume 不经过 planner，所以这次没测到。
+- 259 tests pass、tsc clean。

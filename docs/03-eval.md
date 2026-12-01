@@ -768,3 +768,10 @@ run 20261201-103441-1c15af  pass  17 calls  2.2 分钟  0.6545 元
 - 续跑仍在 step-5 `COMPILE_ERROR`：失败用例是 agent 自己的 dedup 测试；把历史正确修复回放后，3 个 agent 测试全部通过 → **测试是对的，实现没做对**。
 - 原因：dedup 的关键代码在 step-4 的 `repositories/transaction.py`，但 step-4 作为非最终 feature 被跳过验收；step-5 的 coder 只被授权 `import_export.py`，27 次编辑都没用 authorize 去改 repository。
 - 修复（D103）：planner 要求同一原子功能的 repository/service/api 尽量同步；coder 提示失败可能在前一步已提交文件，需要时 authorize 修改。
+
+补充：第二次 resume（验证 D103 的 authorize 提示）
+
+- 同一 run `20261201-105108-5c405d`，从 step-5 再续一次；累计成本 4.6080、320 calls（本次 +1.3671、111 calls）。
+- 新规则生效：coder 在 seq 477 调用了 authorize，接受 `services/import_export.py`、`repositories/transaction.py`、`services/transaction.py`。
+- 但之后 32 次编辑仍然全部落在 `api/v1/import_export.py`，没有真正修改 repository；最后 3 个 bootstrap 测试全部失败。
+- 结论：授权提示解决了“敢不敢改前一步文件”，但没有解决“能不能定位并改对”；跨层 dedup 在 flash + 当前计划下记为能力边界，停止重跑。

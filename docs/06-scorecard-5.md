@@ -121,4 +121,5 @@ node src/cli.ts eval --tasks evals/scorecard-5.json --task coinwise-account-bala
 - defect/medium 的修复生效；测试设计问题没有再次出现。
 - 跨层不是测试错：历史正确修复能过 agent 的 3 个 bootstrap 测试；是实现错，且错误在 step-4 的 repository，step-5 的 coder 没有 authorize 去改。
 - **resume 首次真实验证成功**：同一 runId、从 step-5 继续、不重做前 4 步、累计成本正确。
-- 已加规划/授权提示（D103），但**跨层尚未复跑**；3/4 是当前同 commit 的最好结果。
+- 已加规划/授权提示（D103）。第二次 resume 中 authorize 生效（获准改 repository/services），但 32 次编辑仍只改 `import_export.py`，3 个 bootstrap 测试全失败；跨层记为当前能力边界，停止重跑。
+- **3/4 是当前同 commit 的最好结果**；transfer 仍是历史证据。

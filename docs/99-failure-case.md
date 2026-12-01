@@ -463,3 +463,10 @@ cost 0.9183
 - medium `20261201-093400-7b025c`：正确修复后 agent 测试 1 passed；唯一问题是计划把 `verify` 拆成 token 数组，自检只跑了 `env`。
 
 结构性教训：bootstrap 测试通过红-绿后会被冻结（H1），写错就无法修正；隐藏测试才是最终判据。修复方向是让 bootstrap 测试更贴近任务（公共入口、现有格式、只断言明确行为），以及考虑允许一次受控的重新 bootstrap（判据变更，待确认）。
+
+## 跨层第二次 resume：authorize 生效但实现未收敛（2026-12-01）
+
+- 同一 run `20261201-105108-5c405d` 再续一次：累计 4.6080 元、320 calls（本次 +1.3671）。
+- coder 接受 D103 提示，authorize 了 `services/import_export.py`、`repositories/transaction.py`、`services/transaction.py`。
+- 但后续 32 次编辑全部落在 `api/v1/import_export.py`，repository 始终没改；最后 3 个 bootstrap 测试全部失败。
+- 说明“允许改前一步文件”不等于“能定位前一步的错误”。跨层 dedup 在当前 flash + 6 步计划下记为能力边界，停止重跑。
