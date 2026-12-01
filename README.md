@@ -36,5 +36,6 @@ Node 24（本机在 `~/.local/node/24`），密钥走 `DEEPSEEK_API_KEY` 或 `ap
 transfer run `20261201-083510-9b1ab6`：8/8 步、隐藏断言 55 passed；按结构认定跨模块（D97），不凑 9 文件。
 陌生仓库：humanize run `20261201-091155-f1eae9` pass，709 passed（小型纯 Python 库，不外推大仓库/模糊需求）。
 fast 评分卡：**4/4**（正式 suite，1.67 元）；5 任务 **4/5**（transfer 当前 commit fail，历史通过过）。
+第二个陌生仓库 pflag（Go）已预检（baseline 绿、hidden 红→绿），待跑 agent。
 
 代码：`261 tests pass`，`tsc exit 0`。

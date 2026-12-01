@@ -1,0 +1,20 @@
+{
+  "tasks": [
+    {
+      "id": "pflag-dash-prefixed-short-value",
+      "repo": "../pflag-foreign",
+      "task": "命令行解析里，需要取值的短选项如果值本身以 '-' 开头，会被误判成另一个选项：例如 -n -1 解析失败，-s -pattern 解析失败。期望：必填值的短选项（-n、-s）把紧随的 token 当作值，即使它以 '-' 开头；只有带可选默认值的短选项（如布尔 -v）才把 -x 视为新选项。缺少值的必填短选项仍应报错。现有测试不能回归，不要改测试文件。",
+      "verify": "/home/ubuntu/.local/go/bin/go test ./...",
+      "difficulty": "medium",
+      "exclude": [
+        ".git"
+      ],
+      "hidden": [
+        {
+          "from": "evals/pflag/test_dash_value_hidden.go",
+          "to": "hidden_dash_value_test.go"
+        }
+      ]
+    }
+  ]
+}

@@ -804,3 +804,13 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - 全部 attempts=1、replans=0、无 retry；说明 D101–D106 的通用修复没有引入回归。
 - 5 任务仍是 4/5：transfer 在当前 commit 未通过（6/8，async ORM 误用），历史 pass 保留在 3.22。
 - 261 tests pass、tsc clean。
+
+## D108. 第二个陌生仓库闸门：pflag（Go）已预检
+
+- 选型：`spf13/pflag`（Go，纯 stdlib，无 web/DB），与 Python 的 humanize 不同语言/工具链。
+- 基线：真实修复提交 `2456e99` 的父提交 `2c82821`；`go test ./...` 绿。
+- 真实 bug：必填短选项的后一个 token 以 `-` 开头时（`-n -1`、`-s -pattern`）被误判成新选项，解析报错。
+- 隐藏断言：`evals/pflag/test_dash_value_hidden.go`，只调公共 API；同时验证缺少值的必填选项仍报错、带 NoOptDefVal 的布尔选项仍把 `-x` 当新选项。
+- 预检：baseline 红（2 个子测试失败），应用参考修复 `2456e99` 后绿，全量 `go test ./...` 绿。
+- 工具链：Go 1.23.5 安装在 `~/.local/go`；`go.mod` 是 1.12，无需额外依赖。
+- 该任务尚未跑 agent；作为第二个泛化闸门，不计入 5 任务评分卡。

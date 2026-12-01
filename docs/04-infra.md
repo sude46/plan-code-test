@@ -72,3 +72,8 @@ npx tsc --noEmit
 | coinwise 跨模块 transfer | **通过**（pro run `20261201-083510-9b1ab6`：8/8 步、113 calls/15.8 分钟/4.5165；隐藏断言 55 passed；改动面 8 文件） |
 | 陌生仓库 humanize naturalsize | **通过**（pro planner + flash coder，run `20261201-091155-f1eae9`：16 calls/1.57 分钟/0.5819；bootstrap redGreen=1；709 passed） |
 | T1 | 未通过：不可自动化 |
+
+## 陌生仓库工具链
+
+- humanize（Python）：`/home/ubuntu/humanize-foreign/.venv`（pytest/freezegun/babel）。
+- pflag（Go）：`/home/ubuntu/.local/go/bin/go`（1.23.5；go.mod 1.12，无外部依赖）。
