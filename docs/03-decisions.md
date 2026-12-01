@@ -871,12 +871,12 @@ T3 的网页快照放在 `fixtures/wzry-pages/`（16 个，448K），是评测�
 - 267 tests pass、tsc clean。
 - 这是对 H1 冻结语义的受控例外，已记录在案。
 
-## D114. no-progress：同一组测试连续失败 3 次就停
+## D114. no-progress：同一组测试连续失败 5 次就停
 
-- 在 in-session 自检循环里，按失败测试名排序生成签名；同一 step 连续 3 次相同签名 → `NO_PROGRESS`。
+- 在 in-session 自检循环里，按失败测试名排序生成签名；同一 step 连续 5 次相同签名 → `NO_PROGRESS`。
 - 路由沿用既有规则：有 replan 预算回 planner，否则终止；不再继续烧 tool loop。
 - 新增 `no_progress` 事件（stepId / count / failures）。
-- 测试：反复改错但失败集合不变的 session，3 次后终止为 `NO_PROGRESS`。
+- 测试：反复改错但失败集合不变的 session，5 次后终止为 `NO_PROGRESS`。
 - 269 tests pass、tsc clean。
 
 ## D115. 测试审查角色：bootstrap 过度约束的二次检查

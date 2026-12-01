@@ -1090,7 +1090,7 @@ async function codeNode(ctx: Context, state: GraphState): Promise<Partial<GraphS
         const repeatCount =
           previousSignature?.key === signature ? previousSignature.count + 1 : 1;
         ctx.selfCheckSignatures.set(step.id, { key: signature, count: repeatCount });
-        if (repeatCount >= 3) {
+        if (repeatCount >= 5) {
           codeFailure = "NO_PROGRESS";
           ctx.lastAttemptDiff = await diffSince(ctx.workspace.workPath, ctx.lastGoodSha);
           run = {

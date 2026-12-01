@@ -369,7 +369,7 @@ test("re-bootstrap：只针对本次新增的错测试，重写后重新红-绿"
   });
 });
 
-test("no-progress：同一组测试连续失败 3 次就停止", async () => {
+test("no-progress：同一组测试连续失败 5 次就停止", async () => {
   await withFixture(async ({ repo, root }) => {
     class StuckCoder implements Coder {
       private turn = 0;
